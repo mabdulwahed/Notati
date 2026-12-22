@@ -9,6 +9,7 @@ import NamesDialog from './components/NamesDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
 import { folderIcon, labelColor, folderTheme, applyFonts, DEFAULT_FONTS, SORTS, sorters } from './meta.js'
 import SettingsDialog from './components/SettingsDialog.jsx'
+import { flattenTree, childrenMap, ancestors } from './folders.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
@@ -27,6 +28,13 @@ export default function App() {
   const [layout, setLayout] = useState(() => stored('layout', 'grid'))
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
   const [sortOpen, setSortOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
+  const toggleCollapsed = (key) => setCollapsed((prev) => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    localStorage.setItem('notati.collapsed', JSON.stringify([...next]))
+    return next
+  })
   const [fonts, setFonts] = useState(() => ({ ...DEFAULT_FONTS, ...JSON.parse(stored('fonts', '{}')) }))
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
@@ -137,8 +145,8 @@ export default function App() {
 
   // Labels and folders share the same {id, name} shape and dialog.
   const namedStore = (store, setter, defaults) => ({
-    create: async (name) => {
-      const item = { id: crypto.randomUUID(), name, ...defaults }
+    create: async (name, extra = {}) => {
+      const item = { id: crypto.randomUUID(), name, ...defaults, ...extra }
       setter((prev) => [...prev, item].sort(byName))
       await db.put(store, item)
       return item
@@ -150,7 +158,7 @@ export default function App() {
     },
   })
   const labelOps = namedStore('labels', setLabels, { color: 'gray' })
-  const folderOps = namedStore('folders', setFolders, { icon: 'folder' })
+  const folderOps = namedStore('folders', setFolders, { icon: 'folder', parentId: null })
 
   const deleteLabel = async (id) => {
     setLabels((prev) => prev.filter((l) => l.id !== id))
@@ -160,13 +168,17 @@ export default function App() {
     }
     if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
   }
+  // Deleting a folder moves its subfolders and notes up one level (top-level folders send notes to the Inbox).
   const deleteFolder = async (id) => {
-    setFolders((prev) => prev.filter((f) => f.id !== id))
+    const parentId = folders.find((f) => f.id === id)?.parentId ?? null
+    const children = folders.filter((f) => f.parentId === id).map((f) => ({ ...f, parentId }))
+    setFolders((prev) => prev.filter((f) => f.id !== id).map((f) => children.find((c) => c.id === f.id) || f))
     await db.remove('folders', id)
+    for (const c of children) await db.put('folders', c)
     for (const n of notes.filter((x) => x.folderId === id)) {
-      await saveNote({ ...n, folderId: null }, { touch: false })
+      await saveNote({ ...n, folderId: parentId }, { touch: false })
     }
-    if (view.type === 'folder' && view.folderId === id) setView({ type: 'inbox' })
+    if (view.type === 'folder' && view.folderId === id) setView(parentId ? { type: 'folder', folderId: parentId } : { type: 'inbox' })
   }
 
   const labelName = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l.name])), [labels])
@@ -275,7 +287,7 @@ export default function App() {
 
   // A folder's theme recolours the page while that folder is open.
   const openFolder = !searchOpen && view.type === 'folder' ? folderById[view.folderId] : null
-  const th = folderTheme(openFolder)
+  const th = openFolder && [openFolder, ...ancestors(openFolder, folderById).reverse()].map(folderTheme).find(Boolean)
   const themeStyle = th ? {
     '--accent': theme === 'dark' ? th.darkAccent : th.accent,
     '--bg': theme === 'dark' ? th.dark : th.light,
@@ -326,27 +338,23 @@ export default function App() {
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
       <nav className="drawer">
         <DrawerItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
-        <div className="drawer-heading">
-          <span>{t.folders}</span>
-          <button className="icon-btn small" onClick={() => setDialog('folders')} title={t.editFolders} aria-label={t.editFolders}>
-            <Icon name={folders.length ? 'edit' : 'plus'} size={16} />
-          </button>
-        </div>
-        {folders.map((f) => (
-          <DrawerItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name} count={counts[f.id]}
-            active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
-        ))}
-        {!folders.length && <DrawerItem icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
-        <div className="drawer-heading">
-          <span>{t.labels}</span>
-          <button className="icon-btn small" onClick={() => setDialog('labels')} title={t.editLabels} aria-label={t.editLabels}>
-            <Icon name={labels.length ? 'edit' : 'plus'} size={16} />
-          </button>
-        </div>
-        {labels.map((l) => (
-          <DrawerItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
-            active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
-        ))}
+        <DrawerSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}
+          onEdit={() => setDialog('folders')} editLabel={t.editFolders} t={t}>
+          {flattenTree(folders, collapsed).map(({ folder: f, depth, hasChildren }) => (
+            <DrawerItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name}
+              count={counts[f.id]} depth={depth} expander={hasChildren ? { open: !collapsed.has(f.id), toggle: () => toggleCollapsed(f.id), t } : null}
+              active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
+          ))}
+          {!folders.length && <DrawerItem icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
+        </DrawerSection>
+        <DrawerSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}
+          onEdit={() => setDialog('labels')} editLabel={t.editLabels} t={t}>
+          {labels.map((l) => (
+            <DrawerItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
+              active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
+          ))}
+          {!labels.length && <DrawerItem icon="plus" label={t.createLabel} onClick={() => setDialog('labels')} />}
+        </DrawerSection>
         <div className="drawer-divider" />
         <DrawerItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
         <DrawerItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
@@ -372,13 +380,14 @@ export default function App() {
           </div>
         )}
 
-        {openFolder && (
-          <div className="folder-banner">
-            <span className="folder-banner-icon"><Icon name={folderIcon(openFolder)} size={28} /></span>
-            <div>
-              <h1 dir="auto">{openFolder.name}</h1>
-              <span>{t.noteCount(visible.length)}</span>
-            </div>
+        {openFolder && (childrenMap(folders).get(openFolder.id) || []).length > 0 && (
+          <div className="subfolders">
+            {childrenMap(folders).get(openFolder.id).map((f) => (
+              <button key={f.id} className="filter-chip" onClick={() => go({ type: 'folder', folderId: f.id })} dir="auto">
+                <Icon name={folderIcon(f)} size={16} /> {f.name}
+                {counts[f.id] > 0 && <span className="count">{counts[f.id]}</span>}
+              </button>
+            ))}
           </div>
         )}
         {!searchOpen && view.type !== 'trash' && visible.length > 1 && (
@@ -446,12 +455,36 @@ export default function App() {
   )
 }
 
-function DrawerItem({ icon, label, active, onClick, count, color }) {
+function DrawerSection({ icon, title, open, onToggle, onEdit, editLabel, t, children }) {
   return (
-    <button className={`drawer-item ${active ? 'active' : ''}`} onClick={onClick}>
-      <span className="drawer-icon" style={color ? { color } : undefined}><Icon name={icon} /></span> <span dir="auto">{label}</span>
-      {count > 0 && <span className="count">{count}</span>}
-    </button>
+    <div className="drawer-section">
+      <div className="drawer-heading">
+        <span className="drawer-heading-title"><Icon name={icon} size={16} /> {title}</span>
+        <button className="icon-btn small" onClick={onEdit} title={editLabel} aria-label={editLabel}><Icon name="edit" size={15} /></button>
+        <button className="icon-btn small" onClick={onToggle} aria-expanded={open}
+          title={open ? t.collapse : t.expand} aria-label={`${open ? t.collapse : t.expand} ${title}`}>
+          <Icon name={open ? 'minus' : 'plus'} size={16} />
+        </button>
+      </div>
+      {open && children}
+    </div>
+  )
+}
+
+function DrawerItem({ icon, label, active, onClick, count, color, depth = 0, expander }) {
+  return (
+    <div className={`drawer-item ${active ? 'active' : ''}`} style={{ paddingInlineStart: 34 + depth * 18, '--depth-offset': `${depth * 18 + 8}px` }}>
+      {expander && (
+        <button className="expander" onClick={expander.toggle} aria-expanded={expander.open}
+          aria-label={expander.open ? expander.t.collapse : expander.t.expand}>
+          <Icon name={expander.open ? 'chevronDown' : 'chevron'} size={14} />
+        </button>
+      )}
+      <button className="drawer-item-main" onClick={onClick}>
+        <span className="drawer-icon" style={color ? { color } : undefined}><Icon name={icon} /></span> <span dir="auto">{label}</span>
+        {count > 0 && <span className="count">{count}</span>}
+      </button>
+    </div>
   )
 }
 

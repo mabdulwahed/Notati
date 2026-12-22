@@ -1,5 +1,6 @@
 import Icon from './Icon.jsx'
 import { folderIcon, labelColor } from '../meta.js'
+import { flattenTree, folderPath } from '../folders.js'
 
 const SCOPES = ['all', 'text', 'label', 'folder', 'attachment']
 const TYPE_ICONS = { image: 'image', video: 'play', file: 'file' }
@@ -8,7 +9,9 @@ const TYPE_ICONS = { image: 'image', video: 'play', file: 'file' }
 export default function SearchPanel({ t, scope, setScope, filters, setFilters, labels, folders, query, count }) {
   const toggle = (key, value) => setFilters((f) => ({ ...f, [key]: f[key] === value ? undefined : value }))
   const any = Object.values(filters).some(Boolean)
-  const folderOptions = [{ id: 'inbox', name: t.inbox, icon: 'inbox' }, ...folders]
+  const byId = Object.fromEntries(folders.map((f) => [f.id, f]))
+  const folderOptions = [{ id: 'inbox', name: t.inbox, icon: 'inbox' },
+    ...flattenTree(folders).map(({ folder: f }) => ({ ...f, name: folderPath(f, byId) }))]
 
   return (
     <section className="search-panel" aria-label={t.search}>

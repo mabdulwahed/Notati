@@ -1,6 +1,10 @@
 const ar = {
   appName: 'نوتاتي',
   inbox: 'الوارد',
+  collapse: 'تصغير',
+  expand: 'توسيع',
+  addSubfolder: 'إضافة مجلد فرعي',
+  subfolderName: 'اسم المجلد الفرعي',
   changeTheme: 'ثيم المجلد',
   themes: { default: 'افتراضي', ocean: 'محيط', forest: 'غابة', sunset: 'غروب', lavender: 'خزامى', rose: 'ورد', sand: 'رمال', graphite: 'رصاصي' },
   sortBy: 'الترتيب',
@@ -106,6 +110,10 @@ const ar = {
 const en = {
   appName: 'Notati',
   inbox: 'Inbox',
+  collapse: 'Collapse',
+  expand: 'Expand',
+  addSubfolder: 'Add subfolder',
+  subfolderName: 'Subfolder name',
   changeTheme: 'Folder theme',
   themes: { default: 'Default', ocean: 'Ocean', forest: 'Forest', sunset: 'Sunset', lavender: 'Lavender', rose: 'Rose', sand: 'Sand', graphite: 'Graphite' },
   sortBy: 'Sort',
