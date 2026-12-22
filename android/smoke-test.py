@@ -137,12 +137,22 @@ def run(apk):
     wait_for('sharedwarm')
     wait_for('sharedcold')
 
-    # A tap on an address in a note hands it to the browser. It is long enough to cover the middle of its line.
+    # TEMPORARY: the editor once did not appear for a share right after a start.
+    for n in range(5):
+        adb('shell', 'am', 'force-stop', APP)
+        launch()
+        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
+            '--es', 'android.intent.extra.TEXT', f'https://example.com/repeat{n}', '-n', f'{APP}/.MainActivity')
+        wait_for('إغلاق')
+        print('repeat', n, 'ok', flush=True)
+
+    # A tap on an address in a note hands it to the browser. It is long enough to reach the middle of the page.
     link = 'https://example.com/an-address-as-wide-as-the-page'
     adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
         '--es', 'android.intent.extra.TEXT', link, '-n', f'{APP}/.MainActivity')
     wait_for('إغلاق')
-    tap(link)
+    x, y = wait_for(link)  # the whole text area, taller than its two lines
+    adb('shell', 'input', 'tap', str(x), str(y - 80))  # the first line
     for _ in range(20):
         opened = re.search(r'START .*act=android\.intent\.action\.VIEW .*dat=https://example\.com', adb('logcat', '-d'))
         if opened:
