@@ -3,29 +3,39 @@ import * as db from '../db.js'
 import { getAccount, onAuthChange, signIn as authSignIn, signOut as authSignOut } from './auth.js'
 import { graph } from './remote.js'
 import { wifiOnly, onCellular } from './files.js'
-import { syncOnce, resetSyncState } from './engine.js'
+import { syncOnce, resetSyncState, hasLocalChanges } from './engine.js'
 
-const INTERVAL = 30_000 // Notati-structure.md: every 30 seconds while in use
+// Each sync wakes the phone's radio, so they are kept few.
+const INTERVAL = 5 * 60_000 // asking for news while the app is in view
+const SOON = 2000 // after a finished change
+export const TYPING = 15_000 // after the last change to a note that is still open
 
-// Runs sync on open, every 30s while visible, shortly after each local change, and when the network returns.
+// Runs sync on open and on return to the app, every 5 minutes while in view, after local changes, and when the network returns.
+// The status shows "syncing" only when the person asked for it or there is something to send.
 export function useSync({ lang, onChanged }) {
   const [state, setState] = useState({ status: 'loading', account: null, lastSync: null, error: null, upload: null, waiting: 0 })
   const account = useRef(null)
   const running = useRef(false)
   const again = useRef(false)
-  const debounce = useRef()
+  const debounce = useRef(null) // the timer of a sync that is due
   const changedRef = useRef(onChanged)
   changedRef.current = onChanged
   const langRef = useRef(lang)
   langRef.current = lang
 
-  const run = useCallback(async () => {
+  const run = useCallback(async ({ manual = false } = {}) => {
+    clearTimeout(debounce.current)
+    debounce.current = null
     if (!account.current) return
-    if (running.current) { again.current = true; return }
+    if (running.current) {
+      again.current = true
+      if (manual) setState((s) => ({ ...s, status: 'syncing' }))
+      return
+    }
     if (!navigator.onLine) { setState((s) => ({ ...s, status: 'offline' })); return }
     running.current = true
-    setState((s) => ({ ...s, status: 'syncing' }))
     try {
+      if (manual || await hasLocalChanges()) setState((s) => ({ ...s, status: 'syncing' }))
       const changed = await syncOnce(graph, {
         lang: langRef.current,
         allowLarge: !(wifiOnly() && onCellular()),
@@ -72,18 +82,24 @@ export function useSync({ lang, onChanged }) {
 
   useEffect(() => {
     const tick = setInterval(() => { if (document.visibilityState === 'visible') run() }, INTERVAL)
-    const onVisible = () => document.visibilityState === 'visible' && run()
-    addEventListener('online', run)
+    // On leaving, a sync that is due does not wait for its timer. If the system stops it, the next opening sends the changes.
+    const onVisible = () => { if (document.visibilityState === 'visible' || debounce.current) run() }
+    const onOnline = () => run()
+    addEventListener('online', onOnline)
     addEventListener('offline', () => setState((s) => (s.account ? { ...s, status: 'offline' } : s)))
     document.addEventListener('visibilitychange', onVisible)
-    return () => { clearInterval(tick); removeEventListener('online', run); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { clearInterval(tick); removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVisible) }
   }, [run])
 
   // Called after every local save.
-  const requestSync = useCallback(() => {
+  const requestSync = useCallback((delay = SOON) => {
     clearTimeout(debounce.current)
-    debounce.current = setTimeout(run, 2000)
+    debounce.current = setTimeout(run, document.visibilityState === 'hidden' ? 0 : delay)
   }, [run])
+
+  // The note was closed: send what was saved while typing without waiting longer.
+  const flushSync = useCallback(() => { if (debounce.current) requestSync() }, [requestSync])
+  const syncNow = useCallback(() => run({ manual: true }), [run])
 
   const signIn = useCallback(async () => {
     try { await authSignIn() } catch (e) { setState((s) => ({ ...s, error: e.message })) }
@@ -95,5 +111,5 @@ export function useSync({ lang, onChanged }) {
     setState({ status: 'off', account: null, lastSync: null, error: null })
   }, [])
 
-  return { ...state, syncNow: run, requestSync, signIn, signOut }
+  return { ...state, syncNow, requestSync, flushSync, signIn, signOut }
 }

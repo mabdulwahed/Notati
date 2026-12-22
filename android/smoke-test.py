@@ -162,6 +162,10 @@ try:
     print('smoke test passed')
 except BaseException:
     shot('failure')
+    # TEMPORARY: the picture in the job log, while the artifact can't be downloaded.
+    import base64
+    print('PNG:' + base64.b64encode(open(f'{OUT}/failure.png', 'rb').read()).decode())
+    print('XML:' + adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)[-9000:])
     # Also in the job log, so a failure can be read without downloading the artifact.
     print(adb('shell', 'uiautomator dump /sdcard/ui.xml 2>&1; dumpsys window | grep -E "mCurrentFocus|mFocusedApp"', check=False))
     print('On screen:', re.findall(r'(?:text|content-desc)="([^"]+)"', adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)))

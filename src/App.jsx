@@ -11,7 +11,7 @@ import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, PREVIEWS, S
 import ViewMenu from './components/ViewMenu.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
-import { useSync } from './sync/useSync.js'
+import { TYPING, useSync } from './sync/useSync.js'
 import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
 import { recordFileDeletion } from './sync/files.js'
 import SyncButton from './components/SyncButton.jsx'
@@ -65,7 +65,7 @@ export default function App() {
     if (changed.folders) setFolders((await db.getAll('folders')).sort(byName))
   }, [])
   const sync = useSync({ lang, onChanged: reloadFromDb })
-  const { requestSync } = sync
+  const { requestSync, flushSync } = sync
 
   // Load from IndexedDB, migrate alpha 0.1 notes, and purge trash older than 30 days.
   useEffect(() => {
@@ -119,7 +119,7 @@ export default function App() {
     snackTimer.current = setTimeout(() => setSnack(null), 5000)
   }, [])
 
-  const saveNote = useCallback(async (note, { touch = true } = {}) => {
+  const saveNote = useCallback(async (note, { touch = true, syncDelay } = {}) => {
     const base = touch ? { ...note, updatedAt: new Date().toISOString(), deviceId: db.getDeviceId() } : note
     const next = { ...base, _dirty: true }
     setNotes((prev) => {
@@ -130,7 +130,7 @@ export default function App() {
       return copy
     })
     await db.putNote(next)
-    requestSync()
+    requestSync(syncDelay)
     return next
   }, [requestSync])
 
@@ -359,10 +359,10 @@ export default function App() {
   const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
   // Save the editor's draft if it differs from the stored note. Also used while the editor stays open.
-  const commitDraft = async (draft) => {
+  const commitDraft = async (draft, options) => {
     const original = notes.find((n) => n.id === draft.id)
     if (!original) {
-      if (!isEmpty(draft)) await saveNote(draft)
+      if (!isEmpty(draft)) await saveNote(draft, options)
       return
     }
     // Attachments removed in the editor are deleted from the device when the note is saved.
@@ -374,14 +374,15 @@ export default function App() {
     const changed = ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].some((k) => draft[k] !== original[k]) ||
       draft.labels.join() !== original.labels.join() ||
       draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()
-    if (changed) await saveNote(draft)
+    if (changed) await saveNote(draft, options)
   }
 
-  const closeEditor = (draft) => {
+  const closeEditor = async (draft) => {
     setEditing(null)
     const saved = notes.find((n) => n.id === draft.id)
     if (saved && freshId.current === draft.id && isEmpty(draft)) return deleteForever([saved]) // typed, then cleared
-    return commitDraft(draft)
+    await commitDraft(draft)
+    flushSync()
   }
 
   // Something shared from another app becomes a new note, saved at once and opened.
@@ -431,7 +432,7 @@ export default function App() {
   return (
     <div className={`app ${drawerOpen ? 'drawer-open' : ''} ${th ? 'themed' : ''}`} style={themeStyle}>
       <div className="topbar-wrap">
-      <header className="topbar" inert={selecting}>
+      <header className={`topbar ${searchOpen ? 'searching' : ''}`} inert={selecting}>
         <button className="icon-btn" onClick={() => setDrawerOpen((o) => !o)} title={t.menu} aria-label={t.menu}>
           <Icon name="menu" />
         </button>
@@ -503,6 +504,7 @@ export default function App() {
       </nav>
 
       <main className={`content layout-${layout} preview-${preview}`}>
+        {!searchOpen && <h1 className="page-title" dir="auto">{heading}</h1>}
         {searchOpen && (
           <SearchPanel t={t} scope={scope} setScope={setScope} filters={filters} setFilters={setFilters}
             labels={labels} folders={folders} query={q} count={searching ? visible.length : null} />
@@ -552,11 +554,11 @@ export default function App() {
       </main>
 
       {view.type !== 'trash' && !selecting && (
-        <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={28} /></button>
+        <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={24} /></button>
       )}
 
       {editing && (
-        <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={commitDraft}
+        <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
           onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
       {dialog === 'settings' && (

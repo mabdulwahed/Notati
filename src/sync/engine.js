@@ -14,6 +14,13 @@ export const strip = ({ _dirty, _remote, ...rest }) => rest
 
 export const CONFLICT_SUFFIX = { ar: ' (نسخة متعارضة)', en: ' (conflicting copy)' }
 
+// Whether this device has anything to send. A sync that only asks for news does not need to be shown.
+export async function hasLocalChanges() {
+  for (const key of ['labelsDirty', 'foldersDirty']) if (await db.getMeta(key, false)) return true
+  for (const key of ['deletedNotes', 'deletedFiles']) if ((await db.getMeta(key, [])).length) return true
+  return (await db.getAll('notes')).some(isDirty)
+}
+
 // Record that notes are being deleted forever, so their remote files are removed on the next sync.
 // Call it before removing them: the stored records know the latest upload, the UI's copies may not.
 export async function recordNoteDeletion(notes) {
