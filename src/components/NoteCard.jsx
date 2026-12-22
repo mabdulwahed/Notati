@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import ColorPicker from './ColorPicker.jsx'
 import FolderPicker from './FolderPicker.jsx'
@@ -16,7 +16,8 @@ const ATTACHMENT_ICONS = { image: 'image', video: 'play', file: 'attach' }
 export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen, selected, selecting, onSelect, previews }) {
   const [popover, setPopover] = useState(null) // 'color' | 'folder'
   useBack(!!popover, () => setPopover(null))
-  const press = useLongPress(() => (selecting ? onSelect(note) : onOpen(note)), () => onSelect(note))
+  const card = useRef()
+  const press = useLongPress(() => (selecting ? onSelect(note) : onOpen(note, card.current)), () => onSelect(note))
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   const html = useMemo(() => cleanHtml(note.body), [note.body])
   const links = shownLinks(note)
@@ -32,7 +33,7 @@ export default function NoteCard({ note, labelById, folderById, folders, t, acti
   const toggle = (name) => stop(() => setPopover((p) => (p === name ? null : name)))
 
   return (
-    <article className={`note-card note-${note.color} ${selected ? 'selected' : ''}`} {...press} tabIndex={0}
+    <article ref={card} data-note={note.id} className={`note-card note-${note.color} ${selected ? 'selected' : ''}`} {...press} tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && press.onClick()} onMouseLeave={() => setPopover(null)}>
       {selected && <span className="select-mark" role="img" aria-label={t.isSelected}><Icon name="check" size={16} /></span>}
       <div className="card-body">

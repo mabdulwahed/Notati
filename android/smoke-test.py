@@ -193,8 +193,6 @@ def run(apk):
 
     attempt(share_page)
     shot('8-link-card')
-    shot('failure'); print_picture()  # TEMPORARY
-
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

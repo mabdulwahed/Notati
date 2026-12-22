@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import ColorPicker from './ColorPicker.jsx'
 import LabelPicker from './LabelPicker.jsx'
@@ -14,6 +14,7 @@ import { keepVersion } from '../db.js'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
+import { editorShown } from '../morph.js'
 import { shownLinks } from '../previews.js'
 import { LinkCards } from './LinkCards.jsx'
 
@@ -41,6 +42,9 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const links = shownLinks({ ...settled, hiddenLinks: draft.hiddenLinks })
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const close = () => { if (!busy) onClose(draftRef.current) }
+
+  const box = useRef()
+  useLayoutEffect(() => editorShown(box.current), [])
 
   useBack(true, close)
   useBack(!!popover && popover !== 'add' && popover !== 'history', () => setPopover(null))
@@ -132,7 +136,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className={`editor note-${draft.color} ${dragging ? 'dragging' : ''}`} role="dialog" aria-modal="true"
+      <div ref={box} className={`editor note-${draft.color} ${dragging ? 'dragging' : ''}`} role="dialog" aria-modal="true"
         onClick={() => setPopover(null)}
         onDragOver={(e) => { if (!readOnly && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}

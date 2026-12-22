@@ -23,6 +23,7 @@ import { useLongPress } from './longPress.js'
 import { listenForShares, pageTitle, setBarsTheme } from './native.js'
 import { findLinks, textToHtml } from './links.js'
 import { usePreviews } from './previews.js'
+import { editorLeaving, growFrom } from './morph.js'
 import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
@@ -388,7 +389,8 @@ export default function App() {
   const dialogItem = dialog?.id ? (dialog.kind === 'folder' ? folderById : labelById)[dialog.id] : undefined
 
   const freshId = useRef() // the note the + button made, dropped if it is left empty
-  const newNote = () => {
+  const newNote = (e) => {
+    growFrom(e.currentTarget)
     const note = db.newNote({
       labels: view.type === 'label' ? [view.labelId] : [],
       folderId: view.type === 'folder' ? view.folderId : null,
@@ -427,11 +429,14 @@ export default function App() {
   }
 
   const closeEditor = async (draft) => {
+    const shrink = editorLeaving()
     setEditing(null)
-    const saved = notes.find((n) => n.id === draft.id)
-    if (saved && freshId.current === draft.id && isEmpty(draft)) return deleteForever([saved]) // typed, then cleared
-    await commitDraft(draft)
-    flushSync()
+    try {
+      const saved = notes.find((n) => n.id === draft.id)
+      if (saved && freshId.current === draft.id && isEmpty(draft)) return await deleteForever([saved]) // typed, then cleared
+      await commitDraft(draft)
+      flushSync()
+    } finally { shrink(draft.id) }
   }
 
   // Something shared from another app becomes a new note. It is saved in the inbox at once, so nothing is lost if the
@@ -483,10 +488,13 @@ export default function App() {
 
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
   const editorAction = async (kind, draft) => {
+    const shrink = editorLeaving()
     setEditing(null)
-    await commitDraft(draft)
-    const note = await db.get('notes', draft.id)
-    if (note) actions[kind](note)
+    try {
+      await commitDraft(draft)
+      const note = await db.get('notes', draft.id)
+      if (note) actions[kind](note)
+    } finally { shrink(draft.id) }
   }
 
   // A folder's theme recolours the page while that folder is open.
@@ -499,7 +507,7 @@ export default function App() {
   } : undefined
 
   const cardProps = {
-    labelById, folderById, folders, t, lang, actions, onOpen: openNote,
+    labelById, folderById, folders, t, lang, actions, onOpen: (note, card) => { growFrom(card); openNote(note) },
     selectedIds, selecting, onSelect: toggleSelected, previews: links.previews,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
