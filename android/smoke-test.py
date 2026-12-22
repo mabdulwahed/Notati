@@ -77,6 +77,22 @@ def in_front():
     return APP in adb('shell', 'dumpsys activity activities | grep -m1 ResumedActivity', check=False)
 
 
+def attempt(step):
+    """Runs a step, up to three times. Now and then uiautomator keeps getting the page as it was before a change, although the
+    screen shows the new one (seen in the picture of a failed run), and only a restart of the app helps."""
+    for left in (2, 1, 0):
+        try:
+            return step()
+        except AssertionError as e:
+            if not left:
+                raise
+            print(f'{step.__name__}: {e}. Trying again.', flush=True)
+            shot('failure')
+            print_picture()
+            adb('shell', 'am', 'force-stop', APP)
+            launch()
+
+
 def run(apk):
     # The emulator's own launcher can stop responding right after boot, and its dialog would cover the app.
     # Failures of the app itself are looked for in the log at the end.
@@ -86,26 +102,14 @@ def run(apk):
     launch(seconds=180)  # the emulator has only just booted
     shot('1-home')
 
-    for i in range(14):  # TEMPORARY: looks for the rare failure to open the editor
-        adb('shell', 'am', 'force-stop', APP)
-        launch()
-        start = time.time()
-        tap('ملاحظة جديدة')
-        try:
-            wait_for('إغلاق', seconds=20)
-            print('open', i, round(time.time() - start, 1), flush=True)
-        except AssertionError:
-            print('NOT OPEN', i, flush=True)
-            shot('failure')
-            print_picture()
-            time.sleep(5)
-            print('later', [t.strip() for t, _ in screen() if t.strip()][-6:], flush=True)
-            raise
     # The draft is saved when the app goes to the background, even though the editor is still open.
-    tap('ملاحظة جديدة')
-    wait_for('إغلاق')  # the editor is open
-    adb('shell', 'input', 'text', NOTE)
-    wait_for(NOTE)  # typed keys can take a while to arrive on a slow emulator
+    def write_note():
+        tap('ملاحظة جديدة')
+        wait_for('إغلاق', seconds=30)  # the editor is open
+        adb('shell', 'input', 'text', NOTE)
+        wait_for(NOTE)  # typed keys can take a while to arrive on a slow emulator
+
+    attempt(write_note)
     shot('2-editor')
     adb('shell', 'input', 'keyevent', 'HOME')
     time.sleep(3)
@@ -142,12 +146,15 @@ def run(apk):
 
     # Text shared from another app becomes a saved note, both while the app is open and when sharing starts it.
     for text, running in (('sharedwarm', True), ('sharedcold', False)):
-        if not running:
-            adb('shell', 'am', 'force-stop', APP)
-        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
-            '--es', 'android.intent.extra.TEXT', text, '-n', f'{APP}/.MainActivity')
-        wait_for('إغلاق')  # it opens in the editor
-        wait_for(text)
+        def share():
+            if not running:
+                adb('shell', 'am', 'force-stop', APP)
+            adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
+                '--es', 'android.intent.extra.TEXT', text, '-n', f'{APP}/.MainActivity')
+            wait_for('إغلاق', seconds=30)  # it opens in the editor
+            wait_for(text)
+
+        attempt(share)
         shot(f'6-{text}')
     adb('shell', 'am', 'force-stop', APP)
     launch()
@@ -156,10 +163,14 @@ def run(apk):
 
     # A tap on an address in a note hands it to the browser. It is long enough to reach the middle of the page.
     link = 'https://example.com/an-address-as-wide-as-the-page'
-    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
-        '--es', 'android.intent.extra.TEXT', link, '-n', f'{APP}/.MainActivity')
-    wait_for('إغلاق')
-    wait_for(link)
+
+    def share_link():
+        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
+            '--es', 'android.intent.extra.TEXT', link, '-n', f'{APP}/.MainActivity')
+        wait_for('إغلاق', seconds=30)
+        wait_for(link)
+
+    attempt(share_link)
     x, y = [at for t, at in screen() if link in t][-1]  # the text area, after the card behind it, and taller than its two lines
     adb('shell', 'input', 'tap', str(x), str(y - 80))  # the first line
     for _ in range(20):

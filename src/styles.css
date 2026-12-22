@@ -390,7 +390,7 @@ li:has(> p:first-child:dir(rtl)), ul[data-type='taskList'] > li:has(> div > p:di
 li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:dir(ltr)) { direction: ltr; }
 
 /* With no text yet, dir="auto" means left to right. In the Arabic interface, empty fields and lines start on the right. */
-[dir='rtl'] input[dir='auto']:placeholder-shown,
+[dir='rtl'] :is(input, textarea)[dir='auto']:placeholder-shown,
 [dir='rtl'] .rich-content [dir='auto']:has(> br.ProseMirror-trailingBreak:only-child),
 [dir='rtl'] .rich-content li:has(> p:first-child > br.ProseMirror-trailingBreak:only-child),
 [dir='rtl'] .rich-content ul[data-type='taskList'] > li:has(> div > p > br.ProseMirror-trailingBreak:only-child),
