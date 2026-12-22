@@ -331,7 +331,7 @@ button { cursor: pointer; background: none; border: 0; }
 .inline-media .thumb img { width: auto; height: auto; max-width: 100%; max-height: 65dvh; }
 .inline-attachment .file-line { width: 100%; margin: 0; padding: 6px 10px; background: var(--hover); }
 .inline-missing { padding: 8px 10px; border-radius: 10px; background: var(--hover); color: var(--muted); font-size: .9rem; }
-.rich-preview [data-attachment] { display: none; } /* the card shows a cover and a count instead */
+.rich-preview [data-attachment] { display: none; } /* the card shows a count instead */
 .menu-row:disabled { opacity: .4; cursor: default; }
 .inline-media, .media-open, .file-line { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .file-line { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px; margin-inline: -6px; border-radius: 10px; text-align: start; }
@@ -363,20 +363,9 @@ button { cursor: pointer; background: none; border: 0; }
 .lightbox-bar span { flex: 1; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lightbox-bar .icon-btn { color: #fff; }
 
-/* Card with cover image */
-.note-card.has-cover { padding: 0; overflow: hidden; }
-.note-card.has-cover .card-body { padding: 12px 16px 8px; }
 .note-card .popover { z-index: 6; }
-.note-card.has-cover { overflow: visible; }
-.note-card.has-cover .cover { border-radius: 11px 11px 0 0; overflow: hidden; }
-.cover { position: relative; }
-.cover .thumb { max-height: 260px; }
-.cover .thumb img { max-height: 260px; }
-.more-badge {
-  position: absolute; bottom: 8px; inset-inline-start: 8px; display: inline-flex; align-items: center; gap: 4px;
-  background: rgba(0,0,0,.6); color: #fff; font-size: .8rem; padding: 2px 8px; border-radius: 999px;
-}
-.att-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: .85rem; margin-bottom: 6px; }
+.att-count, .att-count span { display: inline-flex; align-items: center; gap: 4px; }
+.att-count { gap: 12px; color: var(--muted); font-size: .85rem; margin-bottom: 6px; }
 
 @media (max-width: 640px) {
   .editor-tools .icon-btn { width: 40px; height: 40px; }
@@ -596,7 +585,7 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
 .menu-title { padding: 4px 6px 6px; font-size: .85rem; font-weight: 600; color: var(--muted); }
 .preview-short .rich-preview { max-height: 5em; }
 .preview-full .rich-preview { max-height: none; -webkit-mask-image: none; mask-image: none; }
-.preview-title :is(.cover, .chips, .att-count, .card-head + .rich-preview) { display: none; }
+.preview-title :is(.chips, .att-count, .card-head + .rich-preview) { display: none; }
 .preview-title .rich-preview { max-height: 1.7em; } /* a note with no title shows its first line */
 
 .option-row.wrap { display: grid; grid-template-columns: 1fr 1fr; }

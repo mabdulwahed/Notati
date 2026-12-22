@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react'
 import Icon from './Icon.jsx'
 import ColorPicker from './ColorPicker.jsx'
 import FolderPicker from './FolderPicker.jsx'
-import { Thumb } from './Attachments.jsx'
 import { cleanHtml } from '../sanitize.js'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
 import { useLongPress } from '../longPress.js'
+
+// The list only says what is attached; the note itself shows it.
+const ATTACHMENT_ICONS = { image: 'image', video: 'play', file: 'attach' }
 
 export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen, selected, selecting, onSelect }) {
   const [popover, setPopover] = useState(null) // 'color' | 'folder'
@@ -16,8 +18,8 @@ export default function NoteCard({ note, labelById, folderById, folders, t, acti
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   const html = useMemo(() => cleanHtml(note.body), [note.body])
   const folder = folderById[note.folderId]
-  const cover = note.attachments.find((a) => a.type !== 'file' && a.hasThumb)
-  const extra = note.attachments.length - (cover ? 1 : 0)
+  const attached = Object.keys(ATTACHMENT_ICONS)
+    .map((type) => ({ type, count: note.attachments.filter((a) => a.type === type).length })).filter((a) => a.count)
   const pin = !inTrash && (!selecting || note.pinned) && (
     <button className={`icon-btn small pin-btn ${note.pinned ? 'on' : ''}`} onClick={stop(() => actions.togglePin(note))}
       title={note.pinned ? t.unpin : t.pin} aria-label={note.pinned ? t.unpin : t.pin}>
@@ -27,20 +29,22 @@ export default function NoteCard({ note, labelById, folderById, folders, t, acti
   const toggle = (name) => stop(() => setPopover((p) => (p === name ? null : name)))
 
   return (
-    <article className={`note-card note-${note.color} ${cover ? 'has-cover' : ''} ${selected ? 'selected' : ''}`} {...press} tabIndex={0}
+    <article className={`note-card note-${note.color} ${selected ? 'selected' : ''}`} {...press} tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && press.onClick()} onMouseLeave={() => setPopover(null)}>
       {selected && <span className="select-mark" role="img" aria-label={t.isSelected}><Icon name="check" size={16} /></span>}
-      {cover && (
-        <div className="cover">
-          <Thumb att={cover} />
-          {extra > 0 && <span className="more-badge"><Icon name="attach" size={14} /> +{extra}</span>}
-        </div>
-      )}
       <div className="card-body">
         {note.title ? <div className="card-head"><h3 dir="auto">{note.title}</h3>{pin}</div> : pin}
         {note.text.trim() && <div className="rich-preview" dangerouslySetInnerHTML={{ __html: html }} />}
-        {!note.title && !note.text.trim() && !cover && !extra && <p className="muted">…</p>}
-        {!cover && extra > 0 && <div className="att-count"><Icon name="attach" size={16} /> {extra}</div>}
+        {!note.title && !note.text.trim() && !attached.length && <p className="muted">…</p>}
+        {attached.length > 0 && (
+          <div className="att-count">
+            {attached.map(({ type, count }) => (
+              <span key={type} role="img" aria-label={`${t.attTypes[type]}: ${count}`} title={t.attTypes[type]}>
+                <Icon name={ATTACHMENT_ICONS[type]} size={16} /> {count}
+              </span>
+            ))}
+          </div>
+        )}
         {(note.labels.some((id) => labelById[id]) || (showFolder && folder)) && (
           <div className="chips">
             {showFolder && folder && (

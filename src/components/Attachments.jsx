@@ -11,7 +11,7 @@ const open = (att, t) => openFile(att).catch((e) => {
 })
 
 // `sharp` shows the full image where it is already on this device, and never downloads it just for that.
-export function Thumb({ att, className = '', sharp = false }) {
+function Thumb({ att, className = '', sharp = false }) {
   const thumb = useFileUrl(att, 'thumb')
   const full = useFileUrl(att, 'local', sharp && att.type === 'image')
   const { url, state } = full.url ? full : thumb
