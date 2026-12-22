@@ -101,7 +101,7 @@ def run(apk):
 
     # A long press selects the note, and back clears the selection.
     x, y = map(str, wait_for(NOTE))
-    adb('shell', 'input', 'swipe', x, y, x, y, '900')
+    adb('shell', 'input', 'swipe', x, y, x, y, '1500')
     wait_for('إلغاء التحديد')
     shot('4-selected')
     back()
