@@ -20,7 +20,7 @@ import { LinkCards } from './LinkCards.jsx'
 
 export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft, previews }) {
   const [draft, setDraft] = useState(note)
-  const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add' | 'menu' | 'history'
+  const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add' | 'history'
   const [showFormat, setShowFormat] = useState(false) // formatting takes the place of the other tools
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -47,7 +47,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   useLayoutEffect(() => editorShown(box.current), [])
 
   useBack(true, close)
-  useBack(!!popover && !['add', 'menu', 'history'].includes(popover), () => setPopover(null))
+  useBack(!!popover && popover !== 'add' && popover !== 'history', () => setPopover(null))
 
   // The system can end a phone app at any moment once it is in the background, so save shortly after each change,
   // and again when the page is hidden.
@@ -111,13 +111,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     ...(matchMedia('(pointer: coarse)').matches ? [{ icon: 'camera', label: t.takePhoto, onClick: () => cameraInput.current.click() }] : []),
     { icon: 'image', label: t.addImage, onClick: () => mediaInput.current.click() },
     { icon: 'attach', label: t.attach, onClick: () => fileInput.current.click() },
-  ]
-  const menuRows = [
-    { icon: draft.archived ? 'unarchive' : 'archive', label: draft.archived ? t.unarchive : t.archiveAction, onClick: () => onAction('archive', draftRef.current) },
-    ...(isNew ? [] : [
-      { icon: 'history', label: t.history, onClick: () => setPopover('history') },
-      { icon: 'trash', label: t.delete, danger: true, onClick: () => onAction('trash', draftRef.current) },
-    ]),
+    { icon: 'taskList', label: t.format.task, onClick: () => editor.chain().focus(usedText.current ? null : 'end').toggleTaskList().run() },
   ]
 
   const placed = placedInHtml(draft.body)
@@ -136,7 +130,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
 
   const labelById = Object.fromEntries(labels.map((l) => [l.id, l]))
   const folder = folders.find((f) => f.id === draft.folderId)
-  const edited = new Date(note.updatedAt).toLocaleString(lang, { dateStyle: 'long', timeStyle: 'short' })
+  const edited = new Date(note.updatedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })
   const togglePopover = (name) => (e) => { e.stopPropagation(); setPopover(popover === name ? null : name) }
   const keepFocus = (e) => e.preventDefault() // the keyboard stays open while the bar changes
 
@@ -160,14 +154,12 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
                 title={draft.pinned ? t.unpin : t.pin} aria-label={draft.pinned ? t.unpin : t.pin}>
                 <Icon name="pin" />
               </button>
-              <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('menu') }}
-                title={t.noteMenu} aria-label={t.noteMenu} aria-haspopup="dialog"><Icon name="moreAcross" /></button>
+              <button className="icon-btn" onClick={() => onAction('archive', draft)} title={draft.archived ? t.unarchive : t.archiveAction} aria-label={draft.archived ? t.unarchive : t.archiveAction}><Icon name={draft.archived ? 'unarchive' : 'archive'} /></button>
+              {!isNew && <button className="icon-btn" onClick={() => onAction('trash', draft)} title={t.delete} aria-label={t.delete}><Icon name="trash" /></button>}
             </>
           )}
         </div>
         <div className="editor-scroll">
-          <button type="button" className="edited" disabled={isNew} title={t.history} aria-label={`${t.edited} ${edited}`}
-            onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('history') }}>{edited}</button>
           <div className="editor-head">
             <TitleField value={draft.title} onChange={(title) => set({ title })} placeholder={t.title} readOnly={readOnly} autoFocus={isNew} />
           </div>
@@ -188,6 +180,11 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               ))}
             </div>
           )}
+          {!isNew && (
+            <button type="button" className="edited" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('history') }}>
+              <Icon name="history" size={16} /> {t.edited} {edited}
+            </button>
+          )}
         </div>
         {busy && <div className="busy-bar">{t.attaching}</div>}
         {!readOnly && (
@@ -201,7 +198,6 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               <>
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('add') }} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>
                 <button className="icon-btn" onMouseDown={keepFocus} onClick={() => setShowFormat(true)} title={t.textFormat} aria-label={t.textFormat}><Icon name="textFormat" /></button>
-                <button className="icon-btn" onMouseDown={keepFocus} onClick={() => editor.chain().focus(usedText.current ? null : 'end').toggleTaskList().run()} title={t.format.task} aria-label={t.format.task}><Icon name="taskList" /></button>
                 <button className="icon-btn" onClick={togglePopover('color')} title={t.color} aria-label={t.color}><Icon name="palette" /></button>
                 <button className="icon-btn" onClick={togglePopover('folder')} title={t.moveTo} aria-label={t.moveTo}><Icon name="folderMove" /></button>
                 <button className="icon-btn" onClick={togglePopover('labels')} title={t.addLabel} aria-label={t.addLabel}><Icon name="label" /></button>
@@ -214,7 +210,6 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => pick(e.target)} />
         {dragging && <div className="drop-overlay"><Icon name="attach" size={40} /><span>{t.dropHere}</span></div>}
         {popover === 'add' && <Sheet label={t.add} rows={addRows} onClose={() => setPopover(null)} />}
-        {popover === 'menu' && <Sheet label={t.noteMenu} rows={menuRows} onClose={() => setPopover(null)} />}
         {popover === 'history' && (
           <HistoryDialog noteId={note.id} t={t} lang={lang} onRestore={readOnly ? undefined : restoreVersion} onClose={() => setPopover(null)} />
         )}

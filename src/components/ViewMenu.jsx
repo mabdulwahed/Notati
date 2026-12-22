@@ -15,7 +15,7 @@ export default function ViewMenu({ icon, label, options, value, onChange }) {
   }, [open])
 
   return (
-    <div className={`sort-wrap menu-${icon}`} ref={root}>
+    <div className="sort-wrap" ref={root}>
       <button className="sort-btn" title={label} aria-label={`${label}: ${options[value]}`} aria-expanded={open}
         onClick={() => setOpen((o) => !o)}>
         <Icon name={icon} size={18} /> {options[value]}
