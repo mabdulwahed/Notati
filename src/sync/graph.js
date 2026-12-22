@@ -1,7 +1,7 @@
 // Minimal Microsoft Graph client for the app folder (Apps/Notati in the user's OneDrive).
 const GRAPH = 'https://graph.microsoft.com/v1.0'
 
-export class GraphError extends Error {
+class GraphError extends Error {
   constructor(status, body) {
     super(`Graph ${status}: ${body?.error?.message || ''}`)
     this.status = status
@@ -34,8 +34,6 @@ export function createGraph(getToken, fetchImpl = (...a) => fetch(...a)) {
   const path = (p) => `/me/drive/special/approot:/${p.split('/').map(encodeURIComponent).join('/')}`
 
   return {
-    me: () => call('GET', '/me?$select=displayName,userPrincipalName,mail'),
-
     // Changes in the app folder since the last sync. Returns { items, deltaLink }.
     async delta(deltaLink) {
       let url = deltaLink || '/me/drive/special/approot/delta'
@@ -71,7 +69,7 @@ export function createGraph(getToken, fetchImpl = (...a) => fetch(...a)) {
     writeJson: (p, data, eTag) =>
       call('PUT', `${path(p)}:/content`, { body: JSON.stringify(data), headers: eTag ? { 'If-Match': eTag } : {} }),
 
-    // ---- Attachments (phase 3) ----
+    // ---- Attachments ----
 
     // Files up to 4 MB go in one request. Uploading to the same path again replaces the file (no copies).
     uploadSmall: (p, blob) =>
@@ -109,8 +107,11 @@ export function createGraph(getToken, fetchImpl = (...a) => fetch(...a)) {
       return res.ok ? res.blob() : null
     },
 
+    // { size, '@microsoft.graph.downloadUrl' }: the address works for about an hour, without signing in.
+    item: (itemId) => call('GET', `/me/drive/items/${itemId}`),
+
     async download(itemId) {
-      const item = await call('GET', `/me/drive/items/${itemId}`)
+      const item = await this.item(itemId)
       const res = await fetchImpl(item['@microsoft.graph.downloadUrl'])
       if (!res.ok) throw new GraphError(res.status)
       return res.blob()

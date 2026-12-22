@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import Icon from './Icon.jsx'
+import SettingsRow from './SettingsRow.jsx'
 import { createBackup, restoreBackup, NotABackup } from '../backup.js'
 import { ZipTooLarge } from '../zip.js'
 import { saveFile } from '../native.js'
@@ -42,20 +42,15 @@ export default function BackupSection({ t, lang, onRestored }) {
   }
 
   return (
-    <>
+    <section>
       <h3>{t.backup.title}</h3>
-      <div className="account-box">
-        <p className="account-note">{t.backup.intro}</p>
-        <div className="option-row">
-          <button className="option" onClick={save} disabled={busy}><Icon name="download" size={18} /> {t.backup.save}</button>
-          <button className="option" onClick={() => input.current.click()} disabled={busy}><Icon name="restore" size={18} /> {t.backup.restore}</button>
-        </div>
-        <p className={`account-note ${state?.error ? 'error' : ''}`} role="status">
-          {state?.text || `${t.backup.last}: ${last ? new Date(last).toLocaleDateString(lang, { dateStyle: 'medium' }) : t.backup.never}`}
-        </p>
-        <input ref={input} type="file" accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream" hidden
-          onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; restore(file) }} />
-      </div>
-    </>
+      <p className="set-note">{t.backup.intro}</p>
+      <SettingsRow icon="download" title={t.backup.save} onClick={save} disabled={busy}
+        hint={`${t.backup.last}: ${last ? new Date(last).toLocaleDateString(lang, { dateStyle: 'medium' }) : t.backup.never}`} />
+      <SettingsRow icon="restore" title={t.backup.restore} onClick={() => input.current.click()} disabled={busy} />
+      <p className={`set-note backup-state ${state?.error ? 'error' : ''}`} role="status">{state?.text}</p>
+      <input ref={input} type="file" accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream" hidden
+        onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; restore(file) }} />
+    </section>
   )
 }

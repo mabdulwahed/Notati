@@ -26,11 +26,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle # downloading everything on each run gets refused by Maven Central (429)
-          cache-dependency-path: |
-            android/**/*.gradle
-            android/gradle/wrapper/gradle-wrapper.properties
-            package-lock.json
+      # Downloading everything gets refused by Maven Central (429), so a changed build file starts from the last cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties', 'package-lock.json') }}
+          restore-keys: |
+            gradle-
+            setup-java-Linux-x64-gradle-
       - run: npm ci
       - run: npm test
       - run: npm run build

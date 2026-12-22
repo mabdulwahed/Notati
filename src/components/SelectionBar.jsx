@@ -19,7 +19,7 @@ export default function SelectionBar({ notes, folders, inTrash, t, run, onClose 
   return (
     <div className="select-bar" role="toolbar" aria-label={t.selected(notes.length)}>
       <Action icon="close" label={t.cancelSelection} onClick={onClose} />
-      <span className="select-count" role="status">{t.selected(notes.length)}</span>
+      <span className="select-count" role="status" aria-label={t.selected(notes.length)}>{notes.length}</span>
       <div className="select-actions">
         {inTrash ? (
           <>

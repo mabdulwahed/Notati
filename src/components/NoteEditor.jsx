@@ -7,6 +7,7 @@ import { useNoteEditor, EditorContent, Toolbar } from './RichEditor.jsx'
 import { AttachmentPanel, AttachmentsProvider } from './Attachments.jsx'
 import { canMove, insertAttachments, moveAttachment, placedInHtml, removeAttachment, withoutMissing } from './InlineAttachment.jsx'
 import { addFiles } from '../attachments.js'
+import TitleField from './TitleField.jsx'
 import Sheet from './Sheet.jsx'
 import HistoryDialog from './HistoryDialog.jsx'
 import { keepVersion } from '../db.js'
@@ -17,7 +18,7 @@ import { useBack } from '../back.js'
 export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft }) {
   const [draft, setDraft] = useState(note)
   const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add' | 'history'
-  const [showFormat, setShowFormat] = useState(() => localStorage.getItem('notati.formatBar') === '1')
+  const [showFormat, setShowFormat] = useState(false) // formatting takes the place of the other tools
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef()
@@ -51,8 +52,6 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     const timer = setTimeout(() => autosaveRef.current(draftRef.current), 1000)
     return () => clearTimeout(timer)
   }, [draft, note, readOnly])
-
-  useEffect(() => { localStorage.setItem('notati.formatBar', showFormat ? '1' : '0') }, [showFormat])
 
   useEffect(() => {
     const onKey = (e) => {
@@ -121,6 +120,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const folder = folders.find((f) => f.id === draft.folderId)
   const edited = new Date(note.updatedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })
   const togglePopover = (name) => (e) => { e.stopPropagation(); setPopover(popover === name ? null : name) }
+  const keepFocus = (e) => e.preventDefault() // the keyboard stays open while the bar changes
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -129,16 +129,27 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         onDragOver={(e) => { if (!readOnly && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
         onDrop={(e) => { e.preventDefault(); setDragging(false); attach([...e.dataTransfer.files]) }}>
-        <div className="editor-scroll">
-          <div className="editor-head">
-            <input className="editor-title" value={draft.title} onChange={(e) => set({ title: e.target.value })}
-              placeholder={t.title} dir="auto" readOnly={readOnly} autoFocus={isNew} />
-            {!readOnly && (
+        <div className="editor-bar">
+          <button className="icon-btn back-icon" onClick={close} disabled={busy} title={t.close} aria-label={t.close}><Icon name="back" /></button>
+          {readOnly ? (
+            <>
+              <button className="icon-btn" onClick={() => onAction('restore', draft)} title={t.restore} aria-label={t.restore}><Icon name="restore" /></button>
+              <button className="icon-btn" onClick={() => onAction('deleteForever', draft)} title={t.deleteForever} aria-label={t.deleteForever}><Icon name="deleteForever" /></button>
+            </>
+          ) : (
+            <>
               <button className={`icon-btn ${draft.pinned ? 'on' : ''}`} onClick={() => set({ pinned: !draft.pinned })}
                 title={draft.pinned ? t.unpin : t.pin} aria-label={draft.pinned ? t.unpin : t.pin}>
                 <Icon name="pin" />
               </button>
-            )}
+              <button className="icon-btn" onClick={() => onAction('archive', draft)} title={draft.archived ? t.unarchive : t.archiveAction} aria-label={draft.archived ? t.unarchive : t.archiveAction}><Icon name={draft.archived ? 'unarchive' : 'archive'} /></button>
+              {!isNew && <button className="icon-btn" onClick={() => onAction('trash', draft)} title={t.delete} aria-label={t.delete}><Icon name="trash" /></button>}
+            </>
+          )}
+        </div>
+        <div className="editor-scroll">
+          <div className="editor-head">
+            <TitleField value={draft.title} onChange={(title) => set({ title })} placeholder={t.title} readOnly={readOnly} autoFocus={isNew} />
           </div>
           <AttachmentsProvider attachments={draft.attachments} actions={attachmentActions} t={t} lang={lang}>
             <EditorContent editor={editor} className="editor-body" />
@@ -159,29 +170,25 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
             </button>
           )}
         </div>
-        {showFormat && !readOnly && editor && <Toolbar editor={editor} t={t} />}
         {busy && <div className="busy-bar">{t.attaching}</div>}
-        <div className="editor-foot">
-          <div className="editor-tools">
-            {readOnly ? (
+        {!readOnly && (
+          <div className="editor-foot">
+            {showFormat && editor ? (
               <>
-                <button className="icon-btn" onClick={() => onAction('restore', draft)} title={t.restore} aria-label={t.restore}><Icon name="restore" /></button>
-                <button className="icon-btn" onClick={() => onAction('deleteForever', draft)} title={t.deleteForever} aria-label={t.deleteForever}><Icon name="deleteForever" /></button>
+                <button className="icon-btn" onMouseDown={keepFocus} onClick={() => setShowFormat(false)} title={t.backToTools} aria-label={t.backToTools}><Icon name="close" /></button>
+                <Toolbar editor={editor} t={t} />
               </>
             ) : (
               <>
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('add') }} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>
-                <button className={`icon-btn ${showFormat ? 'on' : ''}`} onClick={() => setShowFormat((s) => !s)} title={t.textFormat} aria-label={t.textFormat} aria-pressed={showFormat}><Icon name="textFormat" /></button>
+                <button className="icon-btn" onMouseDown={keepFocus} onClick={() => setShowFormat(true)} title={t.textFormat} aria-label={t.textFormat}><Icon name="textFormat" /></button>
                 <button className="icon-btn" onClick={togglePopover('color')} title={t.color} aria-label={t.color}><Icon name="palette" /></button>
                 <button className="icon-btn" onClick={togglePopover('folder')} title={t.moveTo} aria-label={t.moveTo}><Icon name="folderMove" /></button>
                 <button className="icon-btn" onClick={togglePopover('labels')} title={t.addLabel} aria-label={t.addLabel}><Icon name="label" /></button>
-                <button className="icon-btn" onClick={() => onAction('archive', draft)} title={draft.archived ? t.unarchive : t.archiveAction} aria-label={draft.archived ? t.unarchive : t.archiveAction}><Icon name={draft.archived ? 'unarchive' : 'archive'} /></button>
-                {!isNew && <button className="icon-btn" onClick={() => onAction('trash', draft)} title={t.delete} aria-label={t.delete}><Icon name="trash" /></button>}
               </>
             )}
           </div>
-          <button className="text-btn" onClick={close} disabled={busy}>{t.close}</button>
-        </div>
+        )}
         <input ref={mediaInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => pick(e.target)} />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.target)} />
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => pick(e.target)} />

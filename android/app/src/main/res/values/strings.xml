@@ -2,6 +2,4 @@
 <resources>
     <string name="app_name">Notati</string>
     <string name="title_activity_main">Notati</string>
-    <string name="package_name">io.github.mabdulwahed.notati</string>
-    <string name="custom_url_scheme">io.github.mabdulwahed.notati</string>
 </resources>

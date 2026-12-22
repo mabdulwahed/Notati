@@ -1,5 +1,4 @@
-// Local storage layer on IndexedDB. Shapes follow Notati-structure.md (section 3),
-// so phase 2 can sync the same records to OneDrive without a migration.
+// Local storage layer on IndexedDB. The same records are synced to OneDrive.
 
 const DB_NAME = 'notati'
 const DB_VERSION = 4
@@ -21,7 +20,7 @@ function openDb() {
         if (!db.objectStoreNames.contains('notes')) db.createObjectStore('notes', { keyPath: 'id' })
         if (!db.objectStoreNames.contains('labels')) db.createObjectStore('labels', { keyPath: 'id' })
         if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' })
-        // Attachment bytes stay on the device in alpha: { id, blob, thumb }. Phase 3 uploads them to OneDrive.
+        // Attachment bytes that are on this device: { id, blob, thumb }.
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' })
         // Earlier texts of each note, on this device only: { id, noteId, at, title, body, text }.
         if (!db.objectStoreNames.contains('versions')) db.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId')
@@ -111,12 +110,24 @@ export const removeVersions = (noteIds) => tx('versions', 'readwrite', (s) => {
   }
 })
 
+// Changes a record in one step, so an edit made at the same moment is not lost. `change` gets the stored record, or undefined,
+// and returns the record to save, a list of records, null to delete it, or undefined to leave it.
+export const update = (store, id, change) => tx(store, 'readwrite', (s) => {
+  const req = s.get(id)
+  req.onsuccess = () => {
+    const next = change(req.result)
+    if (next === null) s.delete(id)
+    else if (next !== undefined) for (const record of [next].flat()) s.put(record)
+  }
+})
+
 export const remove = (store, id) => tx(store, 'readwrite', (s) => s.delete(id))
 export const removeMany = (store, ids) =>
   tx(store, 'readwrite', (s) => ids.forEach((id) => s.delete(id)))
 
 export const getMeta = async (key, fallback = null) => (await get('meta', key))?.value ?? fallback
 export const setMeta = (key, value) => put('meta', { key, value })
+export const updateMeta = (key, change, fallback = null) => update('meta', key, (m) => ({ key, value: change(m?.value ?? fallback) }))
 
 export function getDeviceId() {
   let id = localStorage.getItem('notati.deviceId')

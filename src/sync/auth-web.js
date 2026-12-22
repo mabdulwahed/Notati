@@ -8,7 +8,7 @@ function redirectUri() {
   return location.origin + location.pathname
 }
 
-export function getMsal() {
+function getMsal() {
   if (!msalPromise) {
     const msal = new PublicClientApplication({
       auth: {

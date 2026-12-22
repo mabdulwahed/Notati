@@ -52,7 +52,7 @@ export const EN_FONTS = {
   'Source Serif 4': '400;600;700',
 }
 const PLEX = { ar: 'IBM Plex Sans Arabic', en: 'IBM Plex Sans' }
-export const DEFAULT_FONTS = isNative ? { ar: SYSTEM, en: SYSTEM } : PLEX
+const DEFAULT_FONTS = isNative ? { ar: SYSTEM, en: SYSTEM } : PLEX
 
 export function loadFonts() {
   const saved = JSON.parse(localStorage.getItem('notati.fonts') || '{}')

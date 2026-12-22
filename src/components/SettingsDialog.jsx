@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
+import { useBack } from '../back.js'
+import { useEscape } from './Sheet.jsx'
+import SettingsRow from './SettingsRow.jsx'
 import Icon from './Icon.jsx'
 import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM } from '../meta.js'
 import BackupSection from './BackupSection.jsx'
 import { lastSyncText } from './SyncButton.jsx'
-import { storageUse, formatSize } from '../attachments.js'
+import { storageUse, formatSize, freeKeptDownloads, keepUpTo, setKeepUpTo, KEEP_SIZES } from '../attachments.js'
+import { isNative } from '../native.js'
 import { wifiOnly } from '../sync/files.js'
 
 // Loads every font option once so each choice can be shown in its own typeface.
@@ -20,112 +24,134 @@ function usePreviewFonts() {
   }, [])
 }
 
+// Two or more choices side by side in one outline.
+function Segmented({ label, options, value, onChange }) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map(([key, text, icon]) => (
+        <button key={key} role="radio" aria-checked={value === key} className={value === key ? 'on' : ''} onClick={() => onChange(key)}>
+          {(value === key || icon) && <Icon name={value === key ? 'check' : icon} size={18} />} {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// A longer list of choices. Picking one applies it and closes the list.
+function ChoiceDialog({ title, options, value, onChange, onClose, t }) {
+  useBack(true, onClose)
+  return (
+    <div className="modal-backdrop center" onMouseDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose() }}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        <div role="radiogroup" aria-label={title}>
+          {options.map(({ key, text, sample, style }) => (
+            <label key={key} className="radio-row">
+              <input type="radio" name="choice" checked={value === key} onChange={() => onChange(key)} onClick={onClose} />
+              <span className="set-text"><span>{text}</span>{sample && <span className="font-sample" style={style}>{sample}</span>}</span>
+            </label>
+          ))}
+        </div>
+        <div className="dialog-foot"><button className="text-btn" onClick={onClose}>{t.cancel}</button></div>
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsDialog({ t, theme, setTheme, lang, setLang, fonts, setFonts, preview, setPreview, sync, onRestored, onClose }) {
   usePreviewFonts()
   const [wifi, setWifi] = useState(wifiOnly)
   const [use, setUse] = useState(null)
-  useEffect(() => { storageUse().then(setUse).catch((e) => console.error('storage size failed', e)) }, [sync.lastSync])
+  const [keep, setKeep] = useState(keepUpTo)
+  const measure = () => storageUse().then(setUse).catch((e) => console.error('storage size failed', e))
+  useEffect(() => { measure() }, [sync.lastSync])
+  const megabytes = (mb) => formatSize(mb * 1024 * 1024, lang)
+  const changeKeep = async (mb) => {
+    setKeepUpTo(mb)
+    setKeep(mb)
+    if (sync.account) await freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e)) // tried again after the next sync
+    measure()
+  }
   const fontStyle = (f) => ({ fontFamily: f === SYSTEM ? 'system-ui' : `'${f}'` })
   const fontName = (f) => (f === SYSTEM ? t.systemFont : f)
-  const Option = ({ on, onClick, children, style }) => (
-    <button className={`option ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick} style={style}>
-      {children}{on && <Icon name="check" size={16} />}
-    </button>
-  )
+  const [choice, setChoice] = useState(null) // the open list: 'preview' | 'ar' | 'en' | 'keep'
+  useEscape(() => (choice ? setChoice(null) : onClose()))
+  const fontOptions = (list, sample) => Object.keys(list).map((f) => ({ key: f, text: fontName(f), sample, style: fontStyle(f) }))
+  const choices = {
+    preview: { title: t.previewSize, options: PREVIEWS.map((p) => ({ key: p, text: t.previews[p] })), value: preview, onChange: setPreview },
+    ar: { title: t.arabicFont, options: fontOptions(AR_FONTS, 'أبجد هوز'), value: fonts.ar, onChange: (ar) => setFonts({ ...fonts, ar }) },
+    en: { title: t.englishFont, options: fontOptions(EN_FONTS, 'Aa Bb Cc'), value: fonts.en, onChange: (en) => setFonts({ ...fonts, en }) },
+    keep: { title: t.keepUpTo, options: KEEP_SIZES.map((mb) => ({ key: mb, text: megabytes(mb) })), value: keep, onChange: changeKeep },
+  }
+  const syncState = sync.status === 'idle' ? `${t.sync.lastSync}: ${lastSyncText(sync.lastSync, t, lang)}` : t.sync.states[sync.status] || ''
+  const size = (bytes) => (use ? formatSize(bytes(use), lang) : '…')
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog settings" role="dialog" aria-modal="true" aria-label={t.settings}>
-        <h2>{t.settings}</h2>
-
-        <h3>{t.sync.title}</h3>
-        <div className="account-box">
-          {sync.account ? (
-            <>
-              <div className="account-row">
-                <span className="avatar">{(sync.account.name || sync.account.username || '?').trim()[0]}</span>
-                <div className="account-meta">
-                  <strong dir="auto">{sync.account.name}</strong>
-                  <span dir="ltr">{sync.account.username}</span>
+    <div className="modal-backdrop page" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="settings" role="dialog" aria-modal="true" aria-label={t.settings}>
+        <header className="settings-bar">
+          <button className="icon-btn back-icon" onClick={onClose} title={t.close} aria-label={t.close}><Icon name="back" /></button>
+          <h2>{t.settings}</h2>
+        </header>
+        <div className="settings-scroll">
+          <section>
+            <h3>{t.sync.title}</h3>
+            {sync.account ? (
+              <>
+                <div className="set-row">
+                  <span className="avatar">{(sync.account.name || sync.account.username || '?').trim()[0]}</span>
+                  <span className="set-text"><span dir="auto">{sync.account.name}</span><small><bdi>{sync.account.username}</bdi></small></span>
                 </div>
+                <SettingsRow icon="refresh" title={t.sync.syncNow} onClick={sync.syncNow} disabled={sync.status === 'syncing'}
+                  hint={[sync.upload ? `${t.sync.uploading} ${sync.upload.name} · ${sync.upload.pct}%` : syncState, sync.waiting && t.sync.waiting(sync.waiting)].filter(Boolean).join(' · ')} />
+                <label className="set-row switch-row">
+                  <Icon name="wifi" />
+                  <span className="set-text"><span>{t.sync.wifiOnly}</span><small>{t.sync.wifiOnlyHint}</small></span>
+                  <input type="checkbox" role="switch" checked={wifi} onChange={(e) => {
+                    localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
+                  }} />
+                </label>
+                <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={() => confirm(t.sync.signOutConfirm) && sync.signOut()} />
+              </>
+            ) : (
+              <div className="set-block">
+                <p>{t.sync.intro}</p>
+                <button className="filled-btn" onClick={sync.signIn}><Icon name="microsoft" size={18} /> {t.sync.signIn}</button>
+                {sync.error && <p className="account-error">{sync.error}</p>}
               </div>
-              <div className="account-status">
-                <span>
-                  {sync.status === 'idle' ? `${t.sync.lastSync}: ${lastSyncText(sync.lastSync, t, lang)}` : t.sync.states[sync.status] || ''}
-                </span>
-                <div className="account-actions">
-                  <button className="text-btn" onClick={sync.syncNow} disabled={sync.status === 'syncing'}>
-                    <Icon name="refresh" size={16} /> {t.sync.syncNow}
-                  </button>
-                  <button className="text-btn danger" onClick={() => confirm(t.sync.signOutConfirm) && sync.signOut()}>{t.sync.signOut}</button>
-                </div>
-              </div>
-              <label className="switch-row">
-                <input type="checkbox" checked={wifi} onChange={(e) => {
-                  localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
-                }} />
-                <span><strong>{t.sync.wifiOnly}</strong><small>{t.sync.wifiOnlyHint}</small></span>
-              </label>
-              {sync.upload && <p className="account-note">{t.sync.uploading} {sync.upload.name} · {sync.upload.pct}%</p>}
-              {!!sync.waiting && <p className="account-note">{t.sync.waiting(sync.waiting)}</p>}
-            </>
-          ) : (
-            <>
-              <p className="account-note">{t.sync.intro}</p>
-              <button className="ms-btn" onClick={sync.signIn}><Icon name="microsoft" size={18} /> {t.sync.signIn}</button>
-              {sync.error && <p className="account-error">{sync.error}</p>}
-            </>
-          )}
+            )}
+          </section>
+
+          <section>
+            <h3>{t.appearance}</h3>
+            <div className="set-block">
+              <span>{t.theme}</span>
+              <Segmented label={t.theme} value={theme} onChange={setTheme} options={[['light', t.lightMode, 'sun'], ['dark', t.darkMode, 'moon']]} />
+            </div>
+            <div className="set-block">
+              <span>{t.interfaceLang}</span>
+              <Segmented label={t.interfaceLang} value={lang} onChange={setLang} options={[['ar', 'العربية'], ['en', 'English']]} />
+            </div>
+            <SettingsRow icon="preview" title={t.previewSize} hint={t.previews[preview]} onClick={() => setChoice('preview')} aria-haspopup="dialog" />
+            <SettingsRow icon="textFormat" title={t.arabicFont} hint={fontName(fonts.ar)} onClick={() => setChoice('ar')} aria-haspopup="dialog" />
+            <SettingsRow icon="textFormat" title={t.englishFont} hint={fontName(fonts.en)} onClick={() => setChoice('en')} aria-haspopup="dialog" />
+            <p className="set-note">{t.deviceSettings}</p>
+          </section>
+
+          <section>
+            <h3>{t.storage}</h3>
+            <SettingsRow icon="note" title={t.storageNotes(use?.notes ?? 0)} value={size((u) => u.noteBytes)} />
+            <SettingsRow icon="attach" title={t.storageFiles(use?.files ?? 0)} value={size((u) => u.fileBytes)} />
+            <SettingsRow icon="storage" title={t.storageTotal} value={size((u) => u.noteBytes + u.fileBytes)} />
+            {isNative && (
+              <SettingsRow icon="download" title={t.keepUpTo} hint={t.keepUpToHint(megabytes(keep))} onClick={() => setChoice('keep')} aria-haspopup="dialog" />
+            )}
+          </section>
+
+          <BackupSection t={t} lang={lang} onRestored={onRestored} />
         </div>
-
-        <h3>{t.storage}</h3>
-        <dl className="storage">
-          <div><dt>{t.storageNotes(use?.notes ?? 0)}</dt><dd>{use ? formatSize(use.noteBytes, lang) : '…'}</dd></div>
-          <div><dt>{t.storageFiles(use?.files ?? 0)}</dt><dd>{use ? formatSize(use.fileBytes, lang) : '…'}</dd></div>
-          <div className="total"><dt>{t.storageTotal}</dt><dd>{use ? formatSize(use.noteBytes + use.fileBytes, lang) : '…'}</dd></div>
-        </dl>
-
-        <BackupSection t={t} lang={lang} onRestored={onRestored} />
-
-        <p className="account-note device-note">{t.deviceSettings}</p>
-        <h3>{t.theme}</h3>
-        <div className="option-row">
-          <Option on={theme === 'light'} onClick={() => setTheme('light')}><Icon name="sun" size={18} /> {t.lightMode}</Option>
-          <Option on={theme === 'dark'} onClick={() => setTheme('dark')}><Icon name="moon" size={18} /> {t.darkMode}</Option>
-        </div>
-
-        <h3>{t.interfaceLang}</h3>
-        <div className="option-row">
-          <Option on={lang === 'ar'} onClick={() => setLang('ar')}>العربية</Option>
-          <Option on={lang === 'en'} onClick={() => setLang('en')}>English</Option>
-        </div>
-
-        <h3>{t.previewSize}</h3>
-        <div className="option-row wrap">
-          {PREVIEWS.map((p) => <Option key={p} on={preview === p} onClick={() => setPreview(p)}>{t.previews[p]}</Option>)}
-        </div>
-
-        <h3>{t.arabicFont}</h3>
-        <div className="font-list">
-          {Object.keys(AR_FONTS).map((f) => (
-            <Option key={f} on={fonts.ar === f} onClick={() => setFonts({ ...fonts, ar: f })} style={fontStyle(f)}>
-              <span className="font-sample" dir="rtl">أبجد هوز</span><span className="font-name">{fontName(f)}</span>
-            </Option>
-          ))}
-        </div>
-
-        <h3>{t.englishFont}</h3>
-        <div className="font-list">
-          {Object.keys(EN_FONTS).map((f) => (
-            <Option key={f} on={fonts.en === f} onClick={() => setFonts({ ...fonts, en: f })} style={fontStyle(f)}>
-              <span className="font-sample" dir="ltr">Aa Bb Cc</span><span className="font-name">{fontName(f)}</span>
-            </Option>
-          ))}
-        </div>
-
-        <p className="font-preview" dir="auto">{t.fontPreview}</p>
-        <div className="dialog-foot"><button className="text-btn" onClick={onClose}>{t.done}</button></div>
       </div>
+      {choice && <ChoiceDialog t={t} {...choices[choice]} onClose={() => setChoice(null)} />}
     </div>
   )
 }
