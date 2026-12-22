@@ -191,17 +191,18 @@ export default function App() {
   const folderOps = namedStore('folders', setFolders, { icon: 'folder', parentId: null })
 
   const deleteLabel = async (id) => {
+    if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
     setLabels((prev) => prev.filter((l) => l.id !== id))
     await db.remove('labels', id)
     await recordCollectionChange('labels', id)
     for (const n of notes.filter((x) => x.labels.includes(id))) {
       await saveNote({ ...n, labels: n.labels.filter((x) => x !== id) }, { touch: false })
     }
-    if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
   }
   // Deleting a folder moves its subfolders and notes up one level (top-level folders send notes to the Inbox).
   const deleteFolder = async (id) => {
     const parentId = folders.find((f) => f.id === id)?.parentId ?? null
+    if (view.type === 'folder' && view.folderId === id) setView(parentId ? { type: 'folder', folderId: parentId } : { type: 'inbox' })
     const children = folders.filter((f) => f.parentId === id).map((f) => ({ ...f, parentId, updatedAt: new Date().toISOString() }))
     setFolders((prev) => prev.filter((f) => f.id !== id).map((f) => children.find((c) => c.id === f.id) || f))
     await db.remove('folders', id)
@@ -210,7 +211,6 @@ export default function App() {
     for (const n of notes.filter((x) => x.folderId === id)) {
       await saveNote({ ...n, folderId: parentId }, { touch: false })
     }
-    if (view.type === 'folder' && view.folderId === id) setView(parentId ? { type: 'folder', folderId: parentId } : { type: 'inbox' })
   }
 
   const labelName = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l.name])), [labels])

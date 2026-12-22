@@ -20,18 +20,31 @@ def shot(name):
         subprocess.run(['adb', 'exec-out', 'screencap', '-p'], check=True, stdout=f)
 
 
-def find(text):
-    """Centre of the first on-screen element whose text or description contains `text`, or None."""
+def screen():
+    """The elements on screen as (text and description, centre) pairs."""
     adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
     try:
         root = ET.fromstring(adb('exec-out', 'cat', '/sdcard/ui.xml', check=False))
     except ET.ParseError:
-        return None
+        return []
+    items = []
     for node in root.iter('node'):
-        if text in node.get('text', '') or text in node.get('content-desc', ''):
-            x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
-            return (x1 + x2) // 2, (y1 + y2) // 2
-    return None
+        x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
+        items.append((f"{node.get('text', '')}\n{node.get('content-desc', '')}", ((x1 + x2) // 2, (y1 + y2) // 2)))
+    return items
+
+
+def find(text):
+    """Centre of the first on-screen element whose text or description contains `text`, or None."""
+    items = screen()
+    # Only the launcher's dialog is dismissed: one about the app itself has to fail the test.
+    if any("Pixel Launcher isn't responding" in t for t, _ in items):
+        wait = next((at for t, at in items if t.strip() == 'Wait'), None)
+        if wait:
+            adb('shell', 'input', 'tap', *map(str, wait))
+            time.sleep(2)
+            items = screen()
+    return next((at for t, at in items if text in t), None)
 
 
 def wait_for(text, present=True, seconds=60):
