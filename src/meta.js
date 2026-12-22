@@ -27,6 +27,39 @@ export const FOLDER_THEMES = {
 }
 export const folderTheme = (f) => (f?.theme && FOLDER_THEMES[f.theme]) || null
 
+// The look of the whole app on this device: a colour from the themes above, how round things are, and how cards are drawn.
+export const CORNERS = ['round', 'soft', 'square']
+export const CARDS = ['filled', 'outlined', 'raised']
+const DEFAULT_LOOK = { color: 'default', corners: 'round', cards: 'filled' }
+
+export function loadLook() {
+  const saved = { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem('notati.look') || '{}') }
+  return {
+    color: saved.color in FOLDER_THEMES ? saved.color : DEFAULT_LOOK.color,
+    corners: CORNERS.includes(saved.corners) ? saved.corners : DEFAULT_LOOK.corners,
+    cards: CARDS.includes(saved.cards) ? saved.cards : DEFAULT_LOOK.cards,
+  }
+}
+
+// The colours a theme sets, for the page or for one folder. The rest are mixed from them in the styles.
+export function themeColors(th, dark) {
+  if (!th) return {}
+  const [accent, bg] = dark ? [th.darkAccent, th.dark] : [th.accent, th.light]
+  return { '--accent': accent, '--bg': bg, '--accent-soft': `color-mix(in srgb, ${accent} ${dark ? 24 : 12}%, ${bg})`, '--on-accent': dark ? th.dark : '#ffffff' }
+}
+
+export function applyLook(look, dark) {
+  const root = document.documentElement
+  const colors = themeColors(FOLDER_THEMES[look.color], dark)
+  for (const name of ['--accent', '--bg', '--accent-soft', '--on-accent']) {
+    if (colors[name]) root.style.setProperty(name, colors[name])
+    else root.style.removeProperty(name)
+  }
+  root.classList.toggle('themed', !!FOLDER_THEMES[look.color])
+  root.dataset.corners = look.corners
+  root.dataset.cards = look.cards
+}
+
 // Fonts from Google Fonts, plus the phone's own font in the Android app. Text uses the English font first, so Arabic letters fall through to the Arabic font.
 export const SYSTEM = 'system'
 const systemFont = isNative ? { [SYSTEM]: null } : {}

@@ -7,7 +7,7 @@ import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
 import ItemDialog from './components/ItemDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
-import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, leaveRows, PREVIEWS, SORTS, sorters } from './meta.js'
+import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, loadLook, applyLook, themeColors, leaveRows, PREVIEWS, SORTS, sorters } from './meta.js'
 import ViewMenu from './components/ViewMenu.jsx'
 import ShareFolderDialog from './components/ShareFolderDialog.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
@@ -24,6 +24,7 @@ import { listenForShares, pageTitle, setBarsTheme } from './native.js'
 import { findLinks, textToHtml } from './links.js'
 import { usePreviews } from './previews.js'
 import { editorLeaving, growFrom } from './morph.js'
+import { useScrolledDown } from './scroll.js'
 import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
@@ -59,6 +60,7 @@ export default function App() {
   const [fonts, setFonts] = useState(loadFonts)
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+  const [look, setLook] = useState(loadLook)
   const [lang, setLang] = useState(() => stored('lang', 'ar'))
   const [drawerOpen, setDrawerOpen] = useState(() => innerWidth > 900)
   const [editing, setEditing] = useState(null) // note object being edited
@@ -131,6 +133,11 @@ export default function App() {
     localStorage.setItem('notati.preview', preview)
     setBarsTheme(theme)
   }, [lang, theme, layout, sort, preview, t.appName])
+
+  useEffect(() => {
+    applyLook(look, theme === 'dark')
+    localStorage.setItem('notati.look', JSON.stringify(look))
+  }, [look, theme])
 
   useEffect(() => {
     applyFonts(fonts.ar, fonts.en)
@@ -501,15 +508,12 @@ export default function App() {
   // A folder's theme recolours the page while that folder is open.
   const openFolder = !searchOpen && view.type === 'folder' ? folderById[view.folderId] : null
   const th = openFolder && [openFolder, ...ancestors(openFolder, folderById).reverse()].map(folderTheme).find(Boolean)
-  const themeStyle = th ? {
-    '--accent': theme === 'dark' ? th.darkAccent : th.accent,
-    '--bg': theme === 'dark' ? th.dark : th.light,
-    '--accent-soft': `color-mix(in srgb, ${theme === 'dark' ? th.darkAccent : th.accent} 12%, ${theme === 'dark' ? th.dark : th.light})`,
-  } : undefined
+  const themeStyle = themeColors(th, theme === 'dark')
+  const scrolledDown = useScrolledDown()
 
   const cardProps = {
     labelById, folderById, folders, t, lang, actions, onOpen: (note, card) => { growFrom(card); openNote(note) },
-    selectedIds, selecting, onSelect: toggleSelected, previews: links.previews,
+    selectedIds, selecting, onSelect: toggleSelected, previews: links.previews, titlesOnly: preview === 'title',
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
 
@@ -586,7 +590,17 @@ export default function App() {
       </nav>
 
       <main className={`content layout-${layout} preview-${preview}`}>
-        {!searchOpen && <h1 className="page-title" dir="auto">{heading}</h1>}
+        {!searchOpen && (
+          <div className="page-head">
+            <h1 className="page-title" dir="auto">{heading}</h1>
+            {view.type !== 'trash' && visible.length > 1 && (
+              <ViewMenu icon="sort" label={t.viewOptions} groups={[
+                { label: t.sortBy, options: Object.fromEntries(SORTS.map((k) => [k, t.sorts[k]])), value: sort, onChange: setSort },
+                { label: t.previewSize, options: t.previews, value: preview, onChange: setPreview },
+              ]} />
+            )}
+          </div>
+        )}
         {searchOpen && (
           <SearchPanel t={t} scope={scope} setScope={setScope} filters={filters} setFilters={setFilters}
             labels={labels} folders={folders} query={q} count={searching ? visible.length : null} />
@@ -615,12 +629,6 @@ export default function App() {
             ))}
           </div>
         )}
-        {!searchOpen && view.type !== 'trash' && visible.length > 1 && (
-          <div className="view-bar">
-            <ViewMenu icon="preview" label={t.previewSize} options={t.previews} value={preview} onChange={setPreview} />
-            <ViewMenu icon="sort" label={t.sortBy} options={Object.fromEntries(SORTS.map((k) => [k, t.sorts[k]]))} value={sort} onChange={setSort} />
-          </div>
-        )}
         {loaded && visible.length === 0 && (searching || !searchOpen) && (
           <div className="empty"><Icon name={emptyState[0]} size={96} /><p>{emptyState[1]}</p></div>
         )}
@@ -636,7 +644,7 @@ export default function App() {
       </main>
 
       {view.type !== 'trash' && !selecting && (
-        <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={24} /></button>
+        <button className={`fab ${scrolledDown ? 'away' : ''}`} onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={24} /></button>
       )}
 
       {editing && (
@@ -645,7 +653,7 @@ export default function App() {
       )}
       {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}
       {dialog === 'settings' && (
-        <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
+        <SettingsDialog t={t} theme={theme} setTheme={setTheme} look={look} setLook={setLook} lang={lang} setLang={setLang}
           fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync}
           onRestored={async () => { await reloadFromDb({ notes: true, labels: true, folders: true }); requestSync() }} onClose={() => setDialog(null)} />
       )}
@@ -699,7 +707,7 @@ function NavItem({ icon, label, active, onClick, onHold, count, color, depth = 0
 function NoteList({ notes, layout, selectedIds, ...props }) {
   if (!notes.length) return null
   return (
-    <div className={layout === 'grid' ? 'notes-grid' : 'notes-list'}>
+    <div className={layout === 'grid' ? `notes-grid ${notes.length === 1 ? 'single' : ''}` : 'notes-list'}>
       {notes.map((n) => <NoteCard key={n.id} note={n} selected={props.selecting && selectedIds.has(n.id)} {...props} />)}
     </div>
   )

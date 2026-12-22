@@ -6,6 +6,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
 import { LinkTaps } from './LinkTaps.js'
+import { DoneLast } from './DoneLast.js'
 import { toUrl } from '../links.js'
 import { AttachmentNode } from './InlineAttachment.jsx'
 
@@ -18,6 +19,7 @@ const extensions = (placeholder, canPaste) => [
   Placeholder.configure({ placeholder }),
   AttachmentNode.configure({ canPaste }),
   LinkTaps,
+  DoneLast,
 ]
 
 export { EditorContent }

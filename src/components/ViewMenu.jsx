@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useBack } from '../back.js'
 
-// A small button above the notes that shows the current choice and opens the others.
-export default function ViewMenu({ icon, label, options, value, onChange }) {
+// One button above the notes for how the list looks. It shows the first group's choice and opens all of them.
+// `groups` are { label, options, value, onChange }.
+export default function ViewMenu({ icon, label, groups }) {
   const [open, setOpen] = useState(false)
   const root = useRef()
   useBack(open, () => setOpen(false))
@@ -13,21 +14,26 @@ export default function ViewMenu({ icon, label, options, value, onChange }) {
     addEventListener('click', close)
     return () => removeEventListener('click', close)
   }, [open])
+  const current = groups[0].options[groups[0].value]
 
   return (
     <div className="sort-wrap" ref={root}>
-      <button className="sort-btn" title={label} aria-label={`${label}: ${options[value]}`} aria-expanded={open}
+      <button className="sort-btn" title={label} aria-label={`${label}: ${current}`} aria-expanded={open}
         onClick={() => setOpen((o) => !o)}>
-        <Icon name={icon} size={18} /> {options[value]}
+        <Icon name={icon} size={18} /> {current}
       </button>
       {open && (
         <div className="popover sort-menu" role="menu" onMouseLeave={() => setOpen(false)}>
-          <div className="menu-title">{label}</div>
-          {Object.entries(options).map(([k, name]) => (
-            <button key={k} role="menuitemradio" aria-checked={value === k} className={`picker-row ${value === k ? 'selected' : ''}`}
-              onClick={() => { onChange(k); setOpen(false) }}>
-              <span>{name}</span>{value === k && <Icon name="check" size={16} />}
-            </button>
+          {groups.map((g) => (
+            <div key={g.label} role="group" aria-label={g.label}>
+              <div className="menu-title">{g.label}</div>
+              {Object.entries(g.options).map(([k, name]) => (
+                <button key={k} role="menuitemradio" aria-checked={g.value === k} className={`picker-row ${g.value === k ? 'selected' : ''}`}
+                  onClick={() => { g.onChange(k); setOpen(false) }}>
+                  <span>{name}</span>{g.value === k && <Icon name="check" size={16} />}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       )}

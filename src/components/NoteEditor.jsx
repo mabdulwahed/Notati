@@ -111,7 +111,6 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     ...(matchMedia('(pointer: coarse)').matches ? [{ icon: 'camera', label: t.takePhoto, onClick: () => cameraInput.current.click() }] : []),
     { icon: 'image', label: t.addImage, onClick: () => mediaInput.current.click() },
     { icon: 'attach', label: t.attach, onClick: () => fileInput.current.click() },
-    { icon: 'taskList', label: t.format.task, onClick: () => editor.chain().focus(usedText.current ? null : 'end').toggleTaskList().run() },
   ]
 
   const placed = placedInHtml(draft.body)
@@ -198,6 +197,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               <>
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('add') }} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>
                 <button className="icon-btn" onMouseDown={keepFocus} onClick={() => setShowFormat(true)} title={t.textFormat} aria-label={t.textFormat}><Icon name="textFormat" /></button>
+                <button className="icon-btn" onMouseDown={keepFocus} onClick={() => editor.chain().focus(usedText.current ? null : 'end').toggleTaskList().run()} title={t.format.task} aria-label={t.format.task}><Icon name="taskList" /></button>
                 <button className="icon-btn" onClick={togglePopover('color')} title={t.color} aria-label={t.color}><Icon name="palette" /></button>
                 <button className="icon-btn" onClick={togglePopover('folder')} title={t.moveTo} aria-label={t.moveTo}><Icon name="folderMove" /></button>
                 <button className="icon-btn" onClick={togglePopover('labels')} title={t.addLabel} aria-label={t.addLabel}><Icon name="label" /></button>

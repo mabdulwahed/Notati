@@ -3,6 +3,8 @@ import { useBack } from '../back.js'
 import { useEscape } from './Sheet.jsx'
 import SettingsRow from './SettingsRow.jsx'
 import Icon from './Icon.jsx'
+import Segmented from './Segmented.jsx'
+import ThemeDialog from './ThemeDialog.jsx'
 import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM } from '../meta.js'
 import BackupSection from './BackupSection.jsx'
 import { lastSyncText } from './SyncButton.jsx'
@@ -22,19 +24,6 @@ function usePreviewFonts() {
       Object.entries(all).filter(([, w]) => w).map(([f, w]) => `family=${f.replace(/ /g, '+')}:wght@${w}`).join('&') + '&display=swap'
     document.head.append(link)
   }, [])
-}
-
-// Two or more choices side by side in one outline.
-function Segmented({ label, options, value, onChange }) {
-  return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
-      {options.map(([key, text, icon]) => (
-        <button key={key} role="radio" aria-checked={value === key} className={value === key ? 'on' : ''} onClick={() => onChange(key)}>
-          {(value === key || icon) && <Icon name={value === key ? 'check' : icon} size={18} />} {text}
-        </button>
-      ))}
-    </div>
-  )
 }
 
 // A longer list of choices. Picking one applies it and closes the list.
@@ -58,7 +47,7 @@ function ChoiceDialog({ title, options, value, onChange, onClose, t }) {
   )
 }
 
-export default function SettingsDialog({ t, theme, setTheme, lang, setLang, fonts, setFonts, preview, setPreview, sync, onRestored, onClose }) {
+export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang, setLang, fonts, setFonts, preview, setPreview, sync, onRestored, onClose }) {
   usePreviewFonts()
   const [wifi, setWifi] = useState(wifiOnly)
   const [use, setUse] = useState(null)
@@ -74,7 +63,7 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
   }
   const fontStyle = (f) => ({ fontFamily: f === SYSTEM ? 'system-ui' : `'${f}'` })
   const fontName = (f) => (f === SYSTEM ? t.systemFont : f)
-  const [choice, setChoice] = useState(null) // the open list: 'preview' | 'ar' | 'en' | 'keep'
+  const [choice, setChoice] = useState(null) // the open list: 'look' | 'preview' | 'ar' | 'en' | 'keep'
   useEscape(() => (choice ? setChoice(null) : onClose()))
   const fontOptions = (list, sample) => Object.keys(list).map((f) => ({ key: f, text: fontName(f), sample, style: fontStyle(f) }))
   const choices = {
@@ -132,6 +121,7 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
               <span>{t.interfaceLang}</span>
               <Segmented label={t.interfaceLang} value={lang} onChange={setLang} options={[['ar', 'العربية'], ['en', 'English']]} />
             </div>
+            <SettingsRow icon="paint" title={t.appTheme} hint={[t.themes[look.color], t.cornerNames[look.corners], t.cardNames[look.cards]].join(' · ')} onClick={() => setChoice('look')} aria-haspopup="dialog" />
             <SettingsRow icon="preview" title={t.previewSize} hint={t.previews[preview]} onClick={() => setChoice('preview')} aria-haspopup="dialog" />
             <SettingsRow icon="textFormat" title={t.arabicFont} hint={fontName(fonts.ar)} onClick={() => setChoice('ar')} aria-haspopup="dialog" />
             <SettingsRow icon="textFormat" title={t.englishFont} hint={fontName(fonts.en)} onClick={() => setChoice('en')} aria-haspopup="dialog" />
@@ -151,7 +141,8 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
           <BackupSection t={t} lang={lang} onRestored={onRestored} />
         </div>
       </div>
-      {choice && <ChoiceDialog t={t} {...choices[choice]} onClose={() => setChoice(null)} />}
+      {choice === 'look' && <ThemeDialog look={look} setLook={setLook} dark={theme === 'dark'} t={t} onClose={() => setChoice(null)} />}
+      {choices[choice] && <ChoiceDialog t={t} {...choices[choice]} onClose={() => setChoice(null)} />}
     </div>
   )
 }

@@ -8,19 +8,24 @@ import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
 import { useLongPress } from '../longPress.js'
 import { shownLinks } from '../previews.js'
+import { withoutLink } from '../links.js'
 import { LinkStrip } from './LinkCards.jsx'
 
 // The list only says what is attached; the note itself shows it.
 const ATTACHMENT_ICONS = { image: 'image', video: 'play', file: 'attach' }
 
-export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen, selected, selecting, onSelect, previews }) {
+export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen, selected, selecting, onSelect, previews, titlesOnly }) {
   const [popover, setPopover] = useState(null) // 'color' | 'folder'
   useBack(!!popover, () => setPopover(null))
   const card = useRef()
   const press = useLongPress(() => (selecting ? onSelect(note) : onOpen(note, card.current)), () => onSelect(note))
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
-  const html = useMemo(() => cleanHtml(note.body), [note.body])
   const links = shownLinks(note)
+  const stripKey = titlesOnly ? undefined : links[0]?.key // the address in the strip is not repeated in the text
+  const html = useMemo(() => {
+    const clean = cleanHtml(note.body)
+    return stripKey ? withoutLink(clean, stripKey) : clean
+  }, [note.body, stripKey])
   const folder = folderById[note.folderId]
   const attached = Object.keys(ATTACHMENT_ICONS)
     .map((type) => ({ type, count: note.attachments.filter((a) => a.type === type).length })).filter((a) => a.count)
