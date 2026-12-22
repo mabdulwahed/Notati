@@ -1,7 +1,8 @@
 import Icon from './Icon.jsx'
+import { folderIcon } from '../meta.js'
 
 export default function FolderPicker({ folders, value, onChange, t }) {
-  const options = [{ id: null, name: t.inbox, icon: 'inbox' }, ...folders.map((f) => ({ ...f, icon: 'folder' }))]
+  const options = [{ id: null, name: t.inbox, icon: 'inbox' }, ...folders.map((f) => ({ ...f, icon: folderIcon(f) }))]
   return (
     <div className="folder-picker" role="listbox" aria-label={t.moveTo} onClick={(e) => e.stopPropagation()}>
       <div className="label-picker-title">{t.moveTo}</div>

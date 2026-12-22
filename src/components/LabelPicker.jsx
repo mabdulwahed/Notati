@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
+import { labelColor } from '../meta.js'
 
 export default function LabelPicker({ labels, selected, onChange, onCreate, t }) {
   const [filter, setFilter] = useState('')
@@ -23,6 +24,7 @@ export default function LabelPicker({ labels, selected, onChange, onCreate, t })
         {shown.map((l) => (
           <label key={l.id} className="check-row">
             <input type="checkbox" checked={selected.includes(l.id)} onChange={() => toggle(l.id)} />
+            <span className="dot" style={{ background: labelColor(l) }} />
             <span dir="auto">{l.name}</span>
           </label>
         ))}

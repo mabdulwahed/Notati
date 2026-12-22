@@ -6,6 +6,8 @@ import FolderPicker from './FolderPicker.jsx'
 import { useNoteEditor, EditorContent, Toolbar } from './RichEditor.jsx'
 import { AttachmentPanel } from './Attachments.jsx'
 import { addFiles } from '../attachments.js'
+import LabelChip from './LabelChip.jsx'
+import { folderIcon } from '../meta.js'
 
 export default function NoteEditor({ note, labels, folders, t, lang, onClose, onCreateLabel, onAction, isNew }) {
   const [draft, setDraft] = useState(note)
@@ -53,7 +55,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     onFiles: (files) => attachRef.current(files),
   })
 
-  const labelName = Object.fromEntries(labels.map((l) => [l.id, l.name]))
+  const labelById = Object.fromEntries(labels.map((l) => [l.id, l]))
   const folder = folders.find((f) => f.id === draft.folderId)
   const edited = new Date(note.updatedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })
   const togglePopover = (name) => (e) => { e.stopPropagation(); setPopover(popover === name ? null : name) }
@@ -79,18 +81,12 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
             )}
           </div>
           <EditorContent editor={editor} className="editor-body" />
-          {(draft.labels.length > 0 || folder) && (
+          {(draft.labels.some((id) => labelById[id]) || folder) && (
             <div className="chips">
-              {folder && <span className="chip folder-chip" dir="auto"><Icon name="folder" size={12} /> {folder.name}</span>}
-              {draft.labels.filter((id) => labelName[id]).map((id) => (
-                <span key={id} className="chip" dir="auto">
-                  {labelName[id]}
-                  {!readOnly && (
-                    <button onClick={() => set({ labels: draft.labels.filter((x) => x !== id) })} aria-label={t.remove}>
-                      <Icon name="close" size={12} />
-                    </button>
-                  )}
-                </span>
+              {folder && <span className="chip folder-chip" dir="auto"><Icon name={folderIcon(folder)} size={13} /> {folder.name}</span>}
+              {draft.labels.filter((id) => labelById[id]).map((id) => (
+                <LabelChip key={id} label={labelById[id]} removeLabel={t.remove}
+                  onRemove={readOnly ? undefined : () => set({ labels: draft.labels.filter((x) => x !== id) })} />
               ))}
             </div>
           )}

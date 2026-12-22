@@ -4,11 +4,14 @@ import ColorPicker from './ColorPicker.jsx'
 import FolderPicker from './FolderPicker.jsx'
 import { Thumb } from './Attachments.jsx'
 import { cleanHtml } from '../sanitize.js'
+import LabelChip from './LabelChip.jsx'
+import { folderIcon } from '../meta.js'
 
-export default function NoteCard({ note, labelName, folderName, folders, t, actions, inTrash, showFolder, onOpen }) {
+export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen }) {
   const [popover, setPopover] = useState(null) // 'color' | 'folder'
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   const html = useMemo(() => cleanHtml(note.body), [note.body])
+  const folder = folderById[note.folderId]
   const cover = note.attachments.find((a) => a.type !== 'file' && a.hasThumb)
   const extra = note.attachments.length - (cover ? 1 : 0)
   const pin = !inTrash && (
@@ -33,12 +36,12 @@ export default function NoteCard({ note, labelName, folderName, folders, t, acti
         {note.text.trim() && <div className="rich-preview" dangerouslySetInnerHTML={{ __html: html }} />}
         {!note.title && !note.text.trim() && !cover && !extra && <p className="muted">…</p>}
         {!cover && extra > 0 && <div className="att-count"><Icon name="attach" size={16} /> {extra}</div>}
-        {(note.labels.length > 0 || (showFolder && folderName[note.folderId])) && (
+        {(note.labels.some((id) => labelById[id]) || (showFolder && folder)) && (
           <div className="chips">
-            {showFolder && folderName[note.folderId] && (
-              <span className="chip folder-chip" dir="auto"><Icon name="folder" size={12} /> {folderName[note.folderId]}</span>
+            {showFolder && folder && (
+              <span className="chip folder-chip" dir="auto"><Icon name={folderIcon(folder)} size={13} /> {folder.name}</span>
             )}
-            {note.labels.filter((id) => labelName[id]).map((id) => <span key={id} className="chip" dir="auto">{labelName[id]}</span>)}
+            {note.labels.filter((id) => labelById[id]).map((id) => <LabelChip key={id} label={labelById[id]} />)}
           </div>
         )}
         <div className="card-actions">
@@ -64,7 +67,7 @@ export default function NoteCard({ note, labelName, folderName, folders, t, acti
       )}
       {popover === 'folder' && (
         <div className="popover card-popover">
-          <FolderPicker folders={folders} value={folderName[note.folderId] ? note.folderId : null} t={t}
+          <FolderPicker folders={folders} value={folder ? note.folderId : null} t={t}
             onChange={(id) => { actions.move(note, id); setPopover(null) }} />
         </div>
       )}

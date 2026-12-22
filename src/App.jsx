@@ -6,6 +6,8 @@ import Icon from './components/Icon.jsx'
 import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
 import NamesDialog from './components/NamesDialog.jsx'
+import SearchPanel from './components/SearchPanel.jsx'
+import { folderIcon, labelColor } from './meta.js'
 
 const byUpdated = (a, b) => b.updatedAt.localeCompare(a.updatedAt)
 const byName = (a, b) => a.name.localeCompare(b.name)
@@ -19,6 +21,9 @@ export default function App() {
   const [loaded, setLoaded] = useState(false)
   const [view, setView] = useState({ type: 'inbox' })
   const [query, setQuery] = useState('')
+  const [scope, setScope] = useState('all') // where the typed text is matched
+  const [filters, setFilters] = useState({}) // { labelId, folderId ('inbox' or id), attType }
+  const [searchFocus, setSearchFocus] = useState(false)
   const [layout, setLayout] = useState(() => stored('layout', 'grid'))
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
@@ -115,20 +120,21 @@ export default function App() {
   }), [saveNote, deleteForever, showSnack, t])
 
   // Labels and folders share the same {id, name} shape and dialog.
-  const namedStore = (store, setter) => ({
+  const namedStore = (store, setter, defaults) => ({
     create: async (name) => {
-      const item = { id: crypto.randomUUID(), name }
+      const item = { id: crypto.randomUUID(), name, ...defaults }
       setter((prev) => [...prev, item].sort(byName))
       await db.put(store, item)
       return item
     },
-    rename: async (id, name) => {
-      setter((prev) => prev.map((x) => (x.id === id ? { id, name } : x)).sort(byName))
-      await db.put(store, { id, name })
+    update: async (id, patch) => {
+      let next
+      setter((prev) => prev.map((x) => (x.id === id ? (next = { ...x, ...patch }) : x)).sort(byName))
+      if (next) await db.put(store, next)
     },
   })
-  const labelOps = namedStore('labels', setLabels)
-  const folderOps = namedStore('folders', setFolders)
+  const labelOps = namedStore('labels', setLabels, { color: 'gray' })
+  const folderOps = namedStore('folders', setFolders, { icon: 'folder' })
 
   const deleteLabel = async (id) => {
     setLabels((prev) => prev.filter((l) => l.id !== id))
@@ -148,25 +154,50 @@ export default function App() {
   }
 
   const labelName = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l.name])), [labels])
+  const labelById = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l])), [labels])
+  const folderById = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f])), [folders])
   const folderName = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f.name])), [folders])
 
   // What the current view shows.
   const q = query.trim().toLowerCase()
+  const hasFilters = Object.values(filters).some(Boolean)
+  const searching = !!q || hasFilters
+  const searchOpen = searching || searchFocus
   const visible = useMemo(() => {
     const live = (n) => !n.trashed
     let list
-    if (q) {
-      list = notes.filter((n) => live(n) && (
-        n.title.toLowerCase().includes(q) || n.text.toLowerCase().includes(q) ||
-        n.attachments.some((a) => a.name.toLowerCase().includes(q)) ||
-        n.labels.some((id) => labelName[id]?.toLowerCase().includes(q))))
-    } else if (view.type === 'archive') list = notes.filter((n) => n.archived && live(n))
+    if (searching) {
+      const has = (s) => !!s && s.toLowerCase().includes(q)
+      const match = {
+        text: (n) => has(n.title) || has(n.text),
+        label: (n) => n.labels.some((id) => has(labelName[id])),
+        folder: (n) => has(folderName[n.folderId]) || (!folderName[n.folderId] && has(t.inbox)),
+        attachment: (n) => n.attachments.some((a) => has(a.name)),
+      }
+      match.all = (n) => match.text(n) || match.label(n) || match.folder(n) || match.attachment(n)
+      list = notes.filter((n) => live(n) &&
+        (!filters.labelId || n.labels.includes(filters.labelId)) &&
+        (!filters.folderId || (filters.folderId === 'inbox' ? !folderName[n.folderId] : n.folderId === filters.folderId)) &&
+        (!filters.attType || n.attachments.some((a) => a.type === filters.attType)) &&
+        (!q || match[scope](n)))
+    } else if (searchOpen) list = []
+    else if (view.type === 'archive') list = notes.filter((n) => n.archived && live(n))
     else if (view.type === 'trash') list = notes.filter((n) => n.trashed)
     else if (view.type === 'label') list = notes.filter((n) => live(n) && n.labels.includes(view.labelId))
     else if (view.type === 'folder') list = notes.filter((n) => live(n) && !n.archived && n.folderId === view.folderId)
     else list = notes.filter((n) => live(n) && !n.archived && !folderName[n.folderId])
     return list.sort(byUpdated)
-  }, [notes, view, q, labelName, folderName])
+  }, [notes, view, q, scope, filters, searching, searchOpen, labelName, folderName, t.inbox])
+
+  const clearSearch = () => { setQuery(''); setFilters({}); setScope('all'); setSearchFocus(false) }
+
+  // Escape closes search from anywhere in the panel (the editor handles its own Escape).
+  useEffect(() => {
+    if (!searchOpen || editing || dialog) return
+    const onKey = (e) => { if (e.key === 'Escape') { clearSearch(); document.activeElement?.blur() } }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [searchOpen, editing, dialog])
 
   const counts = useMemo(() => {
     const c = { inbox: 0 }
@@ -178,11 +209,11 @@ export default function App() {
     return c
   }, [notes, folderName])
 
-  const showSections = !q && ['inbox', 'folder', 'label'].includes(view.type)
+  const showSections = !searchOpen && ['inbox', 'folder', 'label'].includes(view.type)
   const pinned = showSections ? visible.filter((n) => n.pinned) : []
   const others = showSections ? visible.filter((n) => !n.pinned) : visible
 
-  const emptyState = q ? ['search', t.emptySearch]
+  const emptyState = searchOpen ? ['search', t.emptySearch]
     : { archive: ['archive', t.emptyArchive], trash: ['trash', t.emptyTrashView], label: ['label', t.emptyLabel],
         folder: ['folder', t.emptyFolder], inbox: ['inbox', t.emptyInbox] }[view.type]
 
@@ -191,7 +222,7 @@ export default function App() {
 
   const go = (v) => {
     setView(v)
-    setQuery('')
+    clearSearch()
     if (innerWidth <= 900) setDrawerOpen(false)
   }
 
@@ -227,8 +258,8 @@ export default function App() {
   }
 
   const cardProps = {
-    labelName, folderName, folders, t, lang, actions, onOpen: setEditing,
-    inTrash: view.type === 'trash', showFolder: !!q || view.type === 'label' || view.type === 'archive',
+    labelById, folderById, folders, t, lang, actions, onOpen: setEditing,
+    inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
 
   return (
@@ -243,9 +274,10 @@ export default function App() {
         </div>
         <label className="search">
           <Icon name="search" size={20} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder} dir="auto" />
-          {query && (
-            <button className="icon-btn small" onClick={() => setQuery('')} aria-label={t.close}><Icon name="close" size={18} /></button>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder} dir="auto"
+            onFocus={() => setSearchFocus(true)} />
+          {searchOpen && (
+            <button className="icon-btn small" onClick={clearSearch} aria-label={t.close}><Icon name="close" size={18} /></button>
           )}
         </label>
         <div className="topbar-actions">
@@ -273,7 +305,7 @@ export default function App() {
           </button>
         </div>
         {folders.map((f) => (
-          <DrawerItem key={f.id} icon="folder" label={f.name} count={counts[f.id]}
+          <DrawerItem key={f.id} icon={folderIcon(f)} label={f.name} count={counts[f.id]}
             active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
         ))}
         {!folders.length && <DrawerItem icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
@@ -284,7 +316,7 @@ export default function App() {
           </button>
         </div>
         {labels.map((l) => (
-          <DrawerItem key={l.id} icon="label" label={l.name}
+          <DrawerItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
             active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
         ))}
         <div className="drawer-divider" />
@@ -294,10 +326,14 @@ export default function App() {
       </nav>
 
       <main className={`content layout-${layout}`}>
-        {view.type !== 'trash' && view.type !== 'archive' && !q && (
+        {searchOpen && (
+          <SearchPanel t={t} scope={scope} setScope={setScope} filters={filters} setFilters={setFilters}
+            labels={labels} folders={folders} query={q} count={searching ? visible.length : null} />
+        )}
+        {view.type !== 'trash' && view.type !== 'archive' && !searchOpen && (
           <button className="composer" onClick={newNote}>{t.takeNote}</button>
         )}
-        {view.type === 'trash' && !q && (
+        {view.type === 'trash' && !searchOpen && (
           <div className="trash-bar">
             <span>{t.trashNotice}</span>
             {visible.length > 0 && (
@@ -308,7 +344,7 @@ export default function App() {
           </div>
         )}
 
-        {loaded && visible.length === 0 && (
+        {loaded && visible.length === 0 && (searching || !searchOpen) && (
           <div className="empty"><Icon name={emptyState[0]} size={96} /><p>{emptyState[1]}</p></div>
         )}
 
@@ -332,11 +368,11 @@ export default function App() {
       )}
       {dialog === 'labels' && (
         <NamesDialog items={labels} title={t.editLabels} createPlaceholder={t.createLabel} deleteConfirm={t.deleteLabelConfirm}
-          icon="label" t={t} onClose={() => setDialog(null)} onCreate={labelOps.create} onRename={labelOps.rename} onDelete={deleteLabel} />
+          t={t} onClose={() => setDialog(null)} onCreate={labelOps.create} onUpdate={labelOps.update} onDelete={deleteLabel} kind="label" />
       )}
       {dialog === 'folders' && (
         <NamesDialog items={folders} title={t.editFolders} createPlaceholder={t.createFolder} deleteConfirm={t.deleteFolderConfirm}
-          icon="folder" t={t} onClose={() => setDialog(null)} onCreate={folderOps.create} onRename={folderOps.rename} onDelete={deleteFolder} />
+          t={t} onClose={() => setDialog(null)} onCreate={folderOps.create} onUpdate={folderOps.update} onDelete={deleteFolder} kind="folder" />
       )}
       {snack && (
         <div className="snackbar" role="status">
@@ -350,10 +386,10 @@ export default function App() {
   )
 }
 
-function DrawerItem({ icon, label, active, onClick, count }) {
+function DrawerItem({ icon, label, active, onClick, count, color }) {
   return (
     <button className={`drawer-item ${active ? 'active' : ''}`} onClick={onClick}>
-      <Icon name={icon} /> <span dir="auto">{label}</span>
+      <span className="drawer-icon" style={color ? { color } : undefined}><Icon name={icon} /></span> <span dir="auto">{label}</span>
       {count > 0 && <span className="count">{count}</span>}
     </button>
   )
