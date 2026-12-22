@@ -336,29 +336,35 @@ export default function App() {
       </header>
 
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
-      <nav className="drawer">
-        <DrawerItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
-        <DrawerSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}
-          onEdit={() => setDialog('folders')} editLabel={t.editFolders} t={t}>
-          {flattenTree(folders, collapsed).map(({ folder: f, depth, hasChildren }) => (
-            <DrawerItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name}
-              count={counts[f.id]} depth={depth} expander={hasChildren ? { open: !collapsed.has(f.id), toggle: () => toggleCollapsed(f.id), t } : null}
-              active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
-          ))}
-          {!folders.length && <DrawerItem icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
-        </DrawerSection>
-        <DrawerSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}
-          onEdit={() => setDialog('labels')} editLabel={t.editLabels} t={t}>
-          {labels.map((l) => (
-            <DrawerItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
-              active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
-          ))}
-          {!labels.length && <DrawerItem icon="plus" label={t.createLabel} onClick={() => setDialog('labels')} />}
-        </DrawerSection>
-        <div className="drawer-divider" />
-        <DrawerItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
-        <DrawerItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
-        <div className="drawer-foot">{t.alpha}</div>
+      <nav className="drawer" aria-label={t.menu}>
+        <div className="drawer-scroll">
+          <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
+
+          <NavSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}
+            onEdit={() => setDialog('folders')} editLabel={t.editFolders} t={t}>
+            {flattenTree(folders, collapsed).map(({ folder: f, depth, hasChildren }) => (
+              <NavItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name}
+                count={counts[f.id]} depth={depth} expander={hasChildren ? { open: !collapsed.has(f.id), toggle: () => toggleCollapsed(f.id), t } : null}
+                active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
+            ))}
+            {!folders.length && <NavItem muted icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
+          </NavSection>
+
+          <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}
+            onEdit={() => setDialog('labels')} editLabel={t.editLabels} t={t}>
+            {labels.map((l) => (
+              <NavItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
+                active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
+            ))}
+            {!labels.length && <NavItem muted icon="plus" label={t.createLabel} onClick={() => setDialog('labels')} />}
+          </NavSection>
+        </div>
+
+        <div className="drawer-bottom">
+          <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
+          <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
+          <div className="drawer-foot">{t.alpha}</div>
+        </div>
       </nav>
 
       <main className={`content layout-${layout}`}>
@@ -455,35 +461,36 @@ export default function App() {
   )
 }
 
-function DrawerSection({ icon, title, open, onToggle, onEdit, editLabel, t, children }) {
+function NavSection({ icon, title, open, onToggle, onEdit, editLabel, t, children }) {
   return (
-    <div className="drawer-section">
-      <div className="drawer-heading">
-        <span className="drawer-heading-title"><Icon name={icon} size={16} /> {title}</span>
-        <button className="icon-btn small" onClick={onEdit} title={editLabel} aria-label={editLabel}><Icon name="edit" size={15} /></button>
-        <button className="icon-btn small" onClick={onToggle} aria-expanded={open}
+    <section className="nav-section">
+      <div className="nav-section-head">
+        <span className="nav-section-title"><Icon name={icon} size={16} /> {title}</span>
+        <button className="icon-btn tiny" onClick={onEdit} title={editLabel} aria-label={editLabel}><Icon name="edit" size={14} /></button>
+        <button className="icon-btn tiny" onClick={onToggle} aria-expanded={open}
           title={open ? t.collapse : t.expand} aria-label={`${open ? t.collapse : t.expand} ${title}`}>
           <Icon name={open ? 'minus' : 'plus'} size={16} />
         </button>
       </div>
-      {open && children}
-    </div>
+      {open && <div className="nav-section-body">{children}</div>}
+    </section>
   )
 }
 
-function DrawerItem({ icon, label, active, onClick, count, color, depth = 0, expander }) {
+function NavItem({ icon, label, active, onClick, count, color, depth = 0, expander, muted }) {
   return (
-    <div className={`drawer-item ${active ? 'active' : ''}`} style={{ paddingInlineStart: 34 + depth * 18, '--depth-offset': `${depth * 18 + 8}px` }}>
+    <div className={`nav-item ${active ? 'active' : ''} ${muted ? 'muted' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
+      <button className="nav-main" onClick={onClick} aria-current={active ? 'page' : undefined}>
+        <span className="nav-icon" style={color ? { color } : undefined}><Icon name={icon} size={19} /></span>
+        <span className="nav-label" dir="auto">{label}</span>
+        {count > 0 && <span className="nav-count">{count}</span>}
+      </button>
       {expander && (
         <button className="expander" onClick={expander.toggle} aria-expanded={expander.open}
           aria-label={expander.open ? expander.t.collapse : expander.t.expand}>
-          <Icon name={expander.open ? 'chevronDown' : 'chevron'} size={14} />
+          <Icon name={expander.open ? 'chevronDown' : 'chevron'} size={16} />
         </button>
       )}
-      <button className="drawer-item-main" onClick={onClick}>
-        <span className="drawer-icon" style={color ? { color } : undefined}><Icon name={icon} /></span> <span dir="auto">{label}</span>
-        {count > 0 && <span className="count">{count}</span>}
-      </button>
     </div>
   )
 }
