@@ -203,9 +203,6 @@ button { cursor: pointer; background: none; border: 0; }
   width: min(320px, 100%); background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 16px 12px 4px;
 }
 .dialog h2 { font-size: 1rem; margin: 0 4px 12px; }
-.label-row { display: flex; align-items: center; gap: 8px; padding: 4px 4px; color: var(--muted); }
-.label-row input { flex: 1; border: 0; border-bottom: 1px solid transparent; outline: 0; background: none; padding: 6px 2px; color: var(--text); min-width: 0; }
-.label-row input:focus { border-bottom-color: var(--accent); }
 .dialog-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--border); margin-top: 12px; padding-top: 4px; }
 
 .snackbar {
@@ -385,11 +382,6 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
 /* ---- Folder icons and label colours ---- */
 .label-chip { --lc: #7d8582; background: color-mix(in srgb, var(--lc) 16%, transparent); border-color: color-mix(in srgb, var(--lc) 45%, transparent); }
 .label-chip .dot, .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lc); flex-shrink: 0; display: inline-block; }
-.names-item { border-radius: 8px; }
-.style-btn { width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; color: var(--accent); flex-shrink: 0; }
-.style-btn:not(.static):hover, .style-btn.open { background: var(--hover); }
-.style-btn.static { color: var(--muted); }
-.color-dot { width: 18px; height: 18px; border-radius: 50%; background: currentColor; }
 .icon-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 4px 4px 8px; }
 .icon-grid button { height: 38px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
 .icon-grid button:hover { background: var(--hover); color: var(--text); }
@@ -472,7 +464,6 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
 /* ---- Drawer tree and collapsible sections ---- */
 .subfolders { display: flex; flex-wrap: wrap; gap: 8px; max-width: 1100px; margin: 0 auto 16px; }
 .subfolders .count { font-size: .78rem; color: var(--muted); }
-.sub-row { margin-inline-start: 22px; }
 
 /* ---- Side navigation ---- */
 :root { --drawer-w: 272px; }
@@ -511,21 +502,18 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
   background: var(--hover); color: var(--muted); font-weight: 500;
 }
 .nav-item.active .nav-count { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
-.exp-slot { width: 20px; flex-shrink: 0; display: grid; place-items: center; }
-.expander { width: 26px; height: 26px; flex-shrink: 0; border-radius: 7px; display: grid; place-items: center; color: var(--muted); }
-.expander:hover { background: var(--hover); color: var(--text); }
-[dir='rtl'] .expander[aria-expanded='false'] svg { transform: scaleX(-1); }
+.nav-chevron { display: grid; flex-shrink: 0; color: var(--muted); }
+[dir='rtl'] .nav-chevron:not(.open) svg { transform: scaleX(-1); }
 
 .nav-section { margin-top: 18px; }
 .nav-section-head {
-  display: flex; align-items: center; gap: 2px; height: 36px; padding-inline: 12px 4px; margin-bottom: 2px;
+  width: 100%; border-radius: 10px; text-align: start;
+  display: flex; align-items: center; gap: 2px; height: 42px; padding-inline: 12px; margin-bottom: 2px;
   color: var(--muted); font-size: .92rem; font-weight: 600;
 }
 .nav-section-title { flex: 1; display: inline-flex; align-items: center; gap: 8px; }
-.icon-btn.tiny { width: 26px; height: 26px; border-radius: 7px; }
-.nav-section-head .icon-btn.tiny:first-of-type { opacity: 0; transition: opacity .15s; }
-.nav-section-head:hover .icon-btn.tiny, .nav-section-head:focus-within .icon-btn.tiny { opacity: 1; }
-@media (hover: none) { .nav-section-head .icon-btn.tiny:first-of-type { opacity: 1; } }
+.nav-section-head:hover { background: var(--hover); }
+.nav-section-head, .nav-main { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .nav-item.active::before { display: none; }
 
 /* ---- Sync ---- */
@@ -550,6 +538,25 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
 }
 [data-theme='dark'] .ms-btn { background: #fff; color: #1f1f1f; }
 .ms-btn:hover { filter: brightness(1.15); }
+
+/* ---- Folder and label menu ---- */
+.item-dialog { padding: 16px 12px 10px; }
+.item-dialog h2 { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; overflow-wrap: anywhere; }
+.item-mark { display: grid; flex-shrink: 0; color: var(--accent); }
+.menu-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 0 8px; border-radius: 10px; text-align: start; }
+.menu-row svg { color: var(--muted); flex-shrink: 0; }
+.menu-row:hover { background: var(--hover); }
+.menu-row.danger, .menu-row.danger svg { color: #d9534f; }
+.name-input {
+  width: 100%; height: 48px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); outline: 0; font-size: 1.05rem;
+}
+.name-input:focus { border-color: var(--accent); }
+.name-error { margin: 6px 4px 0; font-size: .85rem; color: #d9534f; }
+.item-dialog .dialog-foot { border-top: 0; }
+.text-btn:disabled { opacity: .4; cursor: default; }
+@media (max-width: 640px) {
+  .modal-backdrop.center { place-items: center; }
+}
 
 /* ---- How much of each note the list shows ---- */
 .menu-title { padding: 4px 6px 6px; font-size: .85rem; font-weight: 600; color: var(--muted); }

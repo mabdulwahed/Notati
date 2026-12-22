@@ -5,7 +5,7 @@ import { dictionaries } from './i18n.js'
 import Icon from './components/Icon.jsx'
 import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
-import NamesDialog from './components/NamesDialog.jsx'
+import ItemDialog from './components/ItemDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
 import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, PREVIEWS, SORTS, sorters } from './meta.js'
 import ViewMenu from './components/ViewMenu.jsx'
@@ -16,6 +16,7 @@ import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
 import { recordFileDeletion } from './sync/files.js'
 import SyncButton from './components/SyncButton.jsx'
 import { useBack } from './back.js'
+import { useLongPress } from './longPress.js'
 import { setBarsTheme } from './native.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
@@ -48,7 +49,7 @@ export default function App() {
   const [lang, setLang] = useState(() => stored('lang', 'ar'))
   const [drawerOpen, setDrawerOpen] = useState(() => innerWidth > 900)
   const [editing, setEditing] = useState(null) // note object being edited
-  const [dialog, setDialog] = useState(null) // 'labels' | 'folders'
+  const [dialog, setDialog] = useState(null) // 'settings', or { kind: 'folder' | 'label', id } where no id means a new one
   const [snack, setSnack] = useState(null)
   const snackTimer = useRef()
   const t = dictionaries[lang]
@@ -261,7 +262,7 @@ export default function App() {
   // Android's back button undoes one step at a time: dialog or menu, search, drawer, then back to the Inbox.
   const narrow = innerWidth <= 900
   useBack(view.type !== 'inbox', () => setView({ type: 'inbox' }))
-  useBack(drawerOpen && narrow, () => setDrawerOpen(false))
+  useBack(drawerOpen && narrow, () => setDrawerOpen(false), view.type) // stays on top when a tap in the menu changes the view
   useBack(searchOpen, clearSearch)
   useBack(!!dialog, () => setDialog(null))
 
@@ -291,6 +292,21 @@ export default function App() {
     clearSearch()
     if (innerWidth <= 900) setDrawerOpen(false)
   }
+
+  // A folder with subfolders opens and unfolds on the first tap, leaving the menu in place, and folds on the next one.
+  const tapFolder = (f, hasChildren) => {
+    if (!hasChildren) return go({ type: 'folder', folderId: f.id })
+    const isOpen = !searchOpen && view.type === 'folder' && view.folderId === f.id
+    if (isOpen || collapsed.has(f.id)) toggleCollapsed(f.id)
+    if (!isOpen) { setView({ type: 'folder', folderId: f.id }); clearSearch() }
+  }
+
+  const createFolder = (name, extra) => {
+    if (extra.parentId && collapsed.has(extra.parentId)) toggleCollapsed(extra.parentId) // show where it went
+    return folderOps.create(name, extra)
+  }
+
+  const dialogItem = dialog?.id ? (dialog.kind === 'folder' ? folderById : labelById)[dialog.id] : undefined
 
   const newNote = () => setEditing(db.newNote({
     labels: view.type === 'label' ? [view.labelId] : [],
@@ -385,23 +401,23 @@ export default function App() {
         <div className="drawer-scroll">
           <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
 
-          <NavSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}
-            onEdit={() => setDialog('folders')} editLabel={t.editFolders} t={t}>
+          <NavSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}>
             {flattenTree(folders, collapsed).map(({ folder: f, depth, hasChildren }) => (
               <NavItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name}
-                count={counts[f.id]} depth={depth} expander={hasChildren ? { open: !collapsed.has(f.id), toggle: () => toggleCollapsed(f.id), t } : null}
-                active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
+                count={counts[f.id]} depth={depth} expanded={hasChildren ? !collapsed.has(f.id) : undefined}
+                active={view.type === 'folder' && view.folderId === f.id} onClick={() => tapFolder(f, hasChildren)}
+                onHold={() => setDialog({ kind: 'folder', id: f.id })} />
             ))}
-            <NavItem add icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />
+            <NavItem add icon="plus" label={t.newFolder} onClick={() => setDialog({ kind: 'folder' })} />
           </NavSection>
 
-          <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}
-            onEdit={() => setDialog('labels')} editLabel={t.editLabels} t={t}>
+          <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}>
             {labels.map((l) => (
               <NavItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
-                active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
+                active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })}
+                onHold={() => setDialog({ kind: 'label', id: l.id })} />
             ))}
-            <NavItem add icon="plus" label={t.createLabel} onClick={() => setDialog('labels')} />
+            <NavItem add icon="plus" label={t.createLabel} onClick={() => setDialog({ kind: 'label' })} />
           </NavSection>
         </div>
 
@@ -469,17 +485,14 @@ export default function App() {
         <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={commitDraft}
           onCreateLabel={labelOps.create} onAction={editorAction} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
-      {dialog === 'labels' && (
-        <NamesDialog items={labels} title={t.editLabels} createPlaceholder={t.createLabel} deleteConfirm={t.deleteLabelConfirm}
-          t={t} onClose={() => setDialog(null)} onCreate={labelOps.create} onUpdate={labelOps.update} onDelete={deleteLabel} kind="label" />
-      )}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
           fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync} onClose={() => setDialog(null)} />
       )}
-      {dialog === 'folders' && (
-        <NamesDialog items={folders} title={t.editFolders} createPlaceholder={t.createFolder} deleteConfirm={t.deleteFolderConfirm}
-          t={t} onClose={() => setDialog(null)} onCreate={folderOps.create} onUpdate={folderOps.update} onDelete={deleteFolder} kind="folder" />
+      {dialog?.kind && (!dialog.id || dialogItem) && (
+        <ItemDialog kind={dialog.kind} item={dialogItem} items={dialog.kind === 'folder' ? folders : labels} t={t} onClose={() => setDialog(null)}
+          onCreate={dialog.kind === 'folder' ? createFolder : labelOps.create}
+          onUpdate={(dialog.kind === 'folder' ? folderOps : labelOps).update} onDelete={dialog.kind === 'folder' ? deleteFolder : deleteLabel} />
       )}
       {snack && (
         <div className="snackbar" role="status">
@@ -493,36 +506,32 @@ export default function App() {
   )
 }
 
-function NavSection({ icon, title, open, onToggle, onEdit, editLabel, t, children }) {
+function NavSection({ icon, title, open, onToggle, children }) {
   return (
     <section className="nav-section">
-      <div className="nav-section-head">
-        <span className="nav-section-title"><Icon name={icon} size={16} /> {title}</span>
-        <button className="icon-btn tiny" onClick={onEdit} title={editLabel} aria-label={editLabel}><Icon name="edit" size={14} /></button>
-        <button className="icon-btn tiny" onClick={onToggle} aria-expanded={open}
-          title={open ? t.collapse : t.expand} aria-label={`${open ? t.collapse : t.expand} ${title}`}>
-          <Icon name={open ? 'minus' : 'plus'} size={16} />
-        </button>
-      </div>
+      <button className="nav-section-head" onClick={onToggle} aria-expanded={open}>
+        <span className="nav-section-title"><Icon name={icon} size={18} /> {title}</span>
+        <Chevron open={open} />
+      </button>
       {open && <div className="nav-section-body">{children}</div>}
     </section>
   )
 }
 
-function NavItem({ icon, label, active, onClick, count, color, depth = 0, expander, add }) {
+const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={18} /></span>
+
+// `expanded` is set only for folders with subfolders. `onHold` runs on long press or right click.
+function NavItem({ icon, label, active, onClick, onHold, count, color, depth = 0, expanded, add }) {
+  const press = useLongPress(onClick, onHold)
   return (
     <div className={`nav-item ${active ? 'active' : ''} ${add ? 'add' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
-      <button className="nav-main" onClick={onClick} aria-current={active ? 'page' : undefined}>
+      <button className="nav-main" {...press} aria-current={active ? 'page' : undefined} aria-expanded={expanded}
+        aria-haspopup={onHold ? 'dialog' : undefined}>
         <span className="nav-icon" style={color ? { color } : undefined}><Icon name={icon} size={22} /></span>
         <span className="nav-label" dir="auto">{label}</span>
         {count > 0 && <span className="nav-count">{count}</span>}
+        {expanded !== undefined && <Chevron open={expanded} />}
       </button>
-      {expander && (
-        <button className="expander" onClick={expander.toggle} aria-expanded={expander.open}
-          aria-label={expander.open ? expander.t.collapse : expander.t.expand}>
-          <Icon name={expander.open ? 'chevronDown' : 'chevron'} size={16} />
-        </button>
-      )}
     </div>
   )
 }
