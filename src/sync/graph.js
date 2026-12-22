@@ -10,13 +10,14 @@ export class GraphError extends Error {
 }
 
 export function createGraph(getToken, fetchImpl = (...a) => fetch(...a)) {
-  async function call(method, url, { body, headers = {}, raw } = {}) {
+  async function call(method, url, { body, headers = {}, raw, blob, noAuth } = {}) {
     for (let attempt = 0; ; attempt++) {
-      const token = await getToken()
+      // Upload-session URLs are pre-authenticated and reject an Authorization header.
+      const auth = noAuth ? {} : { Authorization: `Bearer ${await getToken()}` }
       const res = await fetchImpl(url.startsWith('http') ? url : GRAPH + url, {
         method,
-        headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
-        body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+        headers: { ...auth, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: blob ?? (body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)),
       })
       // Throttled or busy: wait as asked, then retry a few times.
       if ((res.status === 429 || res.status === 503) && attempt < 3) {
@@ -69,6 +70,51 @@ export function createGraph(getToken, fetchImpl = (...a) => fetch(...a)) {
     // Create or replace a JSON file. With eTag, fails with 412 if someone else changed it first.
     writeJson: (p, data, eTag) =>
       call('PUT', `${path(p)}:/content`, { body: JSON.stringify(data), headers: eTag ? { 'If-Match': eTag } : {} }),
+
+    // ---- Attachments (phase 3) ----
+
+    // Files up to 4 MB go in one request. Uploading to the same path again replaces the file (no copies).
+    uploadSmall: (p, blob) =>
+      call('PUT', `${path(p)}:/content?@microsoft.graph.conflictBehavior=replace`, { blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } }),
+
+    createUploadSession: (p) =>
+      call('POST', `${path(p)}:/createUploadSession`, { body: { item: { '@microsoft.graph.conflictBehavior': 'replace' } } }),
+
+    // Where an interrupted upload should continue, or null if the session has expired.
+    async uploadSessionOffset(uploadUrl) {
+      try {
+        const s = await call('GET', uploadUrl, { noAuth: true })
+        return Number(String(s.nextExpectedRanges?.[0] || '0').split('-')[0])
+      } catch (e) {
+        if (e.status === 404 || e.status === 410) return null
+        throw e
+      }
+    },
+
+    // One piece of a large upload. Returns the finished item after the last piece, otherwise null.
+    async uploadChunk(uploadUrl, blob, start, end) {
+      const res = await call('PUT', uploadUrl, {
+        noAuth: true, raw: true, blob: blob.slice(start, end),
+        headers: { 'Content-Range': `bytes ${start}-${end - 1}/${blob.size}` },
+      })
+      return res.status === 202 ? null : res.json()
+    },
+
+    // OneDrive makes thumbnails for photos and videos; other files have none (null).
+    async thumbnail(itemId) {
+      const r = await call('GET', `/me/drive/items/${itemId}/thumbnails?select=medium`)
+      const url = r.value?.[0]?.medium?.url
+      if (!url) return null
+      const res = await fetchImpl(url)
+      return res.ok ? res.blob() : null
+    },
+
+    async download(itemId) {
+      const item = await call('GET', `/me/drive/items/${itemId}`)
+      const res = await fetchImpl(item['@microsoft.graph.downloadUrl'])
+      if (!res.ok) throw new GraphError(res.status)
+      return res.blob()
+    },
 
     async remove(itemId) {
       try { await call('DELETE', `/me/drive/items/${itemId}`) } catch (e) { if (e.status !== 404) throw e }

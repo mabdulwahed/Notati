@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { AR_FONTS, EN_FONTS } from '../meta.js'
 import { lastSyncText } from './SyncButton.jsx'
+import { wifiOnly } from '../sync/files.js'
 
 // Loads every font option once so each choice can be shown in its own typeface.
 function usePreviewFonts() {
@@ -19,6 +20,7 @@ function usePreviewFonts() {
 
 export default function SettingsDialog({ t, theme, setTheme, lang, setLang, fonts, setFonts, sync, onClose }) {
   usePreviewFonts()
+  const [wifi, setWifi] = useState(wifiOnly)
   const Option = ({ on, onClick, children, style }) => (
     <button className={`option ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick} style={style}>
       {children}{on && <Icon name="check" size={16} />}
@@ -52,7 +54,14 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
                   <button className="text-btn danger" onClick={() => confirm(t.sync.signOutConfirm) && sync.signOut()}>{t.sync.signOut}</button>
                 </div>
               </div>
-              <p className="account-note">{t.sync.attachmentsNote}</p>
+              <label className="switch-row">
+                <input type="checkbox" checked={wifi} onChange={(e) => {
+                  localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
+                }} />
+                <span><strong>{t.sync.wifiOnly}</strong><small>{t.sync.wifiOnlyHint}</small></span>
+              </label>
+              {sync.upload && <p className="account-note">{t.sync.uploading} {sync.upload.name} · {sync.upload.pct}%</p>}
+              {!!sync.waiting && <p className="account-note">{t.sync.waiting(sync.waiting)}</p>}
             </>
           ) : (
             <>

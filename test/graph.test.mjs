@@ -15,6 +15,12 @@ const fetchMock = async (url, opts = {}) => {
   if (url === 'https://dl.example/zz') return json(200, { id: 'note' })
   if (url.includes('approot:/labels.json')) return json(404, { error: { code: 'itemNotFound' } })
   if (opts.method === 'DELETE') return json(404, { error: {} })
+  if (url.endsWith(':/createUploadSession')) return json(200, { uploadUrl: 'https://up.example/s1' })
+  if (url === 'https://up.example/s1' && (opts.method || 'GET') === 'GET') return json(200, { nextExpectedRanges: ['5-'] })
+  if (url === 'https://up.example/gone') return json(404, {})
+  if (url === 'https://up.example/s1') return opts.headers['Content-Range'].endsWith('-9/10') ? json(201, { id: 'big1' }) : json(202, { nextExpectedRanges: ['5-'] })
+  if (url.endsWith('/items/v1/thumbnails?select=medium')) return json(200, { value: [{ medium: { url: 'https://th.example/v1' } }] })
+  if (url === 'https://th.example/v1') return new Response(new Blob(['jpg']), { status: 200 })
   throw new Error('unexpected ' + url)
 }
 const g = createGraph(async () => 'tok', fetchMock)
@@ -33,4 +39,21 @@ assert.equal(put[1][2], 'etag-1')
 assert.deepEqual(await g.readJson({ id: 'zz' }), { id: 'note' })
 assert.equal(await g.readJsonAt('labels.json'), null)
 await g.remove('gone') // 404 is fine
+// Attachments
+calls.length = 0
+await g.uploadSmall('attachments/n1/صورة.jpg', new Blob(['x'], { type: 'image/jpeg' }))
+assert.equal(calls[0][1], 'https://graph.microsoft.com/v1.0/me/drive/special/approot:/attachments/n1/' + encodeURIComponent('صورة.jpg') + ':/content?@microsoft.graph.conflictBehavior=replace')
+const s = await g.createUploadSession('attachments/n1/v.mp4')
+assert.equal(s.uploadUrl, 'https://up.example/s1')
+assert.equal(await g.uploadSessionOffset('https://up.example/s1'), 5)
+assert.equal(await g.uploadSessionOffset('https://up.example/gone'), null)
+const big = new Blob(['0123456789'])
+const seen = []
+const g2 = createGraph(async () => 'tok', async (url, opts) => { seen.push(opts.headers); return fetchMock(url, opts) })
+assert.equal(await g2.uploadChunk('https://up.example/s1', big, 0, 5), null)
+assert.deepEqual(await g2.uploadChunk('https://up.example/s1', big, 5, 10), { id: 'big1' })
+assert.equal(seen[0]['Content-Range'], 'bytes 0-4/10')
+assert.equal(seen[1]['Content-Range'], 'bytes 5-9/10')
+assert.ok(!seen[0].Authorization) // upload URLs are pre-authenticated
+assert.equal(await (await g.thumbnail('v1')).text(), 'jpg')
 console.log('graph client: all checks passed')

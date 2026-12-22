@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import * as db from './db.js'
 import { isNative, openBlobInApp } from './native.js'
+import { graph } from './sync/remote.js'
+import { ensureLocal } from './sync/files.js'
 
 const THUMB_MAX = 480
 
@@ -58,26 +60,34 @@ export async function addFiles(files) {
 
 export const deleteFiles = (ids) => (ids.length ? db.removeMany('files', ids) : Promise.resolve())
 
+// Bytes of an attachment, fetched from OneDrive when they are not on this device yet (null if unavailable).
+export const getFileBlob = (att, which) => ensureLocal(graph, att, which).catch((e) => { console.warn('attachment fetch failed', e); return null })
+
 // Object URL for an attachment's thumbnail or full file, revoked on unmount.
-export function useFileUrl(id, which = 'thumb') {
-  const [url, setUrl] = useState(null)
+// state: 'loading' while fetching, 'missing' when it can't be had (not uploaded yet, or offline).
+export function useFileUrl(att, which = 'thumb') {
+  const [res, setRes] = useState({ url: null, state: 'loading' })
+  const key = `${att.id}:${att.uploaded}:${which}`
   useEffect(() => {
     let alive = true
     let u
-    db.get('files', id).then((rec) => {
-      const blob = rec && (which === 'thumb' ? rec.thumb : rec.blob)
-      if (alive && blob) { u = URL.createObjectURL(blob); setUrl(u) }
+    setRes({ url: null, state: 'loading' })
+    getFileBlob(att, which).then((blob) => {
+      if (!alive) return
+      if (blob) { u = URL.createObjectURL(blob); setRes({ url: u, state: 'ready' }) } else setRes({ url: null, state: 'missing' })
     })
     return () => { alive = false; if (u) URL.revokeObjectURL(u) }
-  }, [id, which])
-  return url
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return res
 }
 
+export class NotHereError extends Error {}
+
 export async function openFile(att) {
-  const rec = await db.get('files', att.id)
-  if (!rec) return
-  if (isNative) return openBlobInApp(rec.blob, att)
-  const url = URL.createObjectURL(rec.blob)
+  const blob = await getFileBlob(att, 'blob')
+  if (!blob) throw new NotHereError(att.uploaded ? 'download failed' : 'not uploaded yet')
+  if (isNative) return openBlobInApp(blob, att)
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   // Browsers can show PDFs, text and media; everything else downloads with its original name.

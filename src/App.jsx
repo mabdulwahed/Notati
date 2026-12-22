@@ -12,6 +12,7 @@ import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
 import { useSync } from './sync/useSync.js'
 import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
+import { recordFileDeletion } from './sync/files.js'
 import SyncButton from './components/SyncButton.jsx'
 import { useBack } from './back.js'
 import { setBarsTheme } from './native.js'
@@ -71,6 +72,7 @@ export default function App() {
         await recordNoteDeletion(expired)
         await db.removeMany('notes', expired.map((x) => x.id))
         await deleteFiles(attIds(expired))
+        await recordFileDeletion(expired.flatMap((x) => x.attachments))
       }
       const expiredIds = new Set(expired.map((x) => x.id))
       const kept = []
@@ -131,18 +133,22 @@ export default function App() {
     return next
   }, [requestSync])
 
-  // Attachment bytes can be shared by a note and its conflict copy: only delete those no other note uses.
-  const deleteUnusedFiles = useCallback(async (ids, exceptNoteIds) => {
+  // Attachment bytes can be shared by a note and its conflict copy: only delete those no other note uses,
+  // here and (on the next sync) in OneDrive.
+  const deleteUnusedFiles = useCallback(async (atts, exceptNoteIds) => {
     const used = new Set(attIds((await db.getAll('notes')).filter((n) => !exceptNoteIds.includes(n.id))))
-    await deleteFiles(ids.filter((id) => !used.has(id)))
+    const unused = atts.filter((a) => !used.has(a.id))
+    await deleteFiles(unused.map((a) => a.id))
+    await recordFileDeletion(unused)
   }, [])
 
   const deleteForever = useCallback(async (list) => {
     const ids = list.map((n) => n.id)
     setNotes((prev) => prev.filter((x) => !ids.includes(x.id)))
     await recordNoteDeletion(list)
+    const stored = (await Promise.all(ids.map((id) => db.get('notes', id)))).filter(Boolean) // has the latest upload state
     await db.removeMany('notes', ids)
-    await deleteUnusedFiles(attIds(list), ids)
+    await deleteUnusedFiles(stored.flatMap((n) => n.attachments), ids)
     requestSync()
   }, [deleteUnusedFiles, requestSync])
 
@@ -308,7 +314,8 @@ export default function App() {
     }
     // Attachments removed in the editor are deleted from the device when the note is saved.
     const keep = new Set(draft.attachments.map((a) => a.id))
-    await deleteUnusedFiles(original.attachments.filter((a) => !keep.has(a.id)).map((a) => a.id), [draft.id])
+    const stored = (await db.get('notes', draft.id)) || original
+    await deleteUnusedFiles(stored.attachments.filter((a) => !keep.has(a.id)), [draft.id])
     const changed = ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].some((k) => draft[k] !== original[k]) ||
       draft.labels.join() !== original.labels.join() ||
       draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()

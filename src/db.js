@@ -54,9 +54,16 @@ export const getAll = (store) => tx(store, 'readonly', (s) => s.getAll())
 export const get = (store, id) => tx(store, 'readonly', (s) => s.get(id))
 export const put = (store, value) => tx(store, 'readwrite', (s) => s.put(value))
 // Save an edited note. The sync marker comes from the stored record, because the copy held by the UI can predate the last upload.
+// Attachment upload state also comes from the stored record, for the same reason.
 export const putNote = (note) => tx('notes', 'readwrite', (s) => {
   const req = s.get(note.id)
-  req.onsuccess = () => s.put({ ...note, _remote: req.result?._remote ?? null })
+  req.onsuccess = () => {
+    const stored = req.result
+    const up = new Map((stored?.attachments || []).filter((a) => a.uploaded).map((a) => [a.id, a]))
+    const attachments = (note.attachments || []).map((a) => (up.has(a.id) && !a.uploaded
+      ? { ...a, uploaded: true, driveItemId: up.get(a.id).driveItemId } : a))
+    s.put({ ...note, attachments, _remote: stored?._remote ?? null })
+  }
 })
 export const remove = (store, id) => tx(store, 'readwrite', (s) => s.delete(id))
 export const removeMany = (store, ids) =>
