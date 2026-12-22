@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useFileUrl, openFile, formatSize, NotHereError } from '../attachments.js'
 import { useBack } from '../back.js'
+import { useLongPress } from '../longPress.js'
 
 const open = (att, t) => openFile(att).catch((e) => {
   console.error('open file failed', e)
@@ -19,39 +20,66 @@ export function Thumb({ att, className = '' }) {
   )
 }
 
-// Attachment area inside the editor: a media grid for images and videos, then a list of files.
+const extension = (name) => (name.includes('.') ? name.split('.').pop() : '').slice(0, 4).toUpperCase()
+const KINDS = { PDF: 'pdf', XLS: 'sheet', XLSX: 'sheet', CSV: 'sheet', DOC: 'doc', DOCX: 'doc', PPT: 'slides', PPTX: 'slides' }
+
+// Attachments under the note's text: images and videos in one row, then a line for each file.
+// A long press or right click opens a menu with the file's full name and the remove action.
 export function AttachmentPanel({ attachments, onRemove, readOnly, t, lang }) {
   const [viewing, setViewing] = useState(null)
+  const [menu, setMenu] = useState(null)
   const media = attachments.filter((a) => a.type !== 'file')
   const files = attachments.filter((a) => a.type === 'file')
   if (!attachments.length) return null
+  const show = (a) => (a.type === 'file' ? open(a, t) : setViewing(a))
 
   return (
     <div className="attachments" onClick={(e) => e.stopPropagation()}>
       {media.length > 0 && (
-        <div className={`media-grid count-${Math.min(media.length, 3)}`}>
+        <div className="media-strip">
           {media.map((a) => (
-            <div key={a.id} className="media-item">
-              <button className="media-open" onClick={() => setViewing(a)} aria-label={a.name}><Thumb att={a} /></button>
-              {!readOnly && (
-                <button className="remove-att" onClick={() => onRemove(a.id)} title={t.remove} aria-label={t.remove}><Icon name="close" size={14} /></button>
-              )}
-            </div>
+            <Attachment key={a.id} className="media-open" label={a.name} onOpen={() => show(a)} onHold={() => setMenu(a)}><Thumb att={a} /></Attachment>
           ))}
         </div>
       )}
       {files.map((a) => (
-        <div key={a.id} className="file-row">
-          <button className="file-open" onClick={() => open(a, t)} title={t.download}>
-            <span className="file-icon"><Icon name="file" size={20} /><small>{a.name.split('.').pop().slice(0, 4).toUpperCase()}</small></span>
-            <span className="file-meta"><span className="file-name" dir="auto">{a.name}</span><small>{formatSize(a.size, lang)}</small></span>
-          </button>
-          {!readOnly && (
-            <button className="icon-btn small" onClick={() => onRemove(a.id)} title={t.remove} aria-label={t.remove}><Icon name="close" size={16} /></button>
-          )}
-        </div>
+        <Attachment key={a.id} className="file-line" onOpen={() => show(a)} onHold={() => setMenu(a)}>
+          <span className={`file-kind ${KINDS[extension(a.name)] || ''}`}>{extension(a.name) || <Icon name="file" size={16} />}</span>
+          <span className="file-name" dir="auto">{a.name}</span>
+          <small>{formatSize(a.size, lang)}</small>
+        </Attachment>
       ))}
       {viewing && <Lightbox att={viewing} onClose={() => setViewing(null)} t={t} />}
+      {menu && (
+        <AttachmentMenu att={menu} t={t} lang={lang} onClose={() => setMenu(null)} onOpen={() => { setMenu(null); show(menu) }}
+          onRemove={readOnly ? undefined : () => { setMenu(null); onRemove(menu.id) }} />
+      )}
+    </div>
+  )
+}
+
+function Attachment({ className, label, onOpen, onHold, children }) {
+  return <button className={className} aria-label={label} aria-haspopup="dialog" {...useLongPress(onOpen, onHold)}>{children}</button>
+}
+
+function AttachmentMenu({ att, t, lang, onOpen, onRemove, onClose }) {
+  const openedAt = useRef(Date.now())
+  useBack(true, onClose)
+  // Escape closes the menu only, not the note behind it.
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  }, [onClose])
+  return (
+    // The finger that opened the menu may still be lifting, so ignore the backdrop for a moment.
+    <div className="modal-backdrop center" onMouseDown={(e) => e.target === e.currentTarget && Date.now() - openedAt.current > 500 && onClose()}>
+      <div className="dialog item-dialog" role="dialog" aria-modal="true" aria-label={att.name}>
+        <h2><bdi>{att.name}</bdi></h2>
+        <p className="menu-note">{formatSize(att.size, lang)}</p>
+        <button className="menu-row" onClick={onOpen}><Icon name="download" size={20} /> {t.open}</button>
+        {onRemove && <button className="menu-row danger" onClick={onRemove}><Icon name="trash" size={20} /> {t.removeAttachment}</button>}
+      </div>
     </div>
   )
 }

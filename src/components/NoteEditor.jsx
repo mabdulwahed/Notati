@@ -88,8 +88,6 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
         onDrop={(e) => { e.preventDefault(); setDragging(false); attach([...e.dataTransfer.files]) }}>
         <div className="editor-scroll">
-          <AttachmentPanel attachments={draft.attachments} readOnly={readOnly} t={t} lang={lang}
-            onRemove={(id) => set({ attachments: draft.attachments.filter((a) => a.id !== id) })} />
           <div className="editor-head">
             <input className="editor-title" value={draft.title} onChange={(e) => set({ title: e.target.value })}
               placeholder={t.title} dir="auto" readOnly={readOnly} autoFocus={isNew} />
@@ -101,6 +99,8 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
             )}
           </div>
           <EditorContent editor={editor} className="editor-body" />
+          <AttachmentPanel attachments={draft.attachments} readOnly={readOnly} t={t} lang={lang}
+            onRemove={(id) => set({ attachments: draft.attachments.filter((a) => a.id !== id) })} />
           {(draft.labels.some((id) => labelById[id]) || folder) && (
             <div className="chips">
               {folder && <span className="chip folder-chip" dir="auto"><Icon name={folderIcon(folder)} size={13} /> {folder.name}</span>}
