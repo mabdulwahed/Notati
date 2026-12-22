@@ -3,15 +3,17 @@ import { useRef } from 'react'
 const HOLD = 500
 const SLOP = 10 // finger movement that means scrolling rather than holding
 
-// What a long press opens can appear under the finger: lifting it must not press that.
-function swallowClick() {
+// What a long press opens can appear under the finger. Android's own long press comes a moment later and would select
+// its text, and lifting the finger would press it.
+const BLOCKED = ['click', 'selectstart', 'contextmenu']
+function blockUntilLifted() {
   const stop = (e) => { e.preventDefault(); e.stopPropagation() }
   const end = () => setTimeout(() => {
-    removeEventListener('click', stop, true)
+    for (const type of BLOCKED) removeEventListener(type, stop, true)
     removeEventListener('pointerup', end, true)
     removeEventListener('pointercancel', end, true)
   }, 50)
-  addEventListener('click', stop, true)
+  for (const type of BLOCKED) addEventListener(type, stop, true)
   addEventListener('pointerup', end, true)
   addEventListener('pointercancel', end, true)
 }
@@ -24,7 +26,7 @@ export function useLongPress(onTap, onHold) {
     cancel()
     if (press.current.held) return
     press.current.held = true
-    if (press.current.down) swallowClick()
+    if (press.current.down) blockUntilLifted()
     onHold()
   }
   if (!onHold) return { onClick: onTap }

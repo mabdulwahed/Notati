@@ -563,6 +563,7 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
 
 /* ---- Folder and label menu ---- */
 .item-dialog { padding: 16px 12px 10px; }
+.item-dialog :not(input) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } /* it can open under a finger that is still down */
 .item-dialog h2 { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; overflow-wrap: anywhere; }
 .item-mark { display: grid; flex-shrink: 0; color: var(--accent); }
 .menu-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 0 8px; border-radius: 10px; text-align: start; }
