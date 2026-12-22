@@ -27,7 +27,8 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   useBack(true, close)
   useBack(!!popover, () => setPopover(null))
 
-  // The system can end a phone app once it is in the background, so save the draft whenever the page is hidden.
+  // The system can end a phone app at any moment once it is in the background, so save shortly after each change,
+  // and again when the page is hidden.
   const autosaveRef = useRef(onAutosave)
   autosaveRef.current = onAutosave
   useEffect(() => {
@@ -36,6 +37,11 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     document.addEventListener('visibilitychange', onHide)
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [readOnly])
+  useEffect(() => {
+    if (readOnly || draft === note) return
+    const timer = setTimeout(() => autosaveRef.current(draftRef.current), 1000)
+    return () => clearTimeout(timer)
+  }, [draft, note, readOnly])
 
   useEffect(() => { localStorage.setItem('notati.formatBar', showFormat ? '1' : '0') }, [showFormat])
 

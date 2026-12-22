@@ -348,10 +348,15 @@ export default function App() {
 
   const dialogItem = dialog?.id ? (dialog.kind === 'folder' ? folderById : labelById)[dialog.id] : undefined
 
-  const newNote = () => setEditing(db.newNote({
-    labels: view.type === 'label' ? [view.labelId] : [],
-    folderId: view.type === 'folder' ? view.folderId : null,
-  }))
+  const freshId = useRef() // the note the + button made, dropped if it is left empty
+  const newNote = () => {
+    const note = db.newNote({
+      labels: view.type === 'label' ? [view.labelId] : [],
+      folderId: view.type === 'folder' ? view.folderId : null,
+    })
+    freshId.current = note.id
+    setEditing(note)
+  }
 
   const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
@@ -364,8 +369,10 @@ export default function App() {
     }
     // Attachments removed in the editor are deleted from the device when the note is saved.
     const keep = new Set(draft.attachments.map((a) => a.id))
-    const stored = (await db.get('notes', draft.id)) || original
-    await deleteUnusedFiles(stored.attachments.filter((a) => !keep.has(a.id)), [draft.id])
+    if (original.attachments.some((a) => !keep.has(a.id))) {
+      const stored = (await db.get('notes', draft.id)) || original
+      await deleteUnusedFiles(stored.attachments.filter((a) => !keep.has(a.id)), [draft.id])
+    }
     const changed = ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].some((k) => draft[k] !== original[k]) ||
       draft.labels.join() !== original.labels.join() ||
       draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()
@@ -374,6 +381,8 @@ export default function App() {
 
   const closeEditor = (draft) => {
     setEditing(null)
+    const saved = notes.find((n) => n.id === draft.id)
+    if (saved && freshId.current === draft.id && isEmpty(draft)) return deleteForever([saved]) // typed, then cleared
     return commitDraft(draft)
   }
 
