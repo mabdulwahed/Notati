@@ -461,9 +461,6 @@ export default function App() {
             <Icon name="globe" size={18} /> {t.language}
           </button>
           <SyncButton sync={sync} t={t} lang={lang} onOpenSettings={() => setDialog('settings')} />
-          <button className="icon-btn" onClick={() => setDialog('settings')} title={t.settings} aria-label={t.settings}>
-            <Icon name="settings" />
-          </button>
         </div>
       </header>
       {selecting && (
@@ -499,6 +496,7 @@ export default function App() {
         <div className="drawer-bottom">
           <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
           <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
+          <NavItem icon="settings" label={t.settings} onClick={() => { if (narrow) setDrawerOpen(false); setDialog('settings') }} />
           <div className="drawer-foot">{sync.account ? t.alphaSynced : t.alpha}</div>
         </div>
       </nav>

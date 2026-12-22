@@ -108,6 +108,7 @@ def run(apk):
     assert in_front(), 'back left the app instead of clearing the selection'
 
     # Back closes the settings dialog, then leaves the app.
+    tap('القائمة')
     tap('الإعدادات')
     wait_for('تسجيل الدخول بحساب مايكروسوفت')
     shot('5-settings')
