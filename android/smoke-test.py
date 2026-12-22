@@ -64,6 +64,9 @@ def in_front():
 
 
 def run(apk):
+    # The emulator's own launcher can stop responding right after boot, and its dialog would cover the app.
+    # Failures of the app itself are looked for in the log at the end.
+    adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
     adb('install', apk)
     adb('logcat', '-c')
     launch(seconds=180)  # the emulator has only just booted
@@ -100,6 +103,7 @@ def run(apk):
 
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
+    assert f'ANR in {APP}' not in log, 'the app stopped responding'
 
 
 os.makedirs(OUT, exist_ok=True)
