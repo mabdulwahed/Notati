@@ -10,6 +10,9 @@ import SearchPanel from './components/SearchPanel.jsx'
 import { folderIcon, labelColor, folderTheme, applyFonts, DEFAULT_FONTS, SORTS, sorters } from './meta.js'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
+import { useSync } from './sync/useSync.js'
+import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
+import SyncButton from './components/SyncButton.jsx'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
@@ -46,6 +49,15 @@ export default function App() {
   const snackTimer = useRef()
   const t = dictionaries[lang]
 
+  // Reload whatever the sync brought in from OneDrive.
+  const reloadFromDb = useCallback(async (changed) => {
+    if (changed.notes) setNotes(await db.getAll('notes'))
+    if (changed.labels) setLabels((await db.getAll('labels')).sort(byName))
+    if (changed.folders) setFolders((await db.getAll('folders')).sort(byName))
+  }, [])
+  const sync = useSync({ lang, onChanged: reloadFromDb })
+  const { requestSync } = sync
+
   // Load from IndexedDB, migrate alpha 0.1 notes, and purge trash older than 30 days.
   useEffect(() => {
     (async () => {
@@ -56,6 +68,7 @@ export default function App() {
       if (expired.length) {
         await db.removeMany('notes', expired.map((x) => x.id))
         await deleteFiles(attIds(expired))
+        await recordNoteDeletion(expired)
       }
       const expiredIds = new Set(expired.map((x) => x.id))
       const kept = []
@@ -101,7 +114,8 @@ export default function App() {
   }, [])
 
   const saveNote = useCallback(async (note, { touch = true } = {}) => {
-    const next = touch ? { ...note, updatedAt: new Date().toISOString(), deviceId: db.getDeviceId() } : note
+    const base = touch ? { ...note, updatedAt: new Date().toISOString(), deviceId: db.getDeviceId() } : note
+    const next = { ...base, _dirty: true }
     setNotes((prev) => {
       const i = prev.findIndex((x) => x.id === next.id)
       if (i === -1) return [...prev, next]
@@ -110,15 +124,24 @@ export default function App() {
       return copy
     })
     await db.put('notes', next)
+    requestSync()
     return next
+  }, [requestSync])
+
+  // Attachment bytes can be shared by a note and its conflict copy: only delete those no other note uses.
+  const deleteUnusedFiles = useCallback(async (ids, exceptNoteIds) => {
+    const used = new Set(attIds((await db.getAll('notes')).filter((n) => !exceptNoteIds.includes(n.id))))
+    await deleteFiles(ids.filter((id) => !used.has(id)))
   }, [])
 
   const deleteForever = useCallback(async (list) => {
     const ids = list.map((n) => n.id)
     setNotes((prev) => prev.filter((x) => !ids.includes(x.id)))
     await db.removeMany('notes', ids)
-    await deleteFiles(attIds(list))
-  }, [])
+    await deleteUnusedFiles(attIds(list), ids)
+    await recordNoteDeletion(list)
+    requestSync()
+  }, [deleteUnusedFiles, requestSync])
 
   // Actions shared by cards and the editor. Each one offers undo where Keep does.
   const actions = useMemo(() => ({
@@ -146,15 +169,17 @@ export default function App() {
   // Labels and folders share the same {id, name} shape and dialog.
   const namedStore = (store, setter, defaults) => ({
     create: async (name, extra = {}) => {
-      const item = { id: crypto.randomUUID(), name, ...defaults, ...extra }
+      const item = { id: crypto.randomUUID(), name, ...defaults, ...extra, updatedAt: new Date().toISOString() }
       setter((prev) => [...prev, item].sort(byName))
       await db.put(store, item)
+      await recordCollectionChange(store)
+      requestSync()
       return item
     },
     update: async (id, patch) => {
       let next
-      setter((prev) => prev.map((x) => (x.id === id ? (next = { ...x, ...patch }) : x)).sort(byName))
-      if (next) await db.put(store, next)
+      setter((prev) => prev.map((x) => (x.id === id ? (next = { ...x, ...patch, updatedAt: new Date().toISOString() }) : x)).sort(byName))
+      if (next) { await db.put(store, next); await recordCollectionChange(store); requestSync() }
     },
   })
   const labelOps = namedStore('labels', setLabels, { color: 'gray' })
@@ -163,6 +188,7 @@ export default function App() {
   const deleteLabel = async (id) => {
     setLabels((prev) => prev.filter((l) => l.id !== id))
     await db.remove('labels', id)
+    await recordCollectionChange('labels', id)
     for (const n of notes.filter((x) => x.labels.includes(id))) {
       await saveNote({ ...n, labels: n.labels.filter((x) => x !== id) }, { touch: false })
     }
@@ -171,10 +197,11 @@ export default function App() {
   // Deleting a folder moves its subfolders and notes up one level (top-level folders send notes to the Inbox).
   const deleteFolder = async (id) => {
     const parentId = folders.find((f) => f.id === id)?.parentId ?? null
-    const children = folders.filter((f) => f.parentId === id).map((f) => ({ ...f, parentId }))
+    const children = folders.filter((f) => f.parentId === id).map((f) => ({ ...f, parentId, updatedAt: new Date().toISOString() }))
     setFolders((prev) => prev.filter((f) => f.id !== id).map((f) => children.find((c) => c.id === f.id) || f))
     await db.remove('folders', id)
     for (const c of children) await db.put('folders', c)
+    await recordCollectionChange('folders', id)
     for (const n of notes.filter((x) => x.folderId === id)) {
       await saveNote({ ...n, folderId: parentId }, { touch: false })
     }
@@ -270,7 +297,7 @@ export default function App() {
     }
     // Attachments removed in the editor are deleted from the device when the note is saved.
     const keep = new Set(draft.attachments.map((a) => a.id))
-    await deleteFiles(original.attachments.filter((a) => !keep.has(a.id)).map((a) => a.id))
+    await deleteUnusedFiles(original.attachments.filter((a) => !keep.has(a.id)).map((a) => a.id), [draft.id])
     const changed = ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].some((k) => draft[k] !== original[k]) ||
       draft.labels.join() !== original.labels.join() ||
       draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()
@@ -329,6 +356,7 @@ export default function App() {
           <button className="lang-btn" onClick={() => setLang((x) => (x === 'ar' ? 'en' : 'ar'))}>
             <Icon name="globe" size={18} /> {t.language}
           </button>
+          <SyncButton sync={sync} t={t} lang={lang} onOpenSettings={() => setDialog('settings')} />
           <button className="icon-btn" onClick={() => setDialog('settings')} title={t.settings} aria-label={t.settings}>
             <Icon name="settings" />
           </button>
@@ -443,7 +471,7 @@ export default function App() {
       )}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
-          fonts={fonts} setFonts={setFonts} onClose={() => setDialog(null)} />
+          fonts={fonts} setFonts={setFonts} sync={sync} onClose={() => setDialog(null)} />
       )}
       {dialog === 'folders' && (
         <NamesDialog items={folders} title={t.editFolders} createPlaceholder={t.createFolder} deleteConfirm={t.deleteFolderConfirm}

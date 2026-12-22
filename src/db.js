@@ -2,14 +2,20 @@
 // so phase 2 can sync the same records to OneDrive without a migration.
 
 const DB_NAME = 'notati'
-const DB_VERSION = 2
+const DB_VERSION = 3
 
 let dbPromise
+let factory // tests can point the app at a separate in-memory database
+
+export function _useFactory(f) {
+  factory = f
+  dbPromise = undefined
+}
 
 function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION)
+      const req = (factory || indexedDB).open(DB_NAME, DB_VERSION)
       req.onupgradeneeded = () => {
         const db = req.result
         if (!db.objectStoreNames.contains('notes')) db.createObjectStore('notes', { keyPath: 'id' })
@@ -17,6 +23,8 @@ function openDb() {
         if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' })
         // Attachment bytes stay on the device in alpha: { id, blob, thumb }. Phase 3 uploads them to OneDrive.
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' })
+        // Sync bookkeeping: delta link, deleted ids waiting to be pushed, last sync time.
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' })
       }
       req.onsuccess = () => {
         const db = req.result
@@ -48,6 +56,9 @@ export const put = (store, value) => tx(store, 'readwrite', (s) => s.put(value))
 export const remove = (store, id) => tx(store, 'readwrite', (s) => s.delete(id))
 export const removeMany = (store, ids) =>
   tx(store, 'readwrite', (s) => ids.forEach((id) => s.delete(id)))
+
+export const getMeta = async (key, fallback = null) => (await get('meta', key))?.value ?? fallback
+export const setMeta = (key, value) => put('meta', { key, value })
 
 export function getDeviceId() {
   let id = localStorage.getItem('notati.deviceId')

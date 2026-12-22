@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node test/sync.test.mjs && node test/graph.test.mjs"
   },
   "dependencies": {
+    "@azure/msal-browser": "^5.32.0",
     "@tiptap/extension-highlight": "^3.35.3",
     "@tiptap/extension-list": "^3.35.3",
     "@tiptap/extension-text-align": "^3.35.3",
@@ -22,6 +24,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
     "vite": "^8.4.5"
   }
 }

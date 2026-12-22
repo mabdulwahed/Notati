@@ -1,0 +1,84 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as db from '../db.js'
+import { getAccount, getToken, signIn as msalSignIn, signOut as msalSignOut } from './auth.js'
+import { createGraph } from './graph.js'
+import { syncOnce, resetSyncState } from './engine.js'
+
+const INTERVAL = 30_000 // Notati-structure.md: every 30 seconds while in use
+
+// Runs sync on open, every 30s while visible, shortly after each local change, and when the network returns.
+export function useSync({ lang, onChanged }) {
+  const [state, setState] = useState({ status: 'loading', account: null, lastSync: null, error: null })
+  const graph = useMemo(() => createGraph(getToken), [])
+  const account = useRef(null)
+  const running = useRef(false)
+  const again = useRef(false)
+  const debounce = useRef()
+  const changedRef = useRef(onChanged)
+  changedRef.current = onChanged
+  const langRef = useRef(lang)
+  langRef.current = lang
+
+  const run = useCallback(async () => {
+    if (!account.current) return
+    if (running.current) { again.current = true; return }
+    if (!navigator.onLine) { setState((s) => ({ ...s, status: 'offline' })); return }
+    running.current = true
+    setState((s) => ({ ...s, status: 'syncing' }))
+    try {
+      const changed = await syncOnce(graph, { lang: langRef.current })
+      setState((s) => ({ ...s, status: 'idle', error: null, lastSync: new Date().toISOString() }))
+      if (Object.values(changed).some(Boolean)) await changedRef.current(changed)
+    } catch (e) {
+      console.error('sync failed', e)
+      setState((s) => ({ ...s, status: 'error', error: e.message }))
+    } finally {
+      running.current = false
+      if (again.current) { again.current = false; setTimeout(run, 300) }
+    }
+  }, [graph])
+
+  // Sign-in state (also completes a sign-in redirect).
+  useEffect(() => {
+    (async () => {
+      try {
+        const acc = await getAccount()
+        account.current = acc
+        setState((s) => ({ ...s, account: acc, status: acc ? 'idle' : 'off', lastSync: null }))
+        if (acc) {
+          setState((s) => ({ ...s, lastSync: null }))
+          db.getMeta('lastSync').then((t) => setState((s) => ({ ...s, lastSync: s.lastSync || t })))
+          run()
+        }
+      } catch (e) {
+        console.error('sign-in failed', e)
+        setState((s) => ({ ...s, status: 'off', account: null, error: e.message }))
+      }
+    })()
+  }, [run])
+
+  useEffect(() => {
+    const tick = setInterval(() => { if (document.visibilityState === 'visible') run() }, INTERVAL)
+    const onVisible = () => document.visibilityState === 'visible' && run()
+    addEventListener('online', run)
+    addEventListener('offline', () => setState((s) => (s.account ? { ...s, status: 'offline' } : s)))
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(tick); removeEventListener('online', run); document.removeEventListener('visibilitychange', onVisible) }
+  }, [run])
+
+  // Called after every local save.
+  const requestSync = useCallback(() => {
+    clearTimeout(debounce.current)
+    debounce.current = setTimeout(run, 2000)
+  }, [run])
+
+  const signIn = useCallback(() => msalSignIn(), [])
+  const signOut = useCallback(async () => {
+    await msalSignOut()
+    await resetSyncState()
+    account.current = null
+    setState({ status: 'off', account: null, lastSync: null, error: null })
+  }, [])
+
+  return { ...state, syncNow: run, requestSync, signIn, signOut }
+}

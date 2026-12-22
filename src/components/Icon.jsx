@@ -70,6 +70,11 @@ const paths = {
   minus: 'M5 12h14',
   chevronDown: 'M6 9l6 6 6-6',
   folderPlus: 'M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5',
+  cloudCheck: 'M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9zM9.5 13l2 2 3.5-3.5',
+  cloudOff: 'M7 18a5 5 0 0 1-.6-10M9.5 5.5A6 6 0 0 1 18 9a4.5 4.5 0 0 1 2 8.3M3 3l18 18M17.5 18H7',
+  cloudAlert: 'M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9zM12 10v3M12 15.5h.01',
+  refresh: 'M20 12a8 8 0 0 1-14.3 5M4 12a8 8 0 0 1 14.3-5M18 3v4h-4M6 21v-4h4',
+  microsoft: 'M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z',
   deleteForever: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11l4 5M14 11l-4 5',
 }
 

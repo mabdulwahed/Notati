@@ -1,0 +1,104 @@
+// Sync engine test with an in-memory OneDrive and two simulated devices. Run: node test/sync.test.mjs
+import { IDBFactory } from 'fake-indexeddb'
+import assert from 'node:assert/strict'
+import * as db from '../src/db.js'
+import { syncOnce, recordNoteDeletion, recordCollectionChange } from '../src/sync/engine.js'
+
+// ---- fake OneDrive app folder ----
+const files = new Map() // path -> { id, eTag, data }
+const log = [] // { seq, id, path, deleted }
+let seq = 0, ids = 0
+const err = (status) => Object.assign(new Error(String(status)), { status })
+const fakeGraph = {
+  async delta(link) {
+    const from = link ? Number(link.split(':')[1]) : 0
+    const latest = new Map()
+    for (const e of log) if (e.seq > from) latest.set(e.id, e)
+    const items = [...latest.values()].map((e) => e.deleted ? { id: e.id, deleted: {} }
+      : { id: e.id, name: e.path.split('/').pop(), eTag: files.get(e.path).eTag, file: {} })
+    return { items, deltaLink: `seq:${seq}` }
+  },
+  async readJson(item) { return structuredClone([...files.values()].find((f) => f.id === item.id).data) },
+  async readJsonAt(p) { const f = files.get(p); return f ? { item: { id: f.id, eTag: f.eTag }, data: structuredClone(f.data) } : null },
+  async writeJson(p, data, eTag) {
+    const f = files.get(p)
+    if (eTag && f && f.eTag !== eTag) throw err(412)
+    const rec = { id: f?.id || `item${++ids}`, eTag: `e${++seq}`, data: structuredClone(data) }
+    files.set(p, rec); log.push({ seq, id: rec.id, path: p })
+    return { id: rec.id, eTag: rec.eTag }
+  },
+  async remove(itemId) {
+    for (const [p, f] of files) if (f.id === itemId) { files.delete(p); log.push({ seq: ++seq, id: itemId, path: p, deleted: true }) }
+  },
+}
+
+const A = new IDBFactory(), B = new IDBFactory()
+const on = (f) => db._useFactory(f)
+const note = (id, title, t) => ({ id, title, body: `<p>${title}</p>`, text: title, folderId: null, color: 'default', pinned: false, archived: false,
+  trashed: false, trashedAt: null, labels: [], attachments: [], createdAt: t, updatedAt: t, deviceId: 'x', _dirty: true })
+const titles = async () => (await db.getAll('notes')).map((n) => n.title).sort()
+
+// 1. Device A creates two notes and a folder, syncs.
+on(A)
+await db.put('notes', note('11111111-1111-1111-1111-111111111111', 'one', '2026-12-22T10:00:00Z'))
+await db.put('notes', note('22222222-2222-2222-2222-222222222222', 'two', '2026-12-22T10:00:00Z'))
+await db.put('folders', { id: 'f1', name: 'Work', icon: 'briefcase', parentId: null, updatedAt: '2026-12-22T10:00:00Z' })
+await recordCollectionChange('folders')
+await syncOnce(fakeGraph)
+assert.equal(files.size, 4) // 2 notes + labels.json + folders.json
+assert.ok((await db.getAll('notes')).every((n) => !n._dirty && n._remote))
+
+// 2. Device B (with its own local note) syncs: gets A's notes and folder, uploads its own.
+on(B)
+await db.put('notes', note('33333333-3333-3333-3333-333333333333', 'three', '2026-12-22T10:05:00Z'))
+let ch = await syncOnce(fakeGraph)
+assert.deepEqual(await titles(), ['one', 'three', 'two'])
+assert.equal((await db.getAll('folders'))[0].name, 'Work')
+assert.ok(ch.notes && ch.folders)
+
+// 3. A syncs again: receives 'three'. A second sync with no changes downloads nothing.
+on(A)
+await syncOnce(fakeGraph)
+assert.deepEqual(await titles(), ['one', 'three', 'two'])
+const before = seq
+ch = await syncOnce(fakeGraph)
+assert.equal(seq, before)
+assert.ok(!ch.notes)
+
+// 4. Conflict: both edit 'one' offline. B's edit is newer.
+const edit = async (title, t) => { const n = await db.get('notes', '11111111-1111-1111-1111-111111111111'); await db.put('notes', { ...n, title, updatedAt: t, _dirty: true }) }
+on(A); await edit('one-A', '2026-12-22T11:00:00Z')
+on(B); await edit('one-B', '2026-12-22T11:05:00Z')
+on(A); await syncOnce(fakeGraph) // A uploads first
+on(B); await syncOnce(fakeGraph) // B sees conflict: its version is newer -> keeps it, saves A's as copy, uploads
+assert.deepEqual(await titles(), ['one-A (نسخة متعارضة)', 'one-B', 'three', 'two'])
+on(A); await syncOnce(fakeGraph)
+assert.deepEqual(await titles(), ['one-A (نسخة متعارضة)', 'one-B', 'three', 'two'])
+
+// 5. Deleting forever on A removes the note on B.
+on(A)
+const two = await db.get('notes', '22222222-2222-2222-2222-222222222222')
+await db.remove('notes', two.id); await recordNoteDeletion([two])
+await syncOnce(fakeGraph)
+on(B); await syncOnce(fakeGraph)
+assert.deepEqual(await titles(), ['one-A (نسخة متعارضة)', 'one-B', 'three'])
+
+// 6. Folder deleted on B, renamed label on A: both survive the merge.
+on(B)
+await db.remove('folders', 'f1'); await recordCollectionChange('folders', 'f1')
+await db.put('labels', { id: 'l1', name: 'urgent', color: 'red', updatedAt: '2026-12-22T12:00:00Z' }); await recordCollectionChange('labels')
+await syncOnce(fakeGraph)
+on(A); await syncOnce(fakeGraph)
+assert.equal((await db.getAll('folders')).length, 0)
+assert.equal((await db.getAll('labels'))[0].name, 'urgent')
+
+// 7. Expired delta link (410) restarts cleanly.
+on(A)
+const orig = fakeGraph.delta
+let first = true
+fakeGraph.delta = async (link) => { if (link && first) { first = false; throw err(410) } return orig(link) }
+await syncOnce(fakeGraph)
+fakeGraph.delta = orig
+assert.deepEqual(await titles(), ['one-A (نسخة متعارضة)', 'one-B', 'three'])
+
+console.log('sync engine: all scenarios passed')
