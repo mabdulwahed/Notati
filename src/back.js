@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react'
 // Open layers, oldest first. Android's back button closes the newest one.
 const layers = []
 
-export function useBack(active, onBack) {
+// A change of `key` moves the layer to the top again.
+export function useBack(active, onBack, key) {
   const ref = useRef(onBack)
   ref.current = onBack
   useEffect(() => {
@@ -11,7 +12,7 @@ export function useBack(active, onBack) {
     const layer = () => ref.current()
     layers.push(layer)
     return () => { layers.splice(layers.indexOf(layer), 1) }
-  }, [active])
+  }, [active, key])
 }
 
 // Returns false when there is nothing left to close.

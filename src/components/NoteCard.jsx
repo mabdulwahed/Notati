@@ -7,16 +7,18 @@ import { cleanHtml } from '../sanitize.js'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
+import { useLongPress } from '../longPress.js'
 
-export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen }) {
+export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen, selected, selecting, onSelect }) {
   const [popover, setPopover] = useState(null) // 'color' | 'folder'
   useBack(!!popover, () => setPopover(null))
+  const press = useLongPress(() => (selecting ? onSelect(note) : onOpen(note)), () => onSelect(note))
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   const html = useMemo(() => cleanHtml(note.body), [note.body])
   const folder = folderById[note.folderId]
   const cover = note.attachments.find((a) => a.type !== 'file' && a.hasThumb)
   const extra = note.attachments.length - (cover ? 1 : 0)
-  const pin = !inTrash && (
+  const pin = !inTrash && (!selecting || note.pinned) && (
     <button className={`icon-btn small pin-btn ${note.pinned ? 'on' : ''}`} onClick={stop(() => actions.togglePin(note))}
       title={note.pinned ? t.unpin : t.pin} aria-label={note.pinned ? t.unpin : t.pin}>
       <Icon name="pin" size={18} />
@@ -25,8 +27,9 @@ export default function NoteCard({ note, labelById, folderById, folders, t, acti
   const toggle = (name) => stop(() => setPopover((p) => (p === name ? null : name)))
 
   return (
-    <article className={`note-card note-${note.color} ${cover ? 'has-cover' : ''}`} onClick={() => onOpen(note)} tabIndex={0}
-      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen(note)} onMouseLeave={() => setPopover(null)}>
+    <article className={`note-card note-${note.color} ${cover ? 'has-cover' : ''} ${selected ? 'selected' : ''}`} {...press} tabIndex={0}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && press.onClick()} onMouseLeave={() => setPopover(null)}>
+      {selected && <span className="select-mark" role="img" aria-label={t.isSelected}><Icon name="check" size={16} /></span>}
       {cover && (
         <div className="cover">
           <Thumb att={cover} />
@@ -46,7 +49,7 @@ export default function NoteCard({ note, labelById, folderById, folders, t, acti
             {note.labels.filter((id) => labelById[id]).map((id) => <LabelChip key={id} label={labelById[id]} />)}
           </div>
         )}
-        <div className="card-actions">
+        {!selecting && <div className="card-actions">
           {inTrash ? (
             <>
               <button className="icon-btn small" onClick={stop(() => actions.deleteForever(note))} title={t.deleteForever} aria-label={t.deleteForever}><Icon name="deleteForever" size={18} /></button>
@@ -60,7 +63,7 @@ export default function NoteCard({ note, labelById, folderById, folders, t, acti
               <button className="icon-btn small" onClick={stop(() => actions.trash(note))} title={t.delete} aria-label={t.delete}><Icon name="trash" size={18} /></button>
             </>
           )}
-        </div>
+        </div>}
       </div>
       {popover === 'color' && (
         <div className="popover card-popover">

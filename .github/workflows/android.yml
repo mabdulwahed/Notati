@@ -26,6 +26,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle # downloading everything on each run gets refused by Maven Central (429)
+          cache-dependency-path: |
+            android/**/*.gradle
+            android/gradle/wrapper/gradle-wrapper.properties
+            package-lock.json
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -57,6 +62,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
+          cores: 4
+          ram-size: 4096M
           script: python3 android/smoke-test.py app-release.apk
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
-import { AR_FONTS, EN_FONTS } from '../meta.js'
+import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM } from '../meta.js'
+import BackupSection from './BackupSection.jsx'
 import { lastSyncText } from './SyncButton.jsx'
+import { storageUse, formatSize } from '../attachments.js'
 import { wifiOnly } from '../sync/files.js'
 
 // Loads every font option once so each choice can be shown in its own typeface.
@@ -13,14 +15,18 @@ function usePreviewFonts() {
     link.id = 'notati-font-previews'
     link.rel = 'stylesheet'
     link.href = 'https://fonts.googleapis.com/css2?' +
-      Object.entries(all).map(([f, w]) => `family=${f.replace(/ /g, '+')}:wght@${w}`).join('&') + '&display=swap'
+      Object.entries(all).filter(([, w]) => w).map(([f, w]) => `family=${f.replace(/ /g, '+')}:wght@${w}`).join('&') + '&display=swap'
     document.head.append(link)
   }, [])
 }
 
-export default function SettingsDialog({ t, theme, setTheme, lang, setLang, fonts, setFonts, sync, onClose }) {
+export default function SettingsDialog({ t, theme, setTheme, lang, setLang, fonts, setFonts, preview, setPreview, sync, onRestored, onClose }) {
   usePreviewFonts()
   const [wifi, setWifi] = useState(wifiOnly)
+  const [use, setUse] = useState(null)
+  useEffect(() => { storageUse().then(setUse).catch((e) => console.error('storage size failed', e)) }, [sync.lastSync])
+  const fontStyle = (f) => ({ fontFamily: f === SYSTEM ? 'system-ui' : `'${f}'` })
+  const fontName = (f) => (f === SYSTEM ? t.systemFont : f)
   const Option = ({ on, onClick, children, style }) => (
     <button className={`option ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick} style={style}>
       {children}{on && <Icon name="check" size={16} />}
@@ -72,6 +78,16 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
           )}
         </div>
 
+        <h3>{t.storage}</h3>
+        <dl className="storage">
+          <div><dt>{t.storageNotes(use?.notes ?? 0)}</dt><dd>{use ? formatSize(use.noteBytes, lang) : '…'}</dd></div>
+          <div><dt>{t.storageFiles(use?.files ?? 0)}</dt><dd>{use ? formatSize(use.fileBytes, lang) : '…'}</dd></div>
+          <div className="total"><dt>{t.storageTotal}</dt><dd>{use ? formatSize(use.noteBytes + use.fileBytes, lang) : '…'}</dd></div>
+        </dl>
+
+        <BackupSection t={t} lang={lang} onRestored={onRestored} />
+
+        <p className="account-note device-note">{t.deviceSettings}</p>
         <h3>{t.theme}</h3>
         <div className="option-row">
           <Option on={theme === 'light'} onClick={() => setTheme('light')}><Icon name="sun" size={18} /> {t.lightMode}</Option>
@@ -84,11 +100,16 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
           <Option on={lang === 'en'} onClick={() => setLang('en')}>English</Option>
         </div>
 
+        <h3>{t.previewSize}</h3>
+        <div className="option-row wrap">
+          {PREVIEWS.map((p) => <Option key={p} on={preview === p} onClick={() => setPreview(p)}>{t.previews[p]}</Option>)}
+        </div>
+
         <h3>{t.arabicFont}</h3>
         <div className="font-list">
           {Object.keys(AR_FONTS).map((f) => (
-            <Option key={f} on={fonts.ar === f} onClick={() => setFonts({ ...fonts, ar: f })} style={{ fontFamily: `'${f}'` }}>
-              <span className="font-sample" dir="rtl">أبجد هوز</span><span className="font-name">{f}</span>
+            <Option key={f} on={fonts.ar === f} onClick={() => setFonts({ ...fonts, ar: f })} style={fontStyle(f)}>
+              <span className="font-sample" dir="rtl">أبجد هوز</span><span className="font-name">{fontName(f)}</span>
             </Option>
           ))}
         </div>
@@ -96,8 +117,8 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
         <h3>{t.englishFont}</h3>
         <div className="font-list">
           {Object.keys(EN_FONTS).map((f) => (
-            <Option key={f} on={fonts.en === f} onClick={() => setFonts({ ...fonts, en: f })} style={{ fontFamily: `'${f}'` }}>
-              <span className="font-sample" dir="ltr">Aa Bb Cc</span><span className="font-name">{f}</span>
+            <Option key={f} on={fonts.en === f} onClick={() => setFonts({ ...fonts, en: f })} style={fontStyle(f)}>
+              <span className="font-sample" dir="ltr">Aa Bb Cc</span><span className="font-name">{fontName(f)}</span>
             </Option>
           ))}
         </div>

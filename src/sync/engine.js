@@ -10,7 +10,7 @@ const NOTE_FILE = /^([0-9a-f-]{36})\.json$/i
 const COLLECTIONS = { labels: 'labels.json', folders: 'folders.json' }
 
 export const isDirty = (n) => !!n._dirty || !n._remote
-const strip = ({ _dirty, _remote, ...rest }) => rest
+export const strip = ({ _dirty, _remote, ...rest }) => rest
 
 export const CONFLICT_SUFFIX = { ar: ' (نسخة متعارضة)', en: ' (conflicting copy)' }
 
@@ -62,6 +62,7 @@ export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgre
 
   // Merge one remote note into the local store. `local` may be undefined.
   const applyRemote = async (local, item, remote) => {
+    if (local && (local.title !== remote.title || local.body !== remote.body)) await db.keepVersion(local)
     const remoteRec = { ...remote, _remote: { itemId: item.id, eTag: item.eTag }, _dirty: false }
     if (!local || !isDirty(local)) {
       await db.put('notes', remoteRec)
@@ -103,6 +104,7 @@ export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgre
       if (isDirty(local)) await db.put('notes', { ...local, _remote: null }) // edited here: upload it again
       else {
         await db.remove('notes', local.id)
+        await db.removeVersions([local.id])
         await dropUnusedLocalFiles(local.attachments.map((a) => a.id))
       }
       changed.notes = true

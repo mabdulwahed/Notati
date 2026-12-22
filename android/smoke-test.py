@@ -20,18 +20,31 @@ def shot(name):
         subprocess.run(['adb', 'exec-out', 'screencap', '-p'], check=True, stdout=f)
 
 
-def find(text):
-    """Centre of the first on-screen element whose text or description contains `text`, or None."""
+def screen():
+    """The elements on screen as (text and description, centre) pairs."""
     adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
     try:
         root = ET.fromstring(adb('exec-out', 'cat', '/sdcard/ui.xml', check=False))
     except ET.ParseError:
-        return None
+        return []
+    items = []
     for node in root.iter('node'):
-        if text in node.get('text', '') or text in node.get('content-desc', ''):
-            x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
-            return (x1 + x2) // 2, (y1 + y2) // 2
-    return None
+        x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
+        items.append((f"{node.get('text', '')}\n{node.get('content-desc', '')}", ((x1 + x2) // 2, (y1 + y2) // 2)))
+    return items
+
+
+def find(text):
+    """Centre of the first on-screen element whose text or description contains `text`, or None."""
+    items = screen()
+    # Only the launcher's dialog is dismissed: one about the app itself has to fail the test.
+    if any("Pixel Launcher isn't responding" in t for t, _ in items):
+        wait = next((at for t, at in items if t.strip() == 'Wait'), None)
+        if wait:
+            adb('shell', 'input', 'tap', *map(str, wait))
+            time.sleep(2)
+            items = screen()
+    return next((at for t, at in items if text in t), None)
 
 
 def wait_for(text, present=True, seconds=60):
@@ -64,6 +77,9 @@ def in_front():
 
 
 def run(apk):
+    # The emulator's own launcher can stop responding right after boot, and its dialog would cover the app.
+    # Failures of the app itself are looked for in the log at the end.
+    adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
     adb('install', apk)
     adb('logcat', '-c')
     launch(seconds=180)  # the emulator has only just booted
@@ -82,10 +98,19 @@ def run(apk):
     wait_for(NOTE)
     shot('3-note-kept')
 
+    # A long press selects the note, and back clears the selection.
+    x, y = map(str, wait_for(NOTE))
+    adb('shell', 'input', 'swipe', x, y, x, y, '900')
+    wait_for('إلغاء التحديد')
+    shot('4-selected')
+    back()
+    wait_for('إلغاء التحديد', present=False)
+    assert in_front(), 'back left the app instead of clearing the selection'
+
     # Back closes the settings dialog, then leaves the app.
     tap('الإعدادات')
     wait_for('تسجيل الدخول بحساب مايكروسوفت')
-    shot('4-settings')
+    shot('5-settings')
     back()
     wait_for('تسجيل الدخول بحساب مايكروسوفت', present=False)
     assert in_front(), 'back left the app instead of closing the dialog'
@@ -98,8 +123,23 @@ def run(apk):
     wait_for(NOTE)
     assert in_front(), 'the sign-in link did not open the app'
 
+    # Text shared from another app becomes a saved note, both while the app is open and when sharing starts it.
+    for text, running in (('sharedwarm', True), ('sharedcold', False)):
+        if not running:
+            adb('shell', 'am', 'force-stop', APP)
+        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
+            '--es', 'android.intent.extra.TEXT', text, '-n', f'{APP}/.MainActivity')
+        wait_for('إغلاق')  # it opens in the editor
+        wait_for(text)
+        shot(f'6-{text}')
+    adb('shell', 'am', 'force-stop', APP)
+    launch()
+    wait_for('sharedwarm')
+    wait_for('sharedcold')
+
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
+    assert f'ANR in {APP}' not in log, 'the app stopped responding'
 
 
 os.makedirs(OUT, exist_ok=True)

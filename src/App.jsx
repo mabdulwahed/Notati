@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as db from './db.js'
-import { deleteFiles } from './attachments.js'
+import { addFiles, deleteFiles } from './attachments.js'
 import { dictionaries } from './i18n.js'
 import Icon from './components/Icon.jsx'
 import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
-import NamesDialog from './components/NamesDialog.jsx'
+import ItemDialog from './components/ItemDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
-import { folderIcon, labelColor, folderTheme, applyFonts, DEFAULT_FONTS, SORTS, sorters } from './meta.js'
+import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, PREVIEWS, SORTS, sorters } from './meta.js'
+import ViewMenu from './components/ViewMenu.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
 import { useSync } from './sync/useSync.js'
 import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
 import { recordFileDeletion } from './sync/files.js'
 import SyncButton from './components/SyncButton.jsx'
+import SelectionBar from './components/SelectionBar.jsx'
+import { matches, searchFields, searchWords } from './search.js'
 import { useBack } from './back.js'
-import { setBarsTheme } from './native.js'
+import { useLongPress } from './longPress.js'
+import { listenForShares, setBarsTheme } from './native.js'
+import { textToHtml } from './share.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
@@ -33,7 +38,7 @@ export default function App() {
   const [searchFocus, setSearchFocus] = useState(false)
   const [layout, setLayout] = useState(() => stored('layout', 'grid'))
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
-  const [sortOpen, setSortOpen] = useState(false)
+  const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'medium')) // how much of each note the list shows
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
@@ -41,13 +46,14 @@ export default function App() {
     localStorage.setItem('notati.collapsed', JSON.stringify([...next]))
     return next
   })
-  const [fonts, setFonts] = useState(() => ({ ...DEFAULT_FONTS, ...JSON.parse(stored('fonts', '{}')) }))
+  const [fonts, setFonts] = useState(loadFonts)
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
   const [lang, setLang] = useState(() => stored('lang', 'ar'))
   const [drawerOpen, setDrawerOpen] = useState(() => innerWidth > 900)
   const [editing, setEditing] = useState(null) // note object being edited
-  const [dialog, setDialog] = useState(null) // 'labels' | 'folders'
+  const [dialog, setDialog] = useState(null) // 'settings', or { kind: 'folder' | 'label', id } where no id means a new one
+  const [selectedIds, setSelectedIds] = useState(() => new Set()) // notes picked with a long press
   const [snack, setSnack] = useState(null)
   const snackTimer = useRef()
   const t = dictionaries[lang]
@@ -71,6 +77,7 @@ export default function App() {
       if (expired.length) {
         await recordNoteDeletion(expired)
         await db.removeMany('notes', expired.map((x) => x.id))
+        await db.removeVersions(expired.map((x) => x.id))
         await deleteFiles(attIds(expired))
         await recordFileDeletion(expired.flatMap((x) => x.attachments))
       }
@@ -97,15 +104,9 @@ export default function App() {
     localStorage.setItem('notati.theme', theme)
     localStorage.setItem('notati.layout', layout)
     localStorage.setItem('notati.sort', sort)
+    localStorage.setItem('notati.preview', preview)
     setBarsTheme(theme)
-  }, [lang, theme, layout, sort, t.appName])
-
-  useEffect(() => {
-    if (!sortOpen) return
-    const close = () => setSortOpen(false)
-    addEventListener('click', close)
-    return () => removeEventListener('click', close)
-  }, [sortOpen])
+  }, [lang, theme, layout, sort, preview, t.appName])
 
   useEffect(() => {
     applyFonts(fonts.ar, fonts.en)
@@ -148,6 +149,7 @@ export default function App() {
     await recordNoteDeletion(list)
     const stored = (await Promise.all(ids.map((id) => db.get('notes', id)))).filter(Boolean) // has the latest upload state
     await db.removeMany('notes', ids)
+    await db.removeVersions(ids)
     await deleteUnusedFiles(stored.flatMap((n) => n.attachments), ids)
     requestSync()
   }, [deleteUnusedFiles, requestSync])
@@ -195,17 +197,18 @@ export default function App() {
   const folderOps = namedStore('folders', setFolders, { icon: 'folder', parentId: null })
 
   const deleteLabel = async (id) => {
+    if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
     setLabels((prev) => prev.filter((l) => l.id !== id))
     await db.remove('labels', id)
     await recordCollectionChange('labels', id)
     for (const n of notes.filter((x) => x.labels.includes(id))) {
       await saveNote({ ...n, labels: n.labels.filter((x) => x !== id) }, { touch: false })
     }
-    if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
   }
   // Deleting a folder moves its subfolders and notes up one level (top-level folders send notes to the Inbox).
   const deleteFolder = async (id) => {
     const parentId = folders.find((f) => f.id === id)?.parentId ?? null
+    if (view.type === 'folder' && view.folderId === id) setView(parentId ? { type: 'folder', folderId: parentId } : { type: 'inbox' })
     const children = folders.filter((f) => f.parentId === id).map((f) => ({ ...f, parentId, updatedAt: new Date().toISOString() }))
     setFolders((prev) => prev.filter((f) => f.id !== id).map((f) => children.find((c) => c.id === f.id) || f))
     await db.remove('folders', id)
@@ -214,7 +217,6 @@ export default function App() {
     for (const n of notes.filter((x) => x.folderId === id)) {
       await saveNote({ ...n, folderId: parentId }, { touch: false })
     }
-    if (view.type === 'folder' && view.folderId === id) setView(parentId ? { type: 'folder', folderId: parentId } : { type: 'inbox' })
   }
 
   const labelName = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l.name])), [labels])
@@ -223,7 +225,7 @@ export default function App() {
   const folderName = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f.name])), [folders])
 
   // What the current view shows.
-  const q = query.trim().toLowerCase()
+  const q = query.trim()
   const hasFilters = Object.values(filters).some(Boolean)
   const searching = !!q || hasFilters
   const searchOpen = searching || searchFocus
@@ -231,19 +233,13 @@ export default function App() {
     const live = (n) => !n.trashed
     let list
     if (searching) {
-      const has = (s) => !!s && s.toLowerCase().includes(q)
-      const match = {
-        text: (n) => has(n.title) || has(n.text),
-        label: (n) => n.labels.some((id) => has(labelName[id])),
-        folder: (n) => has(folderName[n.folderId]) || (!folderName[n.folderId] && has(t.inbox)),
-        attachment: (n) => n.attachments.some((a) => has(a.name)),
-      }
-      match.all = (n) => match.text(n) || match.label(n) || match.folder(n) || match.attachment(n)
+      const words = searchWords(q)
+      const names = (n) => ({ labels: n.labels.map((id) => labelName[id] || ''), folder: folderName[n.folderId] || t.inbox })
       list = notes.filter((n) => live(n) &&
         (!filters.labelId || n.labels.includes(filters.labelId)) &&
         (!filters.folderId || (filters.folderId === 'inbox' ? !folderName[n.folderId] : n.folderId === filters.folderId)) &&
         (!filters.attType || n.attachments.some((a) => a.type === filters.attType)) &&
-        (!q || match[scope](n)))
+        (!q || matches(searchFields(n, names(n)), words, scope)))
     } else if (searchOpen) list = []
     else if (view.type === 'archive') list = notes.filter((n) => n.archived && live(n))
     else if (view.type === 'trash') list = notes.filter((n) => n.trashed)
@@ -253,22 +249,59 @@ export default function App() {
     return list.sort(sorters[sort] || sorters.updated)
   }, [notes, view, q, scope, filters, searching, searchOpen, labelName, folderName, t.inbox, sort])
 
+  // Only notes on screen count as selected, so nothing out of sight is ever changed.
+  const selected = visible.filter((n) => selectedIds.has(n.id))
+  const selecting = selected.length > 0
+  const clearSelection = () => setSelectedIds(new Set())
+  const toggleSelected = (n) => setSelectedIds(() => {
+    const next = new Set(selected.map((x) => x.id))
+    if (next.has(n.id)) next.delete(n.id); else next.add(n.id)
+    return next
+  })
+  useEffect(clearSelection, [view, searchOpen])
+
+  // What each action in the selection bar changes in a note.
+  const bulk = {
+    pin: (pinned) => (n) => ({ pinned, archived: pinned ? false : n.archived }),
+    color: (color) => () => ({ color }),
+    move: (folderId) => () => ({ folderId }),
+    archive: (archived) => (n) => ({ archived, pinned: archived ? false : n.pinned }),
+    trash: () => () => ({ trashed: true, trashedAt: new Date().toISOString(), pinned: false }),
+    restore: () => () => ({ trashed: false, trashedAt: null }),
+  }
+  const runOnSelected = async (kind, value) => {
+    const before = selected
+    if (kind === 'deleteForever') {
+      if (!confirm(before.length === 1 ? t.deleteForeverConfirm : t.deleteSelectedConfirm)) return
+      clearSelection()
+      return deleteForever(before)
+    }
+    clearSelection()
+    const change = bulk[kind](value)
+    const done = t.bulkDone[kind === 'archive' && !value ? 'unarchive' : kind]
+    if (done) showSnack(`${done}: ${t.noteCount(before.length)}`, () => before.forEach((n) => saveNote(n, { touch: false })))
+    for (const n of before) await saveNote({ ...n, ...change(n) })
+  }
+
   const clearSearch = () => { setQuery(''); setFilters({}); setScope('all'); setSearchFocus(false) }
 
   // Escape closes search from anywhere in the panel (the editor handles its own Escape).
   useEffect(() => {
-    if (!searchOpen || editing || dialog) return
-    const onKey = (e) => { if (e.key === 'Escape') { clearSearch(); document.activeElement?.blur() } }
+    if ((!searchOpen && !selecting) || editing || dialog) return
+    const onKey = (e) => { if (e.key !== 'Escape') return
+      if (selecting) return clearSelection()
+      clearSearch()
+      document.activeElement?.blur() }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [searchOpen, editing, dialog])
+  }, [searchOpen, selecting, editing, dialog])
 
   // Android's back button undoes one step at a time: dialog or menu, search, drawer, then back to the Inbox.
   const narrow = innerWidth <= 900
   useBack(view.type !== 'inbox', () => setView({ type: 'inbox' }))
-  useBack(drawerOpen && narrow, () => setDrawerOpen(false))
+  useBack(drawerOpen && narrow, () => setDrawerOpen(false), view.type) // stays on top when a tap in the menu changes the view
   useBack(searchOpen, clearSearch)
-  useBack(sortOpen, () => setSortOpen(false))
+  useBack(selecting, clearSelection)
   useBack(!!dialog, () => setDialog(null))
 
   const counts = useMemo(() => {
@@ -298,10 +331,30 @@ export default function App() {
     if (innerWidth <= 900) setDrawerOpen(false)
   }
 
-  const newNote = () => setEditing(db.newNote({
-    labels: view.type === 'label' ? [view.labelId] : [],
-    folderId: view.type === 'folder' ? view.folderId : null,
-  }))
+  // A folder with subfolders opens and unfolds on the first tap, leaving the menu in place, and folds on the next one.
+  const tapFolder = (f, hasChildren) => {
+    if (!hasChildren) return go({ type: 'folder', folderId: f.id })
+    const isOpen = !searchOpen && view.type === 'folder' && view.folderId === f.id
+    if (isOpen || collapsed.has(f.id)) toggleCollapsed(f.id)
+    if (!isOpen) { setView({ type: 'folder', folderId: f.id }); clearSearch() }
+  }
+
+  const createFolder = (name, extra) => {
+    if (extra.parentId && collapsed.has(extra.parentId)) toggleCollapsed(extra.parentId) // show where it went
+    return folderOps.create(name, extra)
+  }
+
+  const dialogItem = dialog?.id ? (dialog.kind === 'folder' ? folderById : labelById)[dialog.id] : undefined
+
+  const freshId = useRef() // the note the + button made, dropped if it is left empty
+  const newNote = () => {
+    const note = db.newNote({
+      labels: view.type === 'label' ? [view.labelId] : [],
+      folderId: view.type === 'folder' ? view.folderId : null,
+    })
+    freshId.current = note.id
+    setEditing(note)
+  }
 
   const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
@@ -314,8 +367,10 @@ export default function App() {
     }
     // Attachments removed in the editor are deleted from the device when the note is saved.
     const keep = new Set(draft.attachments.map((a) => a.id))
-    const stored = (await db.get('notes', draft.id)) || original
-    await deleteUnusedFiles(stored.attachments.filter((a) => !keep.has(a.id)), [draft.id])
+    if (original.attachments.some((a) => !keep.has(a.id))) {
+      const stored = (await db.get('notes', draft.id)) || original
+      await deleteUnusedFiles(stored.attachments.filter((a) => !keep.has(a.id)), [draft.id])
+    }
     const changed = ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].some((k) => draft[k] !== original[k]) ||
       draft.labels.join() !== original.labels.join() ||
       draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()
@@ -324,8 +379,31 @@ export default function App() {
 
   const closeEditor = (draft) => {
     setEditing(null)
+    const saved = notes.find((n) => n.id === draft.id)
+    if (saved && freshId.current === draft.id && isEmpty(draft)) return deleteForever([saved]) // typed, then cleared
     return commitDraft(draft)
   }
+
+  // Something shared from another app becomes a new note, saved at once and opened.
+  const openDraft = useRef(null)
+  const addShared = async ({ title, text, files, failed }) => {
+    if (openDraft.current) await commitDraft(openDraft.current())
+    if (files.length) showSnack(t.addingShared)
+    const attachments = await addFiles(files.map((f, i) => (f.name ? f : new File([f], t.sharedFile(i + 1), { type: f.type }))))
+    if (failed) alert(t.shareFailed(failed))
+    if (!title && !text && !attachments.length) return
+    const body = (text ? textToHtml(text) : '') + attachments.map((a) => `<div data-attachment="${a.id}"></div>`).join('')
+    const note = await saveNote(db.newNote({ title, body, text, attachments }))
+    setDialog(null)
+    clearSearch()
+    setView({ type: 'inbox' })
+    setDrawerOpen(false)
+    setSnack(null)
+    setEditing(note)
+  }
+  const addSharedRef = useRef(addShared)
+  addSharedRef.current = addShared
+  useEffect(() => { if (loaded) return listenForShares((share) => addSharedRef.current(share)) }, [loaded])
 
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
   const editorAction = (kind, draft) => {
@@ -341,17 +419,19 @@ export default function App() {
   const themeStyle = th ? {
     '--accent': theme === 'dark' ? th.darkAccent : th.accent,
     '--bg': theme === 'dark' ? th.dark : th.light,
-    '--accent-soft': `color-mix(in srgb, ${theme === 'dark' ? th.darkAccent : th.accent} 20%, ${theme === 'dark' ? th.dark : th.light})`,
+    '--accent-soft': `color-mix(in srgb, ${theme === 'dark' ? th.darkAccent : th.accent} 12%, ${theme === 'dark' ? th.dark : th.light})`,
   } : undefined
 
   const cardProps = {
     labelById, folderById, folders, t, lang, actions, onOpen: setEditing,
+    selectedIds, selecting, onSelect: toggleSelected,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
 
   return (
     <div className={`app ${drawerOpen ? 'drawer-open' : ''} ${th ? 'themed' : ''}`} style={themeStyle}>
-      <header className="topbar">
+      <div className="topbar-wrap">
+      <header className="topbar" inert={selecting}>
         <button className="icon-btn" onClick={() => setDrawerOpen((o) => !o)} title={t.menu} aria-label={t.menu}>
           <Icon name="menu" />
         </button>
@@ -372,7 +452,7 @@ export default function App() {
             title={layout === 'grid' ? t.listView : t.gridView} aria-label={layout === 'grid' ? t.listView : t.gridView}>
             <Icon name={layout === 'grid' ? 'list' : 'grid'} />
           </button>
-          <button className="icon-btn" onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}
+          <button className="icon-btn theme-btn" onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}
             title={theme === 'dark' ? t.lightMode : t.darkMode} aria-label={theme === 'dark' ? t.lightMode : t.darkMode}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
@@ -385,40 +465,44 @@ export default function App() {
           </button>
         </div>
       </header>
+      {selecting && (
+        <SelectionBar notes={selected} folders={folders} inTrash={cardProps.inTrash} t={t} run={runOnSelected} onClose={clearSelection} />
+      )}
+      </div>
 
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
       <nav className="drawer" aria-label={t.menu}>
         <div className="drawer-scroll">
           <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
 
-          <NavSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}
-            onEdit={() => setDialog('folders')} editLabel={t.editFolders} t={t}>
+          <NavSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}>
             {flattenTree(folders, collapsed).map(({ folder: f, depth, hasChildren }) => (
               <NavItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name}
-                count={counts[f.id]} depth={depth} expander={hasChildren ? { open: !collapsed.has(f.id), toggle: () => toggleCollapsed(f.id), t } : null}
-                active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
+                count={counts[f.id]} depth={depth} expanded={hasChildren ? !collapsed.has(f.id) : undefined}
+                active={view.type === 'folder' && view.folderId === f.id} onClick={() => tapFolder(f, hasChildren)}
+                onHold={() => setDialog({ kind: 'folder', id: f.id })} />
             ))}
-            {!folders.length && <NavItem muted icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
+            <NavItem add icon="plus" label={t.newFolder} onClick={() => setDialog({ kind: 'folder' })} />
           </NavSection>
 
-          <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}
-            onEdit={() => setDialog('labels')} editLabel={t.editLabels} t={t}>
+          <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}>
             {labels.map((l) => (
               <NavItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
-                active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
+                active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })}
+                onHold={() => setDialog({ kind: 'label', id: l.id })} />
             ))}
-            {!labels.length && <NavItem muted icon="plus" label={t.createLabel} onClick={() => setDialog('labels')} />}
+            <NavItem add icon="plus" label={t.createLabel} onClick={() => setDialog({ kind: 'label' })} />
           </NavSection>
         </div>
 
         <div className="drawer-bottom">
           <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
           <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
-          <div className="drawer-foot">{t.alpha}</div>
+          <div className="drawer-foot">{sync.account ? t.alphaSynced : t.alpha}</div>
         </div>
       </nav>
 
-      <main className={`content layout-${layout}`}>
+      <main className={`content layout-${layout} preview-${preview}`}>
         {searchOpen && (
           <SearchPanel t={t} scope={scope} setScope={setScope} filters={filters} setFilters={setFilters}
             labels={labels} folders={folders} query={q} count={searching ? visible.length : null} />
@@ -449,21 +533,8 @@ export default function App() {
         )}
         {!searchOpen && view.type !== 'trash' && visible.length > 1 && (
           <div className="view-bar">
-            <div className="sort-wrap">
-              <button className="sort-btn" onClick={(e) => { e.stopPropagation(); setSortOpen((o) => !o) }} aria-expanded={sortOpen}>
-                <Icon name="sort" size={18} /> {t.sorts[sort]}
-              </button>
-              {sortOpen && (
-                <div className="popover sort-menu" role="menu" onMouseLeave={() => setSortOpen(false)}>
-                  {SORTS.map((k) => (
-                    <button key={k} role="menuitemradio" aria-checked={sort === k} className={`picker-row ${sort === k ? 'selected' : ''}`}
-                      onClick={() => { setSort(k); setSortOpen(false) }}>
-                      <span>{t.sorts[k]}</span>{sort === k && <Icon name="check" size={16} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ViewMenu icon="preview" label={t.previewSize} options={t.previews} value={preview} onChange={setPreview} />
+            <ViewMenu icon="sort" label={t.sortBy} options={Object.fromEntries(SORTS.map((k) => [k, t.sorts[k]]))} value={sort} onChange={setSort} />
           </div>
         )}
         {loaded && visible.length === 0 && (searching || !searchOpen) && (
@@ -480,27 +551,25 @@ export default function App() {
         <NoteList notes={others} layout={layout} {...cardProps} />
       </main>
 
-      {view.type !== 'trash' && (
+      {view.type !== 'trash' && !selecting && (
         <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={28} /></button>
       )}
 
       {editing && (
         <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={commitDraft}
-          onCreateLabel={labelOps.create} onAction={editorAction} isNew={!notes.some((n) => n.id === editing.id)} />
-      )}
-      {dialog === 'labels' && (
-        <NamesDialog items={labels} title={t.editLabels} createPlaceholder={t.createLabel} deleteConfirm={t.deleteLabelConfirm}
-          t={t} onClose={() => setDialog(null)} onCreate={labelOps.create} onUpdate={labelOps.update} onDelete={deleteLabel} kind="label" />
+          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
-          fonts={fonts} setFonts={setFonts} sync={sync} onClose={() => setDialog(null)} />
+          fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync}
+          onRestored={async () => { await reloadFromDb({ notes: true, labels: true, folders: true }); requestSync() }} onClose={() => setDialog(null)} />
       )}
-      {dialog === 'folders' && (
-        <NamesDialog items={folders} title={t.editFolders} createPlaceholder={t.createFolder} deleteConfirm={t.deleteFolderConfirm}
-          t={t} onClose={() => setDialog(null)} onCreate={folderOps.create} onUpdate={folderOps.update} onDelete={deleteFolder} kind="folder" />
+      {dialog?.kind && (!dialog.id || dialogItem) && (
+        <ItemDialog kind={dialog.kind} item={dialogItem} items={dialog.kind === 'folder' ? folders : labels} t={t} onClose={() => setDialog(null)}
+          onCreate={dialog.kind === 'folder' ? createFolder : labelOps.create}
+          onUpdate={(dialog.kind === 'folder' ? folderOps : labelOps).update} onDelete={dialog.kind === 'folder' ? deleteFolder : deleteLabel} />
       )}
-      {snack && (
+      {snack && !editing && (
         <div className="snackbar" role="status">
           <span>{snack.msg}</span>
           {snack.undo && (
@@ -512,45 +581,41 @@ export default function App() {
   )
 }
 
-function NavSection({ icon, title, open, onToggle, onEdit, editLabel, t, children }) {
+function NavSection({ icon, title, open, onToggle, children }) {
   return (
     <section className="nav-section">
-      <div className="nav-section-head">
-        <span className="nav-section-title"><Icon name={icon} size={16} /> {title}</span>
-        <button className="icon-btn tiny" onClick={onEdit} title={editLabel} aria-label={editLabel}><Icon name="edit" size={14} /></button>
-        <button className="icon-btn tiny" onClick={onToggle} aria-expanded={open}
-          title={open ? t.collapse : t.expand} aria-label={`${open ? t.collapse : t.expand} ${title}`}>
-          <Icon name={open ? 'minus' : 'plus'} size={16} />
-        </button>
-      </div>
+      <button className="nav-section-head" onClick={onToggle} aria-expanded={open}>
+        <span className="nav-section-title"><Icon name={icon} size={18} /> {title}</span>
+        <Chevron open={open} />
+      </button>
       {open && <div className="nav-section-body">{children}</div>}
     </section>
   )
 }
 
-function NavItem({ icon, label, active, onClick, count, color, depth = 0, expander, muted }) {
+const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={18} /></span>
+
+// `expanded` is set only for folders with subfolders. `onHold` runs on long press or right click.
+function NavItem({ icon, label, active, onClick, onHold, count, color, depth = 0, expanded, add }) {
+  const press = useLongPress(onClick, onHold)
   return (
-    <div className={`nav-item ${active ? 'active' : ''} ${muted ? 'muted' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
-      <button className="nav-main" onClick={onClick} aria-current={active ? 'page' : undefined}>
-        <span className="nav-icon" style={color ? { color } : undefined}><Icon name={icon} size={19} /></span>
+    <div className={`nav-item ${active ? 'active' : ''} ${add ? 'add' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
+      <button className="nav-main" {...press} aria-current={active ? 'page' : undefined} aria-expanded={expanded}
+        aria-haspopup={onHold ? 'dialog' : undefined}>
+        <span className="nav-icon" style={color ? { color } : undefined}><Icon name={icon} size={22} /></span>
         <span className="nav-label" dir="auto">{label}</span>
         {count > 0 && <span className="nav-count">{count}</span>}
+        {expanded !== undefined && <Chevron open={expanded} />}
       </button>
-      {expander && (
-        <button className="expander" onClick={expander.toggle} aria-expanded={expander.open}
-          aria-label={expander.open ? expander.t.collapse : expander.t.expand}>
-          <Icon name={expander.open ? 'chevronDown' : 'chevron'} size={16} />
-        </button>
-      )}
     </div>
   )
 }
 
-function NoteList({ notes, layout, ...props }) {
+function NoteList({ notes, layout, selectedIds, ...props }) {
   if (!notes.length) return null
   return (
     <div className={layout === 'grid' ? 'notes-grid' : 'notes-list'}>
-      {notes.map((n) => <NoteCard key={n.id} note={n} {...props} />)}
+      {notes.map((n) => <NoteCard key={n.id} note={n} selected={props.selecting && selectedIds.has(n.id)} {...props} />)}
     </div>
   )
 }
