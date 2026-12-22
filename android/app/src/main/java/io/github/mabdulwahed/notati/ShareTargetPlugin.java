@@ -68,18 +68,33 @@ public class ShareTargetPlugin extends Plugin {
         int failed = 0;
         clear(folder());
         int index = 0;
-        for (Uri uri : uris(intent)) {
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        for (Uri uri : uris(intent, text != null)) {
             JSObject file = copy(uri, intent.getType(), index++);
             if (file == null) failed++;
             else files.put(file);
         }
-        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        CharSequence title = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+        if (title == null || title.length() == 0) title = intent.getCharSequenceExtra(Intent.EXTRA_TITLE);
         JSObject result = new JSObject();
-        result.put("title", intent.getStringExtra(Intent.EXTRA_SUBJECT));
+        result.put("title", title == null ? null : title.toString());
         result.put("text", text == null ? null : text.toString());
         result.put("files", files);
         result.put("failed", failed);
         call.resolve(result);
+    }
+
+    /** { url } gives { html }, the start of that web page, or nothing. The page itself can't read other sites. */
+    @PluginMethod
+    public void pageHead(PluginCall call) {
+        new Thread(() -> {
+            try {
+                String html = PageHead.read(call.getString("url"));
+                call.resolve(html == null ? new JSObject() : new JSObject().put("html", html));
+            } catch (IOException | RuntimeException e) {
+                call.reject("Could not read the page", e);
+            }
+        }).start();
     }
 
     /** Deletes the copies once the page has stored them. */
@@ -90,20 +105,32 @@ public class ShareTargetPlugin extends Plugin {
     }
 
     @SuppressWarnings("deprecation") // the typed getters need Android 13
-    private Set<Uri> uris(Intent intent) {
+    private Set<Uri> uris(Intent intent, boolean hasText) {
         Set<Uri> found = new LinkedHashSet<>();
         if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
             Iterable<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
             if (list != null) for (Uri uri : list) found.add(uri);
         } else {
             Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (uri != null) found.add(uri);
+            if (uri != null && !(hasText && isPreview(intent, uri))) found.add(uri);
         }
+        // With text, a picture that is only in the clip data is a preview for the share sheet, such as a site's icon.
         ClipData clip = intent.getClipData();
-        if (found.isEmpty() && clip != null) {
+        if (found.isEmpty() && !hasText && clip != null) {
             for (int i = 0; i < clip.getItemCount(); i++) if (clip.getItemAt(i).getUri() != null) found.add(clip.getItemAt(i).getUri());
         }
         return found;
+    }
+
+    /** Some browsers send the site's icon as a file too, although what they share is text. */
+    private boolean isPreview(Intent intent, Uri uri) {
+        if (intent.getType() == null || !intent.getType().startsWith("text/")) return false;
+        try {
+            String type = getContext().getContentResolver().getType(uri);
+            return type != null && type.startsWith("image/");
+        } catch (RuntimeException e) { // another app's provider can throw anything
+            return false;
+        }
     }
 
     private File folder() {

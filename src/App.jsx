@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as db from './db.js'
-import { addFiles, deleteFiles } from './attachments.js'
+import { addFiles, deleteFiles, freeKeptDownloads } from './attachments.js'
 import { dictionaries } from './i18n.js'
 import Icon from './components/Icon.jsx'
 import NoteCard from './components/NoteCard.jsx'
@@ -19,8 +19,8 @@ import SelectionBar from './components/SelectionBar.jsx'
 import { matches, searchFields, searchWords } from './search.js'
 import { useBack } from './back.js'
 import { useLongPress } from './longPress.js'
-import { listenForShares, setBarsTheme } from './native.js'
-import { textToHtml } from './links.js'
+import { listenForShares, pageTitle, setBarsTheme } from './native.js'
+import { findLinks, textToHtml } from './links.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
@@ -66,6 +66,10 @@ export default function App() {
   }, [])
   const sync = useSync({ lang, onChanged: reloadFromDb })
   const { requestSync, flushSync } = sync
+
+  useEffect(() => {
+    if (sync.account && sync.lastSync) freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e))
+  }, [sync.account, sync.lastSync])
 
   // Load from IndexedDB, migrate alpha 0.1 notes, and purge trash older than 30 days.
   useEffect(() => {
@@ -394,7 +398,14 @@ export default function App() {
     if (failed) alert(t.shareFailed(failed))
     if (!title && !text && !attachments.length) return
     const body = (text ? textToHtml(text) : '') + attachments.map((a) => `<div data-attachment="${a.id}"></div>`).join('')
-    const note = await saveNote(db.newNote({ title, body, text, attachments }))
+    const links = findLinks(text)
+    const named = title && !findLinks(title).length // some apps send the address as the title
+    let note = await saveNote(db.newNote({ title: named ? title : '', body, text, attachments }))
+    if (!named && links.length === 1) {
+      showSnack(t.readingTitle)
+      const found = await pageTitle(links[0].url) || title
+      if (found) note = await saveNote({ ...note, title: found })
+    }
     setDialog(null)
     clearSearch()
     setView({ type: 'inbox' })

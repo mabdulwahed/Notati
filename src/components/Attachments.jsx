@@ -1,13 +1,14 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
-import { useFileUrl, openFile, formatSize, NotHereError } from '../attachments.js'
+import { useFileUrl, openFile, isTemporary, cancelDownload, formatSize, NotHereError } from '../attachments.js'
 import { useBack } from '../back.js'
 import { useLongPress } from '../longPress.js'
 import Sheet, { useEscape } from './Sheet.jsx'
 
-const open = (att, t) => openFile(att).catch((e) => {
+const open = (att, t, onProgress) => openFile(att, onProgress).catch((e) => {
+  if (e.code === 'CANCELLED') return
   console.error('open file failed', e)
-  alert(e instanceof NotHereError ? (att.uploaded ? t.fileOffline : t.fileElsewhere) : t.openFailed)
+  alert(e.code === 'NO_SPACE' ? t.fileNoSpace : e.code === 'FAILED' ? t.fileOffline : e instanceof NotHereError ? (att.uploaded ? t.fileOffline : t.fileElsewhere) : t.openFailed)
 })
 
 // `sharp` shows the full image where it is already on this device, and never downloads it just for that.
@@ -34,12 +35,18 @@ const Context = createContext(null)
 export function AttachmentsProvider({ attachments, actions, t, lang, children }) {
   const [viewing, setViewing] = useState(null)
   const [menu, setMenu] = useState(null)
-  const show = (a) => (a.type === 'file' ? open(a, t) : setViewing(a))
+  const [fetching, setFetching] = useState(null) // a large file on its way from OneDrive, opened when it is here
+  const show = async (a) => {
+    if (a.type !== 'file') setViewing(a)
+    else if (await isTemporary(a)) setFetching(a)
+    else open(a, t)
+  }
   return (
     <Context.Provider value={{ attachments, show, setMenu, t, lang }}>
       {children}
       <div onClick={(e) => e.stopPropagation()}>
-        {viewing && <Lightbox att={viewing} onClose={() => setViewing(null)} t={t} />}
+        {viewing && <Lightbox att={viewing} onClose={() => setViewing(null)} t={t} lang={lang} />}
+        {fetching && <DownloadDialog att={fetching} onClose={() => setFetching(null)} t={t} lang={lang} />}
         {menu && (
           <Sheet title={menu.name} note={formatSize(menu.size, lang)} onClose={() => setMenu(null)}
             rows={[{ icon: 'download', label: t.open, onClick: () => show(menu) }, ...actions(menu)]} />
@@ -94,8 +101,36 @@ function Attachment({ att, className, label, children }) {
   return <button type="button" className={className} aria-label={label} aria-haspopup="dialog" {...press}>{children}</button>
 }
 
-function Lightbox({ att, onClose, t }) {
-  const { url, state } = useFileUrl(att, 'blob')
+function Progress({ done, total, lang }) {
+  return (
+    <>
+      <progress value={done || 0} max={total} />
+      <bdi>{formatSize(done || 0, lang)} / {formatSize(total, lang)}</bdi>
+    </>
+  )
+}
+
+function DownloadDialog({ att, onClose, t, lang }) {
+  const [done, setDone] = useState(0)
+  const cancel = () => { cancelDownload(att); onClose() }
+  useBack(true, cancel)
+  useEscape(cancel)
+  useEffect(() => { open(att, t, setDone).then(onClose) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="modal-backdrop center">
+      <div className="dialog download" role="dialog" aria-modal="true" aria-label={t.fileLoading}>
+        <h2>{t.fileLoading}</h2>
+        <p dir="auto">{att.name}</p>
+        <Progress done={done} total={att.size} lang={lang} />
+        <p className="menu-note">{t.fileTemporary}</p>
+        <div className="dialog-foot"><button className="text-btn" onClick={cancel}>{t.cancel}</button></div>
+      </div>
+    </div>
+  )
+}
+
+function Lightbox({ att, onClose, t, lang }) {
+  const { url, state, done } = useFileUrl(att, 'blob')
   useBack(true, onClose)
   useEscape(onClose)
   return (
@@ -105,7 +140,8 @@ function Lightbox({ att, onClose, t }) {
         <button className="icon-btn" onClick={() => open(att, t)} title={t.download} aria-label={t.download}><Icon name="download" /></button>
         <button className="icon-btn" onClick={onClose} title={t.close} aria-label={t.close}><Icon name="close" /></button>
       </div>
-      {state === 'loading' && <div className="lightbox-msg"><span className="spin"><Icon name="refresh" /></span> {t.fileLoading}</div>}
+      {state === 'loading' && <div className="lightbox-msg"><span className="spin"><Icon name="refresh" /></span> {t.fileLoading}{done !== undefined && <Progress done={done} total={att.size} lang={lang} />}</div>}
+      {state === 'noSpace' && <div className="lightbox-msg">{t.fileNoSpace}</div>}
       {state === 'missing' && <div className="lightbox-msg">{att.uploaded ? t.fileOffline : t.fileElsewhere}</div>}
       {url && (att.type === 'video'
         ? <video src={url} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} />

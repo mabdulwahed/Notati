@@ -6,7 +6,8 @@ import Icon from './Icon.jsx'
 import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM } from '../meta.js'
 import BackupSection from './BackupSection.jsx'
 import { lastSyncText } from './SyncButton.jsx'
-import { storageUse, formatSize } from '../attachments.js'
+import { storageUse, formatSize, freeKeptDownloads, keepUpTo, setKeepUpTo, KEEP_SIZES } from '../attachments.js'
+import { isNative } from '../native.js'
 import { wifiOnly } from '../sync/files.js'
 
 // Loads every font option once so each choice can be shown in its own typeface.
@@ -61,16 +62,26 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
   usePreviewFonts()
   const [wifi, setWifi] = useState(wifiOnly)
   const [use, setUse] = useState(null)
-  useEffect(() => { storageUse().then(setUse).catch((e) => console.error('storage size failed', e)) }, [sync.lastSync])
+  const [keep, setKeep] = useState(keepUpTo)
+  const measure = () => storageUse().then(setUse).catch((e) => console.error('storage size failed', e))
+  useEffect(() => { measure() }, [sync.lastSync])
+  const megabytes = (mb) => formatSize(mb * 1024 * 1024, lang)
+  const changeKeep = async (mb) => {
+    setKeepUpTo(mb)
+    setKeep(mb)
+    if (sync.account) await freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e)) // tried again after the next sync
+    measure()
+  }
   const fontStyle = (f) => ({ fontFamily: f === SYSTEM ? 'system-ui' : `'${f}'` })
   const fontName = (f) => (f === SYSTEM ? t.systemFont : f)
-  const [choice, setChoice] = useState(null) // the open list: 'preview' | 'ar' | 'en'
+  const [choice, setChoice] = useState(null) // the open list: 'preview' | 'ar' | 'en' | 'keep'
   useEscape(() => (choice ? setChoice(null) : onClose()))
   const fontOptions = (list, sample) => Object.keys(list).map((f) => ({ key: f, text: fontName(f), sample, style: fontStyle(f) }))
   const choices = {
     preview: { title: t.previewSize, options: PREVIEWS.map((p) => ({ key: p, text: t.previews[p] })), value: preview, onChange: setPreview },
     ar: { title: t.arabicFont, options: fontOptions(AR_FONTS, 'أبجد هوز'), value: fonts.ar, onChange: (ar) => setFonts({ ...fonts, ar }) },
     en: { title: t.englishFont, options: fontOptions(EN_FONTS, 'Aa Bb Cc'), value: fonts.en, onChange: (en) => setFonts({ ...fonts, en }) },
+    keep: { title: t.keepUpTo, options: KEEP_SIZES.map((mb) => ({ key: mb, text: megabytes(mb) })), value: keep, onChange: changeKeep },
   }
   const syncState = sync.status === 'idle' ? `${t.sync.lastSync}: ${lastSyncText(sync.lastSync, t, lang)}` : t.sync.states[sync.status] || ''
   const size = (bytes) => (use ? formatSize(bytes(use), lang) : '…')
@@ -132,6 +143,9 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
             <SettingsRow icon="note" title={t.storageNotes(use?.notes ?? 0)} value={size((u) => u.noteBytes)} />
             <SettingsRow icon="attach" title={t.storageFiles(use?.files ?? 0)} value={size((u) => u.fileBytes)} />
             <SettingsRow icon="storage" title={t.storageTotal} value={size((u) => u.noteBytes + u.fileBytes)} />
+            {isNative && (
+              <SettingsRow icon="download" title={t.keepUpTo} hint={t.keepUpToHint(megabytes(keep))} onClick={() => setChoice('keep')} aria-haspopup="dialog" />
+            )}
           </section>
 
           <BackupSection t={t} lang={lang} onRestored={onRestored} />

@@ -10,6 +10,7 @@ export const isNative = Capacitor.isNativePlatform()
 const FileOpener = registerPlugin('FileOpener')
 const FileSaver = registerPlugin('FileSaver')
 const ShareTarget = registerPlugin('ShareTarget')
+const TempFiles = registerPlugin('TempFiles')
 
 export function initNative() {
   if (!isNative) return
@@ -32,9 +33,11 @@ const OPENED = 'opened'
 const CHUNK = 3 * 1024 * 1024 // a multiple of 3, so the base64 pieces join without padding
 
 // Android apps can't read this app's database, so they are given a copy in the cache.
+const safeName = (name) => name.replace(/[\\/:*?"<>|%#\u0000-\u001f]/g, '_')
+
 async function copyToCache(blob, name) {
   await Filesystem.rmdir({ path: OPENED, directory: Directory.Cache, recursive: true }).catch(() => {}) // the previous copy
-  const file = { path: `${OPENED}/${name.replace(/[\\/:*?"<>|%#\u0000-\u001f]/g, '_')}`, directory: Directory.Cache }
+  const file = { path: `${OPENED}/${safeName(name)}`, directory: Directory.Cache }
   const { uri } = await Filesystem.writeFile({ ...file, data: await toBase64(blob.slice(0, CHUNK)), recursive: true })
   for (let at = CHUNK; at < blob.size; at += CHUNK) {
     await Filesystem.appendFile({ ...file, data: await toBase64(blob.slice(at, at + CHUNK)) })
@@ -45,6 +48,21 @@ async function copyToCache(blob, name) {
 export async function openBlobInApp(blob, { name, mime }) {
   await FileOpener.open({ uri: await copyToCache(blob, name), mime })
 }
+export const openUriInApp = (uri, { mime }) => FileOpener.open({ uri, mime })
+
+// A large file kept for a day at most in the app's cache, straight from the network and never whole in memory.
+// Resolves with its file: address. Rejects with code NO_SPACE, CANCELLED or FAILED.
+export async function tempFile({ id, name, size }, getUrl, onProgress) {
+  const file = { id, name: safeName(name), size }
+  const found = await TempFiles.find(file)
+  if (found?.uri) return found.uri
+  const listener = await TempFiles.addListener('progress', (p) => { if (p.id === id) onProgress(p.done) })
+  try {
+    return (await TempFiles.download({ ...file, url: await getUrl() })).uri
+  } finally { listener.remove() }
+}
+export const cancelTempFile = (id) => TempFiles.cancel({ id })
+export const uriForPage = (uri) => Capacitor.convertFileSrc(uri)
 
 // Saves a file outside the app: Android asks where, a browser downloads it. Returns false when the person cancels.
 export async function saveFile(blob, name) {
@@ -58,6 +76,17 @@ export async function saveFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
   return true
 }
+
+// The title of a web page, or '' when it can't be had. Only Android: a browser does not let one site read another.
+export async function pageTitle(url) {
+  if (!isNative) return ''
+  try {
+    const { html } = await ShareTarget.pageHead({ url }) || {}
+    return html ? titleOf(new DOMParser().parseFromString(html, 'text/html')) : ''
+  } catch (e) { console.warn('page title failed', e); return '' }
+}
+const titleOf = (doc) => (doc.querySelector('meta[property="og:title"]')?.content || doc.querySelector('title')?.textContent || '')
+  .replace(/\s+/g, ' ').trim()
 
 // Calls `onShare({ title, text, files, failed })` for what other apps share, including what started this app.
 export function listenForShares(onShare) {

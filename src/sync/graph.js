@@ -109,8 +109,11 @@ export function createGraph(getToken, fetchImpl = (...a) => fetch(...a)) {
       return res.ok ? res.blob() : null
     },
 
+    // { size, '@microsoft.graph.downloadUrl' }: the address works for about an hour, without signing in.
+    item: (itemId) => call('GET', `/me/drive/items/${itemId}`),
+
     async download(itemId) {
-      const item = await call('GET', `/me/drive/items/${itemId}`)
+      const item = await this.item(itemId)
       const res = await fetchImpl(item['@microsoft.graph.downloadUrl'])
       if (!res.ok) throw new GraphError(res.status)
       return res.blob()

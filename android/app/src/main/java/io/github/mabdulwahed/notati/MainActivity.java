@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FileOpenerPlugin.class);
         registerPlugin(FileSaverPlugin.class);
         registerPlugin(ShareTargetPlugin.class);
+        registerPlugin(TempFilesPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }
