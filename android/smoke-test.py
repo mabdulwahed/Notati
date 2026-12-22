@@ -107,6 +107,11 @@ try:
     print('smoke test passed')
 except BaseException:
     shot('failure')
+    # Also in the job log, so a failure can be read without downloading the artifact.
+    print(adb('shell', 'uiautomator dump /sdcard/ui.xml 2>&1; dumpsys window | grep -E "mCurrentFocus|mFocusedApp"', check=False))
+    print('On screen:', re.findall(r'(?:text|content-desc)="([^"]+)"', adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)))
+    log = adb('logcat', '-d', check=False).splitlines()
+    print('\n'.join([l for l in log if re.search(r'ANR in|FATAL|Capacitor|chromium|has died|lowmemorykiller', l)][-60:]))
     raise
 finally:
     with open(f'{OUT}/logcat.txt', 'w') as f:
