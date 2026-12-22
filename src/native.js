@@ -11,6 +11,7 @@ const FileOpener = registerPlugin('FileOpener')
 const FileSaver = registerPlugin('FileSaver')
 const ShareTarget = registerPlugin('ShareTarget')
 const TempFiles = registerPlugin('TempFiles')
+const Touch = registerPlugin('Touch')
 const WebPage = registerPlugin('WebPage')
 
 export function initNative() {
@@ -22,6 +23,8 @@ export function initNative() {
 export function setBarsTheme(theme) {
   if (isNative) SystemBars.setStyle({ style: theme === 'dark' ? SystemBarsStyle.Dark : SystemBarsStyle.Light })
 }
+
+export const vibrateLongPress = () => { if (isNative) Touch.longPress().catch((e) => console.warn('vibration failed', e)) }
 
 const toBase64 = (blob) => new Promise((resolve, reject) => {
   const reader = new FileReader()
