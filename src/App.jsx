@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as db from './db.js'
+import { deleteFiles } from './attachments.js'
 import { dictionaries } from './i18n.js'
 import Icon from './components/Icon.jsx'
 import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
-import LabelsDialog from './components/LabelsDialog.jsx'
+import NamesDialog from './components/NamesDialog.jsx'
 
 const byUpdated = (a, b) => b.updatedAt.localeCompare(a.updatedAt)
+const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
+const attIds = (notes) => notes.flatMap((n) => n.attachments.map((a) => a.id))
 
 export default function App() {
   const [notes, setNotes] = useState([])
   const [labels, setLabels] = useState([])
+  const [folders, setFolders] = useState([])
   const [loaded, setLoaded] = useState(false)
-  const [view, setView] = useState({ type: 'notes' })
+  const [view, setView] = useState({ type: 'inbox' })
   const [query, setQuery] = useState('')
   const [layout, setLayout] = useState(() => stored('layout', 'grid'))
   const [theme, setTheme] = useState(() =>
@@ -21,21 +25,32 @@ export default function App() {
   const [lang, setLang] = useState(() => stored('lang', 'ar'))
   const [drawerOpen, setDrawerOpen] = useState(() => innerWidth > 900)
   const [editing, setEditing] = useState(null) // note object being edited
-  const [labelsDialog, setLabelsDialog] = useState(false)
+  const [dialog, setDialog] = useState(null) // 'labels' | 'folders'
   const [snack, setSnack] = useState(null)
   const snackTimer = useRef()
   const t = dictionaries[lang]
 
-  // Load from IndexedDB and purge trash older than 30 days.
+  // Load from IndexedDB, migrate alpha 0.1 notes, and purge trash older than 30 days.
   useEffect(() => {
     (async () => {
-      const [n, l] = await Promise.all([db.getAll('notes'), db.getAll('labels')])
+      navigator.storage?.persist?.() // ask the browser not to evict attachments
+      const [n, l, f] = await Promise.all([db.getAll('notes'), db.getAll('labels'), db.getAll('folders')])
       const cutoff = Date.now() - db.TRASH_DAYS * 864e5
       const expired = n.filter((x) => x.trashed && x.trashedAt && Date.parse(x.trashedAt) < cutoff)
-      if (expired.length) await db.removeMany('notes', expired.map((x) => x.id))
+      if (expired.length) {
+        await db.removeMany('notes', expired.map((x) => x.id))
+        await deleteFiles(attIds(expired))
+      }
       const expiredIds = new Set(expired.map((x) => x.id))
-      setNotes(n.filter((x) => !expiredIds.has(x.id)))
-      setLabels(l.sort((a, b) => a.name.localeCompare(b.name)))
+      const kept = []
+      for (const note of n.filter((x) => !expiredIds.has(x.id))) {
+        const migrated = db.migrateNote(note)
+        if (migrated) await db.put('notes', migrated)
+        kept.push(migrated || note)
+      }
+      setNotes(kept)
+      setLabels(l.sort(byName))
+      setFolders(f.sort(byName))
       setLoaded(true)
     })()
   }, [])
@@ -69,16 +84,18 @@ export default function App() {
     return next
   }, [])
 
-  const deleteForever = useCallback(async (ids) => {
+  const deleteForever = useCallback(async (list) => {
+    const ids = list.map((n) => n.id)
     setNotes((prev) => prev.filter((x) => !ids.includes(x.id)))
     await db.removeMany('notes', ids)
+    await deleteFiles(attIds(list))
   }, [])
 
   // Actions shared by cards and the editor. Each one offers undo where Keep does.
   const actions = useMemo(() => ({
     togglePin: (n) => saveNote({ ...n, pinned: !n.pinned, archived: n.pinned ? n.archived : false }),
     setColor: (n, color) => saveNote({ ...n, color }),
-    setLabels: (n, ids) => saveNote({ ...n, labels: ids }),
+    move: (n, folderId) => saveNote({ ...n, folderId }),
     archive: (n) => {
       const archived = !n.archived
       saveNote({ ...n, archived, pinned: archived ? false : n.pinned })
@@ -93,60 +110,84 @@ export default function App() {
       showSnack(t.noteRestored, () => saveNote(n, { touch: false }))
     },
     deleteForever: (n) => {
-      if (confirm(t.deleteForeverConfirm)) deleteForever([n.id])
+      if (confirm(t.deleteForeverConfirm)) deleteForever([n])
     },
   }), [saveNote, deleteForever, showSnack, t])
 
-  // Labels
-  const createLabel = async (name) => {
-    const label = { id: crypto.randomUUID(), name }
-    setLabels((prev) => [...prev, label].sort((a, b) => a.name.localeCompare(b.name)))
-    await db.put('labels', label)
-    return label
-  }
-  const renameLabel = async (id, name) => {
-    const label = { id, name }
-    setLabels((prev) => prev.map((l) => (l.id === id ? label : l)).sort((a, b) => a.name.localeCompare(b.name)))
-    await db.put('labels', label)
-  }
+  // Labels and folders share the same {id, name} shape and dialog.
+  const namedStore = (store, setter) => ({
+    create: async (name) => {
+      const item = { id: crypto.randomUUID(), name }
+      setter((prev) => [...prev, item].sort(byName))
+      await db.put(store, item)
+      return item
+    },
+    rename: async (id, name) => {
+      setter((prev) => prev.map((x) => (x.id === id ? { id, name } : x)).sort(byName))
+      await db.put(store, { id, name })
+    },
+  })
+  const labelOps = namedStore('labels', setLabels)
+  const folderOps = namedStore('folders', setFolders)
+
   const deleteLabel = async (id) => {
     setLabels((prev) => prev.filter((l) => l.id !== id))
     await db.remove('labels', id)
     for (const n of notes.filter((x) => x.labels.includes(id))) {
       await saveNote({ ...n, labels: n.labels.filter((x) => x !== id) }, { touch: false })
     }
-    if (view.type === 'label' && view.labelId === id) setView({ type: 'notes' })
+    if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
+  }
+  const deleteFolder = async (id) => {
+    setFolders((prev) => prev.filter((f) => f.id !== id))
+    await db.remove('folders', id)
+    for (const n of notes.filter((x) => x.folderId === id)) {
+      await saveNote({ ...n, folderId: null }, { touch: false })
+    }
+    if (view.type === 'folder' && view.folderId === id) setView({ type: 'inbox' })
   }
 
   const labelName = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l.name])), [labels])
+  const folderName = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f.name])), [folders])
 
   // What the current view shows.
   const q = query.trim().toLowerCase()
   const visible = useMemo(() => {
+    const live = (n) => !n.trashed
     let list
     if (q) {
-      list = notes.filter((n) => !n.trashed && (
-        n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q) ||
+      list = notes.filter((n) => live(n) && (
+        n.title.toLowerCase().includes(q) || n.text.toLowerCase().includes(q) ||
+        n.attachments.some((a) => a.name.toLowerCase().includes(q)) ||
         n.labels.some((id) => labelName[id]?.toLowerCase().includes(q))))
-    } else if (view.type === 'archive') list = notes.filter((n) => n.archived && !n.trashed)
+    } else if (view.type === 'archive') list = notes.filter((n) => n.archived && live(n))
     else if (view.type === 'trash') list = notes.filter((n) => n.trashed)
-    else if (view.type === 'label') list = notes.filter((n) => !n.trashed && n.labels.includes(view.labelId))
-    else list = notes.filter((n) => !n.archived && !n.trashed)
+    else if (view.type === 'label') list = notes.filter((n) => live(n) && n.labels.includes(view.labelId))
+    else if (view.type === 'folder') list = notes.filter((n) => live(n) && !n.archived && n.folderId === view.folderId)
+    else list = notes.filter((n) => live(n) && !n.archived && !folderName[n.folderId])
     return list.sort(byUpdated)
-  }, [notes, view, q, labelName])
+  }, [notes, view, q, labelName, folderName])
 
-  const showSections = !q && (view.type === 'notes' || view.type === 'label')
+  const counts = useMemo(() => {
+    const c = { inbox: 0 }
+    for (const n of notes) {
+      if (n.trashed || n.archived) continue
+      if (folderName[n.folderId]) c[n.folderId] = (c[n.folderId] || 0) + 1
+      else c.inbox++
+    }
+    return c
+  }, [notes, folderName])
+
+  const showSections = !q && ['inbox', 'folder', 'label'].includes(view.type)
   const pinned = showSections ? visible.filter((n) => n.pinned) : []
   const others = showSections ? visible.filter((n) => !n.pinned) : visible
 
-  const emptyText = q ? t.emptySearch
-    : view.type === 'archive' ? t.emptyArchive
-    : view.type === 'trash' ? t.emptyTrashView
-    : view.type === 'label' ? t.emptyLabel : t.emptyNotes
-  const emptyIcon = q ? 'search' : view.type === 'archive' ? 'archive' : view.type === 'trash' ? 'trash' : view.type === 'label' ? 'label' : 'note'
+  const emptyState = q ? ['search', t.emptySearch]
+    : { archive: ['archive', t.emptyArchive], trash: ['trash', t.emptyTrashView], label: ['label', t.emptyLabel],
+        folder: ['folder', t.emptyFolder], inbox: ['inbox', t.emptyInbox] }[view.type]
 
-  const heading = view.type === 'archive' ? t.archive : view.type === 'trash' ? t.trash
-    : view.type === 'label' ? labelName[view.labelId] : t.appName
+  const heading = { archive: t.archive, trash: t.trash, label: labelName[view.labelId],
+    folder: folderName[view.folderId], inbox: t.inbox }[view.type]
 
   const go = (v) => {
     setView(v)
@@ -154,18 +195,26 @@ export default function App() {
     if (innerWidth <= 900) setDrawerOpen(false)
   }
 
-  const newNote = () => setEditing(db.newNote(view.type === 'label' ? { labels: [view.labelId] } : {}))
+  const newNote = () => setEditing(db.newNote({
+    labels: view.type === 'label' ? [view.labelId] : [],
+    folderId: view.type === 'folder' ? view.folderId : null,
+  }))
+
+  const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
   const closeEditor = async (draft) => {
     setEditing(null)
     const original = notes.find((n) => n.id === draft.id)
-    const isEmpty = !draft.title.trim() && !draft.body.trim()
     if (!original) {
-      if (!isEmpty) await saveNote(draft)
+      if (!isEmpty(draft)) await saveNote(draft)
       return
     }
-    const changed = ['title', 'body', 'color', 'pinned', 'archived'].some((k) => draft[k] !== original[k]) ||
-      draft.labels.join() !== original.labels.join()
+    // Attachments removed in the editor are deleted from the device when the note is saved.
+    const keep = new Set(draft.attachments.map((a) => a.id))
+    await deleteFiles(original.attachments.filter((a) => !keep.has(a.id)).map((a) => a.id))
+    const changed = ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].some((k) => draft[k] !== original[k]) ||
+      draft.labels.join() !== original.labels.join() ||
+      draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()
     if (changed) await saveNote(draft)
   }
 
@@ -173,11 +222,14 @@ export default function App() {
   const editorAction = (kind, draft) => {
     setEditing(null)
     const isNew = !notes.some((n) => n.id === draft.id)
-    if (isNew && !draft.title.trim() && !draft.body.trim()) return
+    if (isNew && isEmpty(draft)) return
     actions[kind](draft)
   }
 
-  const cardProps = { labelName, t, actions, inTrash: view.type === 'trash', onOpen: setEditing }
+  const cardProps = {
+    labelName, folderName, folders, t, lang, actions, onOpen: setEditing,
+    inTrash: view.type === 'trash', showFolder: !!q || view.type === 'label' || view.type === 'archive',
+  }
 
   return (
     <div className={`app ${drawerOpen ? 'drawer-open' : ''}`}>
@@ -187,7 +239,7 @@ export default function App() {
         </button>
         <div className="brand">
           <img src="./favicon.svg" alt="" width="30" height="30" />
-          <span>{heading}</span>
+          <span dir="auto">{heading}</span>
         </div>
         <label className="search">
           <Icon name="search" size={20} />
@@ -213,13 +265,29 @@ export default function App() {
 
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
       <nav className="drawer">
-        <DrawerItem icon="note" label={t.notes} active={view.type === 'notes'} onClick={() => go({ type: 'notes' })} />
-        {labels.length > 0 && <div className="drawer-heading">{t.labels}</div>}
+        <DrawerItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
+        <div className="drawer-heading">
+          <span>{t.folders}</span>
+          <button className="icon-btn small" onClick={() => setDialog('folders')} title={t.editFolders} aria-label={t.editFolders}>
+            <Icon name={folders.length ? 'edit' : 'plus'} size={16} />
+          </button>
+        </div>
+        {folders.map((f) => (
+          <DrawerItem key={f.id} icon="folder" label={f.name} count={counts[f.id]}
+            active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
+        ))}
+        {!folders.length && <DrawerItem icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
+        <div className="drawer-heading">
+          <span>{t.labels}</span>
+          <button className="icon-btn small" onClick={() => setDialog('labels')} title={t.editLabels} aria-label={t.editLabels}>
+            <Icon name={labels.length ? 'edit' : 'plus'} size={16} />
+          </button>
+        </div>
         {labels.map((l) => (
           <DrawerItem key={l.id} icon="label" label={l.name}
             active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
         ))}
-        <DrawerItem icon="edit" label={t.editLabels} onClick={() => setLabelsDialog(true)} />
+        <div className="drawer-divider" />
         <DrawerItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
         <DrawerItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
         <div className="drawer-foot">{t.alpha}</div>
@@ -233,7 +301,7 @@ export default function App() {
           <div className="trash-bar">
             <span>{t.trashNotice}</span>
             {visible.length > 0 && (
-              <button className="text-btn" onClick={() => confirm(t.emptyTrashConfirm) && deleteForever(visible.map((n) => n.id))}>
+              <button className="text-btn" onClick={() => confirm(t.emptyTrashConfirm) && deleteForever(visible)}>
                 {t.emptyTrash}
               </button>
             )}
@@ -241,7 +309,7 @@ export default function App() {
         )}
 
         {loaded && visible.length === 0 && (
-          <div className="empty"><Icon name={emptyIcon} size={96} /><p>{emptyText}</p></div>
+          <div className="empty"><Icon name={emptyState[0]} size={96} /><p>{emptyState[1]}</p></div>
         )}
 
         {pinned.length > 0 && (
@@ -259,12 +327,16 @@ export default function App() {
       )}
 
       {editing && (
-        <NoteEditor key={editing.id} note={editing} labels={labels} t={t} onClose={closeEditor}
-          onCreateLabel={createLabel} onAction={editorAction} isNew={!notes.some((n) => n.id === editing.id)} />
+        <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor}
+          onCreateLabel={labelOps.create} onAction={editorAction} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
-      {labelsDialog && (
-        <LabelsDialog labels={labels} t={t} onClose={() => setLabelsDialog(false)}
-          onCreate={createLabel} onRename={renameLabel} onDelete={deleteLabel} />
+      {dialog === 'labels' && (
+        <NamesDialog items={labels} title={t.editLabels} createPlaceholder={t.createLabel} deleteConfirm={t.deleteLabelConfirm}
+          icon="label" t={t} onClose={() => setDialog(null)} onCreate={labelOps.create} onRename={labelOps.rename} onDelete={deleteLabel} />
+      )}
+      {dialog === 'folders' && (
+        <NamesDialog items={folders} title={t.editFolders} createPlaceholder={t.createFolder} deleteConfirm={t.deleteFolderConfirm}
+          icon="folder" t={t} onClose={() => setDialog(null)} onCreate={folderOps.create} onRename={folderOps.rename} onDelete={deleteFolder} />
       )}
       {snack && (
         <div className="snackbar" role="status">
@@ -278,10 +350,11 @@ export default function App() {
   )
 }
 
-function DrawerItem({ icon, label, active, onClick }) {
+function DrawerItem({ icon, label, active, onClick, count }) {
   return (
     <button className={`drawer-item ${active ? 'active' : ''}`} onClick={onClick}>
       <Icon name={icon} /> <span dir="auto">{label}</span>
+      {count > 0 && <span className="count">{count}</span>}
     </button>
   )
 }

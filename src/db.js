@@ -2,7 +2,7 @@
 // so phase 2 can sync the same records to OneDrive without a migration.
 
 const DB_NAME = 'notati'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 let dbPromise
 
@@ -14,8 +14,16 @@ function openDb() {
         const db = req.result
         if (!db.objectStoreNames.contains('notes')) db.createObjectStore('notes', { keyPath: 'id' })
         if (!db.objectStoreNames.contains('labels')) db.createObjectStore('labels', { keyPath: 'id' })
+        if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' })
+        // Attachment bytes stay on the device in alpha: { id, blob, thumb }. Phase 3 uploads them to OneDrive.
+        if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' })
       }
-      req.onsuccess = () => resolve(req.result)
+      req.onsuccess = () => {
+        const db = req.result
+        // Another tab upgrading the database: let go so it isn't blocked.
+        db.onversionchange = () => { db.close(); dbPromise = undefined }
+        resolve(db)
+      }
       req.onerror = () => reject(req.error)
     })
   }
@@ -35,6 +43,7 @@ async function tx(store, mode, fn) {
 }
 
 export const getAll = (store) => tx(store, 'readonly', (s) => s.getAll())
+export const get = (store, id) => tx(store, 'readonly', (s) => s.get(id))
 export const put = (store, value) => tx(store, 'readwrite', (s) => s.put(value))
 export const remove = (store, id) => tx(store, 'readwrite', (s) => s.delete(id))
 export const removeMany = (store, ids) =>
@@ -54,7 +63,9 @@ export function newNote(partial = {}) {
   return {
     id: crypto.randomUUID(),
     title: '',
-    body: '',
+    body: '', // HTML from the rich text editor
+    text: '', // plain text of body, for search and previews
+    folderId: null, // null = Inbox
     color: 'default',
     pinned: false,
     archived: false,
@@ -70,3 +81,13 @@ export function newNote(partial = {}) {
 }
 
 export const TRASH_DAYS = 30
+
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+// Alpha 0.1 stored plain text in body. Convert those notes to HTML once.
+export function migrateNote(n) {
+  if (n.text !== undefined) return null
+  const text = n.body || ''
+  const body = text ? text.split('\n').map((line) => `<p>${escapeHtml(line)}</p>`).join('') : ''
+  return { folderId: null, ...n, body, text }
+}
