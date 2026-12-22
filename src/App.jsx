@@ -9,6 +9,7 @@ import ItemDialog from './components/ItemDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
 import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, PREVIEWS, SORTS, sorters } from './meta.js'
 import ViewMenu from './components/ViewMenu.jsx'
+import ShareFolderDialog from './components/ShareFolderDialog.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
 import { TYPING, useSync } from './sync/useSync.js'
@@ -389,8 +390,29 @@ export default function App() {
     flushSync()
   }
 
-  // Something shared from another app becomes a new note, saved at once and opened.
+  // Something shared from another app becomes a new note. It is saved in the inbox at once, so nothing is lost if the
+  // app is left before a folder is chosen; the folder and the page's title are added when they are known.
   const openDraft = useRef(null)
+  const [sharing, setSharing] = useState(null) // the shared note that waits for a folder: { id, changes, title }
+  const updateShared = async (share, changes) => {
+    Object.assign(share.changes, changes)
+    const saved = await db.get('notes', share.id) // not a copy from before: a sync can have run while the list was open
+    return saved && saveNote({ ...saved, ...share.changes })
+  }
+  const openShared = async (share, folderId) => {
+    setSharing(null)
+    if (folderId) await updateShared(share, { folderId })
+    if (share.title) {
+      showSnack(t.readingTitle)
+      await share.title
+      setSnack(null)
+    }
+    const note = await db.get('notes', share.id)
+    if (!note) return
+    clearSearch()
+    setView(note.folderId ? { type: 'folder', folderId: note.folderId } : { type: 'inbox' })
+    setEditing(note)
+  }
   const addShared = async ({ title, text, files, failed }) => {
     if (openDraft.current) await commitDraft(openDraft.current())
     if (files.length) showSnack(t.addingShared)
@@ -400,18 +422,17 @@ export default function App() {
     const body = (text ? textToHtml(text) : '') + attachments.map((a) => `<div data-attachment="${a.id}"></div>`).join('')
     const links = findLinks(text)
     const named = title && !findLinks(title).length // some apps send the address as the title
-    let note = await saveNote(db.newNote({ title: named ? title : '', body, text, attachments }))
+    const { id } = await saveNote(db.newNote({ title: named ? title : '', body, text, attachments }))
+    const share = { id, changes: {} }
     if (!named && links.length === 1) {
-      showSnack(t.readingTitle)
-      const found = await pageTitle(links[0].url) || title
-      if (found) note = await saveNote({ ...note, title: found })
+      share.title = pageTitle(links[0].url).then((found) => (found || title) && updateShared(share, { title: found || title }))
     }
-    setDialog(null)
-    clearSearch()
-    setView({ type: 'inbox' })
-    setDrawerOpen(false)
     setSnack(null)
-    setEditing(note)
+    setDialog(null)
+    setDrawerOpen(false)
+    setEditing(null)
+    if (folders.length) setSharing(share)
+    else await openShared(share, null)
   }
   const addSharedRef = useRef(addShared)
   addSharedRef.current = addShared
@@ -570,6 +591,7 @@ export default function App() {
         <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
           onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
+      {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
           fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync}
