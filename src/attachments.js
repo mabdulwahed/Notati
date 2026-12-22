@@ -98,6 +98,17 @@ export async function openFile(att) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
+// Space used on this device by note records and by attachment files with their thumbnails.
+export async function storageUse() {
+  const [notes, labels, folders, files] = await Promise.all(['notes', 'labels', 'folders', 'files'].map(db.getAll))
+  return {
+    notes: notes.length,
+    noteBytes: new Blob([JSON.stringify([notes, labels, folders])]).size,
+    files: files.filter((f) => f.blob).length,
+    fileBytes: files.reduce((sum, f) => sum + (f.blob?.size || 0) + (f.thumb?.size || 0), 0),
+  }
+}
+
 export function formatSize(bytes, lang) {
   const units = lang === 'ar' ? ['بايت', 'ك.ب', 'م.ب', 'ج.ب'] : ['B', 'KB', 'MB', 'GB']
   let i = 0

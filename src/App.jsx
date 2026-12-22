@@ -7,7 +7,8 @@ import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
 import NamesDialog from './components/NamesDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
-import { folderIcon, labelColor, folderTheme, applyFonts, DEFAULT_FONTS, SORTS, sorters } from './meta.js'
+import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, PREVIEWS, SORTS, sorters } from './meta.js'
+import ViewMenu from './components/ViewMenu.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
 import { useSync } from './sync/useSync.js'
@@ -33,7 +34,7 @@ export default function App() {
   const [searchFocus, setSearchFocus] = useState(false)
   const [layout, setLayout] = useState(() => stored('layout', 'grid'))
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
-  const [sortOpen, setSortOpen] = useState(false)
+  const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'medium')) // how much of each note the list shows
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
@@ -41,7 +42,7 @@ export default function App() {
     localStorage.setItem('notati.collapsed', JSON.stringify([...next]))
     return next
   })
-  const [fonts, setFonts] = useState(() => ({ ...DEFAULT_FONTS, ...JSON.parse(stored('fonts', '{}')) }))
+  const [fonts, setFonts] = useState(loadFonts)
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
   const [lang, setLang] = useState(() => stored('lang', 'ar'))
@@ -97,15 +98,9 @@ export default function App() {
     localStorage.setItem('notati.theme', theme)
     localStorage.setItem('notati.layout', layout)
     localStorage.setItem('notati.sort', sort)
+    localStorage.setItem('notati.preview', preview)
     setBarsTheme(theme)
-  }, [lang, theme, layout, sort, t.appName])
-
-  useEffect(() => {
-    if (!sortOpen) return
-    const close = () => setSortOpen(false)
-    addEventListener('click', close)
-    return () => removeEventListener('click', close)
-  }, [sortOpen])
+  }, [lang, theme, layout, sort, preview, t.appName])
 
   useEffect(() => {
     applyFonts(fonts.ar, fonts.en)
@@ -268,7 +263,6 @@ export default function App() {
   useBack(view.type !== 'inbox', () => setView({ type: 'inbox' }))
   useBack(drawerOpen && narrow, () => setDrawerOpen(false))
   useBack(searchOpen, clearSearch)
-  useBack(sortOpen, () => setSortOpen(false))
   useBack(!!dialog, () => setDialog(null))
 
   const counts = useMemo(() => {
@@ -398,7 +392,7 @@ export default function App() {
                 count={counts[f.id]} depth={depth} expander={hasChildren ? { open: !collapsed.has(f.id), toggle: () => toggleCollapsed(f.id), t } : null}
                 active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
             ))}
-            {!folders.length && <NavItem muted icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
+            <NavItem add icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />
           </NavSection>
 
           <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}
@@ -407,18 +401,18 @@ export default function App() {
               <NavItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
                 active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })} />
             ))}
-            {!labels.length && <NavItem muted icon="plus" label={t.createLabel} onClick={() => setDialog('labels')} />}
+            <NavItem add icon="plus" label={t.createLabel} onClick={() => setDialog('labels')} />
           </NavSection>
         </div>
 
         <div className="drawer-bottom">
           <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
           <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
-          <div className="drawer-foot">{t.alpha}</div>
+          <div className="drawer-foot">{sync.account ? t.alphaSynced : t.alpha}</div>
         </div>
       </nav>
 
-      <main className={`content layout-${layout}`}>
+      <main className={`content layout-${layout} preview-${preview}`}>
         {searchOpen && (
           <SearchPanel t={t} scope={scope} setScope={setScope} filters={filters} setFilters={setFilters}
             labels={labels} folders={folders} query={q} count={searching ? visible.length : null} />
@@ -449,21 +443,8 @@ export default function App() {
         )}
         {!searchOpen && view.type !== 'trash' && visible.length > 1 && (
           <div className="view-bar">
-            <div className="sort-wrap">
-              <button className="sort-btn" onClick={(e) => { e.stopPropagation(); setSortOpen((o) => !o) }} aria-expanded={sortOpen}>
-                <Icon name="sort" size={18} /> {t.sorts[sort]}
-              </button>
-              {sortOpen && (
-                <div className="popover sort-menu" role="menu" onMouseLeave={() => setSortOpen(false)}>
-                  {SORTS.map((k) => (
-                    <button key={k} role="menuitemradio" aria-checked={sort === k} className={`picker-row ${sort === k ? 'selected' : ''}`}
-                      onClick={() => { setSort(k); setSortOpen(false) }}>
-                      <span>{t.sorts[k]}</span>{sort === k && <Icon name="check" size={16} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ViewMenu icon="preview" label={t.previewSize} options={t.previews} value={preview} onChange={setPreview} />
+            <ViewMenu icon="sort" label={t.sortBy} options={Object.fromEntries(SORTS.map((k) => [k, t.sorts[k]]))} value={sort} onChange={setSort} />
           </div>
         )}
         {loaded && visible.length === 0 && (searching || !searchOpen) && (
@@ -494,7 +475,7 @@ export default function App() {
       )}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
-          fonts={fonts} setFonts={setFonts} sync={sync} onClose={() => setDialog(null)} />
+          fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync} onClose={() => setDialog(null)} />
       )}
       {dialog === 'folders' && (
         <NamesDialog items={folders} title={t.editFolders} createPlaceholder={t.createFolder} deleteConfirm={t.deleteFolderConfirm}
@@ -528,11 +509,11 @@ function NavSection({ icon, title, open, onToggle, onEdit, editLabel, t, childre
   )
 }
 
-function NavItem({ icon, label, active, onClick, count, color, depth = 0, expander, muted }) {
+function NavItem({ icon, label, active, onClick, count, color, depth = 0, expander, add }) {
   return (
-    <div className={`nav-item ${active ? 'active' : ''} ${muted ? 'muted' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
+    <div className={`nav-item ${active ? 'active' : ''} ${add ? 'add' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
       <button className="nav-main" onClick={onClick} aria-current={active ? 'page' : undefined}>
-        <span className="nav-icon" style={color ? { color } : undefined}><Icon name={icon} size={19} /></span>
+        <span className="nav-icon" style={color ? { color } : undefined}><Icon name={icon} size={22} /></span>
         <span className="nav-label" dir="auto">{label}</span>
         {count > 0 && <span className="nav-count">{count}</span>}
       </button>

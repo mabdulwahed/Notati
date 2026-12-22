@@ -1,3 +1,5 @@
+import { isNative } from './native.js'
+
 // Choices for folder icons and label colours.
 export const FOLDER_ICONS = [
   'folder', 'briefcase', 'home', 'star', 'heart', 'book', 'school', 'wallet',
@@ -25,8 +27,11 @@ export const FOLDER_THEMES = {
 }
 export const folderTheme = (f) => (f?.theme && FOLDER_THEMES[f.theme]) || null
 
-// Fonts from Google Fonts. Text uses the English font first, so Arabic letters fall through to the Arabic font.
+// Fonts from Google Fonts, plus the phone's own font in the Android app. Text uses the English font first, so Arabic letters fall through to the Arabic font.
+export const SYSTEM = 'system'
+const systemFont = isNative ? { [SYSTEM]: null } : {}
 export const AR_FONTS = {
+  ...systemFont,
   'IBM Plex Sans Arabic': '400;500;600;700',
   'Noto Naskh Arabic': '400;500;600;700',
   'Noto Kufi Arabic': '400;500;600;700',
@@ -37,6 +42,7 @@ export const AR_FONTS = {
   'Amiri': '400;700',
 }
 export const EN_FONTS = {
+  ...systemFont,
   'IBM Plex Sans': '400;500;600;700',
   'Inter': '400;500;600;700',
   'Roboto': '400;500;700',
@@ -45,7 +51,18 @@ export const EN_FONTS = {
   'Merriweather': '400;700',
   'Source Serif 4': '400;600;700',
 }
-export const DEFAULT_FONTS = { ar: 'IBM Plex Sans Arabic', en: 'IBM Plex Sans' }
+const PLEX = { ar: 'IBM Plex Sans Arabic', en: 'IBM Plex Sans' }
+export const DEFAULT_FONTS = isNative ? { ar: SYSTEM, en: SYSTEM } : PLEX
+
+export function loadFonts() {
+  const saved = JSON.parse(localStorage.getItem('notati.fonts') || '{}')
+  // The first Android builds saved Plex on their own: move those to the phone's font, once.
+  if (isNative && !localStorage.getItem('notati.systemFont')) {
+    localStorage.setItem('notati.systemFont', '1')
+    if (saved.ar === PLEX.ar && saved.en === PLEX.en) return DEFAULT_FONTS
+  }
+  return { ...DEFAULT_FONTS, ...saved }
+}
 
 export function applyFonts(ar, en) {
   const families = [[ar, AR_FONTS[ar]], [en, EN_FONTS[en]]].filter(([, w]) => w)
@@ -58,10 +75,12 @@ export function applyFonts(ar, en) {
     link.rel = 'stylesheet'
     document.head.append(link)
   }
-  if (link.href !== href) link.href = href
-  document.documentElement.style.setProperty('--font', `'${en}', '${ar}', system-ui, sans-serif`)
+  if (!families.length) link.remove()
+  else if (link.href !== href) link.href = href
+  document.documentElement.style.setProperty('--font', [en, ar].map((f) => (f === SYSTEM ? 'system-ui' : `'${f}'`)).join(', ') + ', system-ui, sans-serif')
 }
 
+export const PREVIEWS = ['title', 'short', 'medium', 'full']
 export const SORTS = ['updated', 'createdNew', 'createdOld', 'title']
 export const sorters = {
   updated: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
