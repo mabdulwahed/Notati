@@ -181,6 +181,20 @@ def run(apk):
     shot('7-link')
     assert opened, 'a tap on a link did not open it'
 
+    # The card of a link shows the page's own title.
+    adb('shell', 'am', 'force-stop', APP)
+    page = 'https://github.com/mabdulwahed/Notati'
+
+    def share_page():
+        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
+            '--es', 'android.intent.extra.TEXT', page, '--es', 'android.intent.extra.SUBJECT', 'withcard', '-n', f'{APP}/.MainActivity')
+        wait_for('withcard', seconds=30)
+        wait_for('GitHub - ', seconds=30)
+
+    attempt(share_page)
+    shot('8-link-card')
+    shot('failure'); print_picture()  # TEMPORARY
+
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

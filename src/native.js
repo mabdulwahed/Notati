@@ -11,6 +11,7 @@ const FileOpener = registerPlugin('FileOpener')
 const FileSaver = registerPlugin('FileSaver')
 const ShareTarget = registerPlugin('ShareTarget')
 const TempFiles = registerPlugin('TempFiles')
+const WebPage = registerPlugin('WebPage')
 
 export function initNative() {
   if (!isNative) return
@@ -83,16 +84,39 @@ export async function saveFile(blob, name) {
   return true
 }
 
-// The title of a web page, or '' when it can't be had. Only Android: a browser does not let one site read another.
+// Web pages, only on Android: a browser does not let one site read another.
+const heads = new Map() // a shared address is asked for twice within seconds, for the note's title and for its card
+function pageHead(url) {
+  if (!heads.has(url)) {
+    heads.set(url, WebPage.head({ url }))
+    setTimeout(() => heads.delete(url), 30_000)
+  }
+  return heads.get(url)
+}
+
+// The title, or '' when it can't be had.
 export async function pageTitle(url) {
   if (!isNative) return ''
   try {
-    const { html } = await ShareTarget.pageHead({ url }) || {}
-    return html ? titleOf(new DOMParser().parseFromString(html, 'text/html')) : ''
+    const { html } = await pageHead(url) || {}
+    return html ? titleOf(parse(html)) : ''
   } catch (e) { console.warn('page title failed', e); return '' }
 }
-const titleOf = (doc) => (doc.querySelector('meta[property="og:title"]')?.content || doc.querySelector('title')?.textContent || '')
-  .replace(/\s+/g, ' ').trim()
+
+// { title, image } for the card of a link, both '' for an address that is not a web page. Rejects when it is worth trying again.
+export async function pagePreview(url) {
+  const { html, url: base } = await pageHead(url) || {}
+  if (!html) return { title: '', image: '' }
+  const doc = parse(html)
+  const source = imageOf(doc)
+  const { image = '' } = source && URL.canParse(source, base) ? await WebPage.picture({ url: new URL(source, base).href }).catch(() => ({})) || {} : {}
+  return { title: titleOf(doc), image }
+}
+
+const parse = (html) => new DOMParser().parseFromString(html, 'text/html')
+const metaOf = (doc, name) => doc.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.content.trim()
+const titleOf = (doc) => (metaOf(doc, 'og:title') || doc.querySelector('title')?.textContent || '').replace(/\s+/g, ' ').trim()
+const imageOf = (doc) => metaOf(doc, 'og:image') || metaOf(doc, 'twitter:image') || doc.querySelector('link[rel="image_src"]')?.getAttribute('href')
 
 // Calls `onShare({ title, text, files, failed })` for what other apps share, including what started this app.
 export function listenForShares(onShare) {

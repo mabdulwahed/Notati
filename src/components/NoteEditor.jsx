@@ -14,8 +14,10 @@ import { keepVersion } from '../db.js'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
+import { shownLinks } from '../previews.js'
+import { LinkCards } from './LinkCards.jsx'
 
-export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft }) {
+export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft, previews }) {
   const [draft, setDraft] = useState(note)
   const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add' | 'history'
   const [showFormat, setShowFormat] = useState(false) // formatting takes the place of the other tools
@@ -31,6 +33,12 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     return () => { openDraft.current = null }
   }, [openDraft])
   const readOnly = note.trashed
+  const [settled, setSettled] = useState(note) // the draft once typing stops, so half an address gets no card
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(draft), 800)
+    return () => clearTimeout(timer)
+  }, [draft])
+  const links = shownLinks({ ...settled, hiddenLinks: draft.hiddenLinks })
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const close = () => { if (!busy) onClose(draftRef.current) }
 
@@ -155,6 +163,10 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
             <EditorContent editor={editor} className="editor-body" />
             <AttachmentPanel placed={placed} />
           </AttachmentsProvider>
+          {links.length > 0 && (
+            <LinkCards links={links} previews={previews} t={t}
+              onHide={readOnly ? undefined : (key) => setDraft((d) => ({ ...d, hiddenLinks: [...(d.hiddenLinks || []), key] }))} />
+          )}
           {(draft.labels.some((id) => labelById[id]) || folder) && (
             <div className="chips">
               {folder && <span className="chip folder-chip" dir="auto"><Icon name={folderIcon(folder)} size={13} /> {folder.name}</span>}

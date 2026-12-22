@@ -7,16 +7,19 @@ import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
 import { useLongPress } from '../longPress.js'
+import { shownLinks } from '../previews.js'
+import { LinkStrip } from './LinkCards.jsx'
 
 // The list only says what is attached; the note itself shows it.
 const ATTACHMENT_ICONS = { image: 'image', video: 'play', file: 'attach' }
 
-export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen, selected, selecting, onSelect }) {
+export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen, selected, selecting, onSelect, previews }) {
   const [popover, setPopover] = useState(null) // 'color' | 'folder'
   useBack(!!popover, () => setPopover(null))
   const press = useLongPress(() => (selecting ? onSelect(note) : onOpen(note)), () => onSelect(note))
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   const html = useMemo(() => cleanHtml(note.body), [note.body])
+  const links = shownLinks(note)
   const folder = folderById[note.folderId]
   const attached = Object.keys(ATTACHMENT_ICONS)
     .map((type) => ({ type, count: note.attachments.filter((a) => a.type === type).length })).filter((a) => a.count)
@@ -69,6 +72,7 @@ export default function NoteCard({ note, labelById, folderById, folders, t, acti
           )}
         </div>}
       </div>
+      {links.length > 0 && <LinkStrip links={links} previews={previews} selecting={selecting} />}
       {popover === 'color' && (
         <div className="popover card-popover">
           <ColorPicker value={note.color} t={t} onChange={(c) => { actions.setColor(note, c); setPopover(null) }} />

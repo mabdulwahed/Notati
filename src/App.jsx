@@ -22,6 +22,7 @@ import { useBack } from './back.js'
 import { useLongPress } from './longPress.js'
 import { listenForShares, pageTitle, setBarsTheme } from './native.js'
 import { findLinks, textToHtml } from './links.js'
+import { usePreviews } from './previews.js'
 import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
@@ -30,7 +31,8 @@ const attIds = (notes) => notes.flatMap((n) => n.attachments.map((a) => a.id))
 
 // What the editor can change in a note.
 const changedFields = (a, b) => ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].filter((k) => a[k] !== b[k])
-  .concat(a.labels.join() === b.labels.join() ? [] : 'labels', attIds([a]).join() === attIds([b]).join() ? [] : 'attachments')
+  .concat(a.labels.join() === b.labels.join() ? [] : 'labels', attIds([a]).join() === attIds([b]).join() ? [] : 'attachments',
+    a.hiddenLinks?.join() === b.hiddenLinks?.join() ? [] : 'hiddenLinks')
 
 export default function App() {
   const [notes, setNotes] = useState([])
@@ -74,7 +76,9 @@ export default function App() {
   }, [])
 
   // Reload whatever the sync brought in from OneDrive.
+  const reloadPreviews = useRef()
   const reloadFromDb = useCallback(async (changed) => {
+    if (changed.previews) await reloadPreviews.current()
     if (changed.notes) {
       const list = await db.getAll('notes')
       setNotes(list)
@@ -88,6 +92,8 @@ export default function App() {
   }, [openNote])
   const sync = useSync({ lang, onChanged: reloadFromDb })
   const { requestSync, flushSync } = sync
+  const links = usePreviews(notes, requestSync)
+  reloadPreviews.current = links.reloadPreviews
 
   useEffect(() => {
     if (sync.account && sync.lastSync) freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e))
@@ -494,7 +500,7 @@ export default function App() {
 
   const cardProps = {
     labelById, folderById, folders, t, lang, actions, onOpen: openNote,
-    selectedIds, selecting, onSelect: toggleSelected,
+    selectedIds, selecting, onSelect: toggleSelected, previews: links.previews,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
 
@@ -626,7 +632,7 @@ export default function App() {
 
       {editing && (
         <NoteEditor key={editorKey} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
-          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} isNew={!notes.some((n) => n.id === editing.id)} />
+          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} previews={links.previews} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
       {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}
       {dialog === 'settings' && (
