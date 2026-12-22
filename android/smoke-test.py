@@ -123,6 +123,20 @@ def run(apk):
     wait_for(NOTE)
     assert in_front(), 'the sign-in link did not open the app'
 
+    # Text shared from another app becomes a saved note, both while the app is open and when sharing starts it.
+    for text, running in (('sharedwarm', True), ('sharedcold', False)):
+        if not running:
+            adb('shell', 'am', 'force-stop', APP)
+        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
+            '--es', 'android.intent.extra.TEXT', text, '-n', f'{APP}/.MainActivity')
+        wait_for('إغلاق')  # it opens in the editor
+        wait_for(text)
+        shot(f'6-{text}')
+    adb('shell', 'am', 'force-stop', APP)
+    launch()
+    wait_for('sharedwarm')
+    wait_for('sharedcold')
+
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

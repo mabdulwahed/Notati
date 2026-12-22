@@ -2,7 +2,7 @@
 // so phase 2 can sync the same records to OneDrive without a migration.
 
 const DB_NAME = 'notati'
-const DB_VERSION = 3
+const DB_VERSION = 4
 
 let dbPromise
 let factory // tests can point the app at a separate in-memory database
@@ -23,6 +23,8 @@ function openDb() {
         if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' })
         // Attachment bytes stay on the device in alpha: { id, blob, thumb }. Phase 3 uploads them to OneDrive.
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' })
+        // Earlier texts of each note, on this device only: { id, noteId, at, title, body, text }.
+        if (!db.objectStoreNames.contains('versions')) db.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId')
         // Sync bookkeeping: delta link, deleted ids waiting to be pushed, last sync time.
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' })
       }
@@ -42,8 +44,7 @@ async function tx(store, mode, fn) {
   const db = await openDb()
   return new Promise((resolve, reject) => {
     const t = db.transaction(store, mode)
-    const s = t.objectStore(store)
-    const result = fn(s)
+    const result = fn(...[store].flat().map((name) => t.objectStore(name)))
     t.oncomplete = () => resolve(result?.result) // undefined when no record matches
     t.onerror = () => reject(t.error)
     t.onabort = () => reject(t.error)
@@ -55,16 +56,61 @@ export const get = (store, id) => tx(store, 'readonly', (s) => s.get(id))
 export const put = (store, value) => tx(store, 'readwrite', (s) => s.put(value))
 // Save an edited note. The sync marker comes from the stored record, because the copy held by the UI can predate the last upload.
 // Attachment upload state also comes from the stored record, for the same reason.
-export const putNote = (note) => tx('notes', 'readwrite', (s) => {
+// The text being replaced goes into the note's history when it is worth keeping.
+export const putNote = (note) => tx(['notes', 'versions'], 'readwrite', (s, versions) => {
   const req = s.get(note.id)
   req.onsuccess = () => {
     const stored = req.result
+    if (stored && !sameText(stored, note)) addVersion(versions, stored, (last) => worthKeeping(stored, note, last))
     const up = new Map((stored?.attachments || []).filter((a) => a.uploaded).map((a) => [a.id, a]))
     const attachments = (note.attachments || []).map((a) => (up.has(a.id) && !a.uploaded
       ? { ...a, uploaded: true, driveItemId: up.get(a.id).driveItemId } : a))
     s.put({ ...note, attachments, _remote: stored?._remote ?? null })
   }
 })
+
+// ---- Note history ----
+
+export const MAX_VERSIONS = 50
+const MINUTE = 60_000
+const sameText = (a, b) => a.title === b.title && a.body === b.body
+
+// Notes are saved every few seconds while typing. Of those saves, keep the text as it was before a new round of edits,
+// once every ten minutes in a long one, and before a large part of the text disappears.
+function worthKeeping(before, after, last) {
+  const now = Date.parse(after.updatedAt)
+  const removed = before.text.length - after.text.length
+  return !last || now - Date.parse(before.updatedAt) > 2 * MINUTE || now - Date.parse(last.at) > 10 * MINUTE ||
+    (removed > 20 && removed > before.text.length * 0.3)
+}
+
+// Newest first.
+const byAge = (a, b) => b.at.localeCompare(a.at)
+
+function addVersion(store, note, wanted = () => true) {
+  if (!note.title.trim() && !note.text.trim()) return { result: false }
+  const added = { result: false }
+  const req = store.index('noteId').getAll(note.id)
+  req.onsuccess = () => {
+    const list = req.result.sort(byAge)
+    if (list.some((v) => sameText(v, note)) || !wanted(list[0])) return
+    store.put({ id: crypto.randomUUID(), noteId: note.id, at: note.updatedAt, title: note.title, body: note.body, text: note.text })
+    for (const old of list.slice(MAX_VERSIONS - 1)) store.delete(old.id)
+    added.result = true
+  }
+  return added
+}
+
+// Puts a note's text in its history unless it is there already. Returns whether it was added.
+export const keepVersion = (note) => tx('versions', 'readwrite', (s) => addVersion(s, note))
+export const getVersions = async (noteId) => (await tx('versions', 'readonly', (s) => s.index('noteId').getAll(noteId))).sort(byAge)
+export const removeVersions = (noteIds) => tx('versions', 'readwrite', (s) => {
+  for (const noteId of noteIds) {
+    const req = s.index('noteId').getAllKeys(noteId)
+    req.onsuccess = () => { for (const key of req.result) s.delete(key) }
+  }
+})
+
 export const remove = (store, id) => tx(store, 'readwrite', (s) => s.delete(id))
 export const removeMany = (store, ids) =>
   tx(store, 'readwrite', (s) => ids.forEach((id) => s.delete(id)))

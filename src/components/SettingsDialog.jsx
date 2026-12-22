@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM } from '../meta.js'
+import BackupSection from './BackupSection.jsx'
 import { lastSyncText } from './SyncButton.jsx'
 import { storageUse, formatSize } from '../attachments.js'
 import { wifiOnly } from '../sync/files.js'
@@ -19,7 +20,7 @@ function usePreviewFonts() {
   }, [])
 }
 
-export default function SettingsDialog({ t, theme, setTheme, lang, setLang, fonts, setFonts, preview, setPreview, sync, onClose }) {
+export default function SettingsDialog({ t, theme, setTheme, lang, setLang, fonts, setFonts, preview, setPreview, sync, onRestored, onClose }) {
   usePreviewFonts()
   const [wifi, setWifi] = useState(wifiOnly)
   const [use, setUse] = useState(null)
@@ -83,6 +84,8 @@ export default function SettingsDialog({ t, theme, setTheme, lang, setLang, font
           <div><dt>{t.storageFiles(use?.files ?? 0)}</dt><dd>{use ? formatSize(use.fileBytes, lang) : '…'}</dd></div>
           <div className="total"><dt>{t.storageTotal}</dt><dd>{use ? formatSize(use.noteBytes + use.fileBytes, lang) : '…'}</dd></div>
         </dl>
+
+        <BackupSection t={t} lang={lang} onRestored={onRestored} />
 
         <p className="account-note device-note">{t.deviceSettings}</p>
         <h3>{t.theme}</h3>

@@ -71,6 +71,7 @@ const paths = {
   minus: 'M5 12h14',
   moveUp: 'M12 20V5M6 11l6-6 6 6',
   moveDown: 'M12 4v15M6 13l6 6 6-6',
+  history: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5M12 8v4.5l3 2',
   insert: 'M4 5h16M4 19h16M12 8v8M8 12h8',
   chevronDown: 'M6 9l6 6 6-6',
   folderPlus: 'M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5',

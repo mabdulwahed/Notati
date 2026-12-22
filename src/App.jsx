@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as db from './db.js'
-import { deleteFiles } from './attachments.js'
+import { addFiles, deleteFiles } from './attachments.js'
 import { dictionaries } from './i18n.js'
 import Icon from './components/Icon.jsx'
 import NoteCard from './components/NoteCard.jsx'
@@ -16,9 +16,11 @@ import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
 import { recordFileDeletion } from './sync/files.js'
 import SyncButton from './components/SyncButton.jsx'
 import SelectionBar from './components/SelectionBar.jsx'
+import { matches, searchFields, searchWords } from './search.js'
 import { useBack } from './back.js'
 import { useLongPress } from './longPress.js'
-import { setBarsTheme } from './native.js'
+import { listenForShares, setBarsTheme } from './native.js'
+import { textToHtml } from './share.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
@@ -75,6 +77,7 @@ export default function App() {
       if (expired.length) {
         await recordNoteDeletion(expired)
         await db.removeMany('notes', expired.map((x) => x.id))
+        await db.removeVersions(expired.map((x) => x.id))
         await deleteFiles(attIds(expired))
         await recordFileDeletion(expired.flatMap((x) => x.attachments))
       }
@@ -146,6 +149,7 @@ export default function App() {
     await recordNoteDeletion(list)
     const stored = (await Promise.all(ids.map((id) => db.get('notes', id)))).filter(Boolean) // has the latest upload state
     await db.removeMany('notes', ids)
+    await db.removeVersions(ids)
     await deleteUnusedFiles(stored.flatMap((n) => n.attachments), ids)
     requestSync()
   }, [deleteUnusedFiles, requestSync])
@@ -221,7 +225,7 @@ export default function App() {
   const folderName = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f.name])), [folders])
 
   // What the current view shows.
-  const q = query.trim().toLowerCase()
+  const q = query.trim()
   const hasFilters = Object.values(filters).some(Boolean)
   const searching = !!q || hasFilters
   const searchOpen = searching || searchFocus
@@ -229,19 +233,13 @@ export default function App() {
     const live = (n) => !n.trashed
     let list
     if (searching) {
-      const has = (s) => !!s && s.toLowerCase().includes(q)
-      const match = {
-        text: (n) => has(n.title) || has(n.text),
-        label: (n) => n.labels.some((id) => has(labelName[id])),
-        folder: (n) => has(folderName[n.folderId]) || (!folderName[n.folderId] && has(t.inbox)),
-        attachment: (n) => n.attachments.some((a) => has(a.name)),
-      }
-      match.all = (n) => match.text(n) || match.label(n) || match.folder(n) || match.attachment(n)
+      const words = searchWords(q)
+      const names = (n) => ({ labels: n.labels.map((id) => labelName[id] || ''), folder: folderName[n.folderId] || t.inbox })
       list = notes.filter((n) => live(n) &&
         (!filters.labelId || n.labels.includes(filters.labelId)) &&
         (!filters.folderId || (filters.folderId === 'inbox' ? !folderName[n.folderId] : n.folderId === filters.folderId)) &&
         (!filters.attType || n.attachments.some((a) => a.type === filters.attType)) &&
-        (!q || match[scope](n)))
+        (!q || matches(searchFields(n, names(n)), words, scope)))
     } else if (searchOpen) list = []
     else if (view.type === 'archive') list = notes.filter((n) => n.archived && live(n))
     else if (view.type === 'trash') list = notes.filter((n) => n.trashed)
@@ -385,6 +383,27 @@ export default function App() {
     if (saved && freshId.current === draft.id && isEmpty(draft)) return deleteForever([saved]) // typed, then cleared
     return commitDraft(draft)
   }
+
+  // Something shared from another app becomes a new note, saved at once and opened.
+  const openDraft = useRef(null)
+  const addShared = async ({ title, text, files, failed }) => {
+    if (openDraft.current) await commitDraft(openDraft.current())
+    if (files.length) showSnack(t.addingShared)
+    const attachments = await addFiles(files.map((f, i) => (f.name ? f : new File([f], t.sharedFile(i + 1), { type: f.type }))))
+    if (failed) alert(t.shareFailed(failed))
+    if (!title && !text && !attachments.length) return
+    const body = (text ? textToHtml(text) : '') + attachments.map((a) => `<div data-attachment="${a.id}"></div>`).join('')
+    const note = await saveNote(db.newNote({ title, body, text, attachments }))
+    setDialog(null)
+    clearSearch()
+    setView({ type: 'inbox' })
+    setDrawerOpen(false)
+    setSnack(null)
+    setEditing(note)
+  }
+  const addSharedRef = useRef(addShared)
+  addSharedRef.current = addShared
+  useEffect(() => { if (loaded) return listenForShares((share) => addSharedRef.current(share)) }, [loaded])
 
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
   const editorAction = (kind, draft) => {
@@ -538,11 +557,12 @@ export default function App() {
 
       {editing && (
         <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={commitDraft}
-          onCreateLabel={labelOps.create} onAction={editorAction} isNew={!notes.some((n) => n.id === editing.id)} />
+          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
-          fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync} onClose={() => setDialog(null)} />
+          fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync}
+          onRestored={async () => { await reloadFromDb({ notes: true, labels: true, folders: true }); requestSync() }} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind && (!dialog.id || dialogItem) && (
         <ItemDialog kind={dialog.kind} item={dialogItem} items={dialog.kind === 'folder' ? folders : labels} t={t} onClose={() => setDialog(null)}

@@ -57,6 +57,13 @@ const placedIds = (doc) => {
 // The same ids from saved HTML, for use outside the editor.
 export const placedInHtml = (html) => new Set([...html.matchAll(/data-attachment="([^"]+)"/g)].map((m) => m[1]))
 
+// A text from the history without the places of files the note no longer has.
+export function withoutMissing(html, attachments) {
+  const page = new DOMParser().parseFromString(html, 'text/html')
+  for (const el of page.querySelectorAll('[data-attachment]')) if (!attachments.some((a) => a.id === el.dataset.attachment)) el.remove()
+  return page.body.innerHTML
+}
+
 const locate = (doc, id) => {
   let at = null
   doc.descendants((n, pos) => { if (at === null && n.type.name === 'attachment' && n.attrs.id === id) at = pos })

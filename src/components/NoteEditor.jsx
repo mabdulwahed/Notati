@@ -5,16 +5,18 @@ import LabelPicker from './LabelPicker.jsx'
 import FolderPicker from './FolderPicker.jsx'
 import { useNoteEditor, EditorContent, Toolbar } from './RichEditor.jsx'
 import { AttachmentPanel, AttachmentsProvider } from './Attachments.jsx'
-import { canMove, insertAttachments, moveAttachment, placedInHtml, removeAttachment } from './InlineAttachment.jsx'
+import { canMove, insertAttachments, moveAttachment, placedInHtml, removeAttachment, withoutMissing } from './InlineAttachment.jsx'
 import { addFiles } from '../attachments.js'
 import Sheet from './Sheet.jsx'
+import HistoryDialog from './HistoryDialog.jsx'
+import { keepVersion } from '../db.js'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
 
-export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew }) {
+export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft }) {
   const [draft, setDraft] = useState(note)
-  const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add'
+  const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add' | 'history'
   const [showFormat, setShowFormat] = useState(() => localStorage.getItem('notati.formatBar') === '1')
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -23,12 +25,16 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const cameraInput = useRef()
   const draftRef = useRef(draft)
   draftRef.current = draft
+  useEffect(() => {
+    openDraft.current = () => draftRef.current // the app saves it before opening another note in its place
+    return () => { openDraft.current = null }
+  }, [openDraft])
   const readOnly = note.trashed
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const close = () => { if (!busy) onClose(draftRef.current) }
 
   useBack(true, close)
-  useBack(!!popover && popover !== 'add', () => setPopover(null))
+  useBack(!!popover && popover !== 'add' && popover !== 'history', () => setPopover(null))
 
   // The system can end a phone app at any moment once it is in the background, so save shortly after each change,
   // and again when the page is hidden.
@@ -81,6 +87,13 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     onFocus: () => { usedText.current = true },
     hasAttachment: (id) => draftRef.current.attachments.some((a) => a.id === id),
   })
+
+  // Brings back an earlier text. The one it replaces goes into the history first.
+  const restoreVersion = async (version) => {
+    await keepVersion({ ...draftRef.current, updatedAt: new Date().toISOString() })
+    editor.commands.setContent(withoutMissing(version.body, draftRef.current.attachments))
+    set({ title: version.title })
+  }
 
   const addRows = [
     // Only touch devices open the camera from a file field.
@@ -140,7 +153,11 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               ))}
             </div>
           )}
-          {!isNew && <div className="edited">{t.edited} {edited}</div>}
+          {!isNew && (
+            <button type="button" className="edited" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('history') }}>
+              <Icon name="history" size={16} /> {t.edited} {edited}
+            </button>
+          )}
         </div>
         {showFormat && !readOnly && editor && <Toolbar editor={editor} t={t} />}
         {busy && <div className="busy-bar">{t.attaching}</div>}
@@ -170,6 +187,9 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => pick(e.target)} />
         {dragging && <div className="drop-overlay"><Icon name="attach" size={40} /><span>{t.dropHere}</span></div>}
         {popover === 'add' && <Sheet label={t.add} rows={addRows} onClose={() => setPopover(null)} />}
+        {popover === 'history' && (
+          <HistoryDialog noteId={note.id} t={t} lang={lang} onRestore={readOnly ? undefined : restoreVersion} onClose={() => setPopover(null)} />
+        )}
         {popover === 'color' && (
           <div className="popover editor-popover"><ColorPicker value={draft.color} t={t} onChange={(c) => set({ color: c })} /></div>
         )}

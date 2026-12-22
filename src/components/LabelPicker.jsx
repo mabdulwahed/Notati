@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
 import { labelColor } from '../meta.js'
+import { normalize } from '../search.js'
 
 export default function LabelPicker({ labels, selected, onChange, onCreate, t }) {
   const [filter, setFilter] = useState('')
   const f = filter.trim()
-  const shown = labels.filter((l) => l.name.toLowerCase().includes(f.toLowerCase()))
+  const shown = labels.filter((l) => normalize(l.name).includes(normalize(f)))
   const exact = labels.some((l) => l.name.toLowerCase() === f.toLowerCase())
 
   const toggle = (id) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
