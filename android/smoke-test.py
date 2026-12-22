@@ -86,6 +86,21 @@ def run(apk):
     launch(seconds=180)  # the emulator has only just booted
     shot('1-home')
 
+    for i in range(14):  # TEMPORARY: looks for the rare failure to open the editor
+        adb('shell', 'am', 'force-stop', APP)
+        launch()
+        start = time.time()
+        tap('ملاحظة جديدة')
+        try:
+            wait_for('إغلاق', seconds=20)
+            print('open', i, round(time.time() - start, 1), flush=True)
+        except AssertionError:
+            print('NOT OPEN', i, flush=True)
+            shot('failure')
+            print_picture()
+            time.sleep(5)
+            print('later', [t.strip() for t, _ in screen() if t.strip()][-6:], flush=True)
+            raise
     # The draft is saved when the app goes to the background, even though the editor is still open.
     tap('ملاحظة جديدة')
     wait_for('إغلاق')  # the editor is open
@@ -161,11 +176,9 @@ def run(apk):
 
 
 def print_picture():
-    """The failure picture in the job log, a quarter of its size, for those who can't download the artifact."""
-    subprocess.run(['convert', f'{OUT}/failure.png', '-resize', '25%', '-colors', '16', f'{OUT}/small.png'], check=False)
-    if os.path.exists(f'{OUT}/small.png'):
-        with open(f'{OUT}/small.png', 'rb') as f:
-            print('PICTURE', base64.b64encode(f.read()).decode())
+    """The failure picture in the job log, for those who can't download the artifact."""
+    with open(f'{OUT}/failure.png', 'rb') as f:
+        print('PICTURE', base64.b64encode(f.read()).decode(), flush=True)
 
 
 os.makedirs(OUT, exist_ok=True)
