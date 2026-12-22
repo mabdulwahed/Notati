@@ -1,4 +1,5 @@
 """Drives the installed app through adb: python3 android/smoke-test.py <apk>. Screenshots and the log go to smoke-test/."""
+import base64
 import os
 import re
 import subprocess
@@ -159,6 +160,14 @@ def run(apk):
     assert f'ANR in {APP}' not in log, 'the app stopped responding'
 
 
+def print_picture():
+    """The failure picture in the job log, a quarter of its size, for those who can't download the artifact."""
+    subprocess.run(['convert', f'{OUT}/failure.png', '-resize', '25%', '-colors', '16', f'{OUT}/small.png'], check=False)
+    if os.path.exists(f'{OUT}/small.png'):
+        with open(f'{OUT}/small.png', 'rb') as f:
+            print('PICTURE', base64.b64encode(f.read()).decode())
+
+
 os.makedirs(OUT, exist_ok=True)
 try:
     run(sys.argv[1])
@@ -170,6 +179,7 @@ except BaseException:
     print('On screen:', re.findall(r'(?:text|content-desc)="([^"]+)"', adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)))
     log = adb('logcat', '-d', check=False).splitlines()
     print('\n'.join([l for l in log if re.search(r'ANR in|FATAL|Capacitor|\[INFO:CONSOLE|has died', l)][-60:]))
+    print_picture()
     raise
 finally:
     with open(f'{OUT}/logcat.txt', 'w') as f:
