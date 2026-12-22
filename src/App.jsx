@@ -183,7 +183,7 @@ export default function App() {
   }), [saveNote, deleteForever, showSnack, t])
 
   // Labels and folders share the same {id, name} shape and dialog.
-  const namedStore = (store, setter, defaults) => ({
+  const namedStore = (store, items, setter, defaults) => ({
     create: async (name, extra = {}) => {
       const item = { id: crypto.randomUUID(), name, ...defaults, ...extra, updatedAt: new Date().toISOString() }
       setter((prev) => [...prev, item].sort(byName))
@@ -193,13 +193,17 @@ export default function App() {
       return item
     },
     update: async (id, patch) => {
-      let next
-      setter((prev) => prev.map((x) => (x.id === id ? (next = { ...x, ...patch, updatedAt: new Date().toISOString() }) : x)).sort(byName))
-      if (next) { await db.put(store, next); await recordCollectionChange(store); requestSync() }
+      const item = items.find((x) => x.id === id)
+      if (!item) return
+      const next = { ...item, ...patch, updatedAt: new Date().toISOString() }
+      setter((prev) => prev.map((x) => (x.id === id ? next : x)).sort(byName))
+      await db.put(store, next)
+      await recordCollectionChange(store)
+      requestSync()
     },
   })
-  const labelOps = namedStore('labels', setLabels, { color: 'gray' })
-  const folderOps = namedStore('folders', setFolders, { icon: 'folder', parentId: null })
+  const labelOps = namedStore('labels', labels, setLabels, { color: 'gray' })
+  const folderOps = namedStore('folders', folders, setFolders, { icon: 'folder', parentId: null })
 
   const deleteLabel = async (id) => {
     if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
