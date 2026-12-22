@@ -250,7 +250,8 @@ button { cursor: pointer; background: none; border: 0; }
 .rich-content p, .rich-preview p { margin: 0 0 .35em; }
 .rich-content h1, .rich-preview h1 { font-size: 1.4rem; margin: .6em 0 .3em; }
 .rich-content h2, .rich-preview h2 { font-size: 1.15rem; margin: .6em 0 .3em; }
-.rich-content ul, .rich-content ol, .rich-preview ul, .rich-preview ol { padding-inline-start: 1.4em; margin: .3em 0; }
+.rich-content ul, .rich-content ol, .rich-preview ul, .rich-preview ol { padding-inline-start: 0; margin: .3em 0; }
+.rich-content li, .rich-preview li { margin-inline-start: 1.4em; } /* on the item, so its bullet has room on either side */
 .rich-content blockquote, .rich-preview blockquote {
   margin: .4em 0; padding-inline-start: 12px; border-inline-start: 3px solid var(--accent); color: var(--muted);
 }
@@ -263,7 +264,7 @@ button { cursor: pointer; background: none; border: 0; }
 .rich-content mark, .rich-preview mark { background: #ffe066; color: #1f2422; border-radius: 2px; padding: 0 2px; }
 .rich-content a, .rich-preview a { color: var(--accent); }
 .rich-content ul[data-type='taskList'], .rich-preview ul[data-type='taskList'] { list-style: none; padding-inline-start: 0; }
-.rich-content ul[data-type='taskList'] li, .rich-preview ul[data-type='taskList'] li { display: flex; gap: 8px; align-items: flex-start; }
+.rich-content ul[data-type='taskList'] li, .rich-preview ul[data-type='taskList'] li { margin-inline-start: 0; display: flex; gap: 8px; align-items: flex-start; }
 .rich-content ul[data-type='taskList'] li > label, .rich-preview ul[data-type='taskList'] li > label { margin-top: .2em; }
 .rich-content ul[data-type='taskList'] li > div, .rich-preview ul[data-type='taskList'] li > div { flex: 1; }
 .rich-content ul[data-type='taskList'] li[data-checked='true'] > div, .rich-preview ul[data-type='taskList'] li[data-checked='true'] > div { text-decoration: line-through; color: var(--muted); }
@@ -363,9 +364,17 @@ button { cursor: pointer; background: none; border: 0; }
   .editor-foot { align-items: flex-end; }
 }
 
-/* A checklist item takes the direction of its own text (dir="auto" on the item skips the inner paragraph). */
-ul[data-type='taskList'] > li:has(> div > p:dir(rtl)) { direction: rtl; }
-ul[data-type='taskList'] > li:has(> div > p:dir(ltr)) { direction: ltr; }
+/* A list item takes the direction of its own text (dir="auto" on the item skips the inner paragraph). */
+li:has(> p:first-child:dir(rtl)), ul[data-type='taskList'] > li:has(> div > p:dir(rtl)) { direction: rtl; }
+li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:dir(ltr)) { direction: ltr; }
+
+/* With no text yet, dir="auto" means left to right. In the Arabic interface, empty fields and lines start on the right. */
+[dir='rtl'] input[dir='auto']:placeholder-shown,
+[dir='rtl'] .rich-content [dir='auto']:has(> br.ProseMirror-trailingBreak:only-child),
+[dir='rtl'] .rich-content li:has(> p:first-child > br.ProseMirror-trailingBreak:only-child),
+[dir='rtl'] .rich-content ul[data-type='taskList'] > li:has(> div > p > br.ProseMirror-trailingBreak:only-child),
+[dir='rtl'] .rich-preview li:has(> p:first-child:empty),
+[dir='rtl'] .rich-preview ul[data-type='taskList'] > li:has(> div > p:empty) { direction: rtl; }
 
 @media (max-width: 640px) {
   .editor-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

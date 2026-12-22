@@ -54,9 +54,9 @@ def back():
     time.sleep(1)
 
 
-def launch():
+def launch(seconds=60):
     adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.MainActivity')
-    wait_for('ملاحظة جديدة')
+    wait_for('ملاحظة جديدة', seconds=seconds)
 
 
 def in_front():
@@ -66,13 +66,14 @@ def in_front():
 def run(apk):
     adb('install', apk)
     adb('logcat', '-c')
-    launch()
+    launch(seconds=180)  # the emulator has only just booted
     shot('1-home')
 
     # The draft is saved when the app goes to the background, even though the editor is still open.
     tap('ملاحظة جديدة')
+    wait_for('إغلاق')  # the editor is open
     adb('shell', 'input', 'text', NOTE)
-    time.sleep(1)
+    wait_for(NOTE)  # typed keys can take a while to arrive on a slow emulator
     shot('2-editor')
     adb('shell', 'input', 'keyevent', 'HOME')
     time.sleep(3)
@@ -107,6 +108,11 @@ try:
     print('smoke test passed')
 except BaseException:
     shot('failure')
+    # Also in the job log, so a failure can be read without downloading the artifact.
+    print(adb('shell', 'uiautomator dump /sdcard/ui.xml 2>&1; dumpsys window | grep -E "mCurrentFocus|mFocusedApp"', check=False))
+    print('On screen:', re.findall(r'(?:text|content-desc)="([^"]+)"', adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)))
+    log = adb('logcat', '-d', check=False).splitlines()
+    print('\n'.join([l for l in log if re.search(r'ANR in|FATAL|Capacitor|\[INFO:CONSOLE|has died', l)][-60:]))
     raise
 finally:
     with open(f'{OUT}/logcat.txt', 'w') as f:
