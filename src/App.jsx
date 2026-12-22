@@ -15,6 +15,7 @@ import { useSync } from './sync/useSync.js'
 import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
 import { recordFileDeletion } from './sync/files.js'
 import SyncButton from './components/SyncButton.jsx'
+import SelectionBar from './components/SelectionBar.jsx'
 import { useBack } from './back.js'
 import { useLongPress } from './longPress.js'
 import { setBarsTheme } from './native.js'
@@ -50,6 +51,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(() => innerWidth > 900)
   const [editing, setEditing] = useState(null) // note object being edited
   const [dialog, setDialog] = useState(null) // 'settings', or { kind: 'folder' | 'label', id } where no id means a new one
+  const [selectedIds, setSelectedIds] = useState(() => new Set()) // notes picked with a long press
   const [snack, setSnack] = useState(null)
   const snackTimer = useRef()
   const t = dictionaries[lang]
@@ -249,21 +251,59 @@ export default function App() {
     return list.sort(sorters[sort] || sorters.updated)
   }, [notes, view, q, scope, filters, searching, searchOpen, labelName, folderName, t.inbox, sort])
 
+  // Only notes on screen count as selected, so nothing out of sight is ever changed.
+  const selected = visible.filter((n) => selectedIds.has(n.id))
+  const selecting = selected.length > 0
+  const clearSelection = () => setSelectedIds(new Set())
+  const toggleSelected = (n) => setSelectedIds(() => {
+    const next = new Set(selected.map((x) => x.id))
+    if (next.has(n.id)) next.delete(n.id); else next.add(n.id)
+    return next
+  })
+  useEffect(clearSelection, [view, searchOpen])
+
+  // What each action in the selection bar changes in a note.
+  const bulk = {
+    pin: (pinned) => (n) => ({ pinned, archived: pinned ? false : n.archived }),
+    color: (color) => () => ({ color }),
+    move: (folderId) => () => ({ folderId }),
+    archive: (archived) => (n) => ({ archived, pinned: archived ? false : n.pinned }),
+    trash: () => () => ({ trashed: true, trashedAt: new Date().toISOString(), pinned: false }),
+    restore: () => () => ({ trashed: false, trashedAt: null }),
+  }
+  const runOnSelected = async (kind, value) => {
+    const before = selected
+    if (kind === 'deleteForever') {
+      if (!confirm(before.length === 1 ? t.deleteForeverConfirm : t.deleteSelectedConfirm)) return
+      clearSelection()
+      return deleteForever(before)
+    }
+    clearSelection()
+    const change = bulk[kind](value)
+    const done = t.bulkDone[kind === 'archive' && !value ? 'unarchive' : kind]
+    if (done) showSnack(`${done}: ${t.noteCount(before.length)}`, () => before.forEach((n) => saveNote(n, { touch: false })))
+    for (const n of before) await saveNote({ ...n, ...change(n) })
+  }
+
   const clearSearch = () => { setQuery(''); setFilters({}); setScope('all'); setSearchFocus(false) }
 
   // Escape closes search from anywhere in the panel (the editor handles its own Escape).
   useEffect(() => {
-    if (!searchOpen || editing || dialog) return
-    const onKey = (e) => { if (e.key === 'Escape') { clearSearch(); document.activeElement?.blur() } }
+    if ((!searchOpen && !selecting) || editing || dialog) return
+    const onKey = (e) => { if (e.key !== 'Escape') return
+      if (selecting) return clearSelection()
+      clearSearch()
+      document.activeElement?.blur() }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [searchOpen, editing, dialog])
+  }, [searchOpen, selecting, editing, dialog])
 
   // Android's back button undoes one step at a time: dialog or menu, search, drawer, then back to the Inbox.
   const narrow = innerWidth <= 900
   useBack(view.type !== 'inbox', () => setView({ type: 'inbox' }))
   useBack(drawerOpen && narrow, () => setDrawerOpen(false), view.type) // stays on top when a tap in the menu changes the view
   useBack(searchOpen, clearSearch)
+  useBack(selecting, clearSelection)
   useBack(!!dialog, () => setDialog(null))
 
   const counts = useMemo(() => {
@@ -351,17 +391,19 @@ export default function App() {
   const themeStyle = th ? {
     '--accent': theme === 'dark' ? th.darkAccent : th.accent,
     '--bg': theme === 'dark' ? th.dark : th.light,
-    '--accent-soft': `color-mix(in srgb, ${theme === 'dark' ? th.darkAccent : th.accent} 20%, ${theme === 'dark' ? th.dark : th.light})`,
+    '--accent-soft': `color-mix(in srgb, ${theme === 'dark' ? th.darkAccent : th.accent} 12%, ${theme === 'dark' ? th.dark : th.light})`,
   } : undefined
 
   const cardProps = {
     labelById, folderById, folders, t, lang, actions, onOpen: setEditing,
+    selectedIds, selecting, onSelect: toggleSelected,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
 
   return (
     <div className={`app ${drawerOpen ? 'drawer-open' : ''} ${th ? 'themed' : ''}`} style={themeStyle}>
-      <header className="topbar">
+      <div className="topbar-wrap">
+      <header className="topbar" inert={selecting}>
         <button className="icon-btn" onClick={() => setDrawerOpen((o) => !o)} title={t.menu} aria-label={t.menu}>
           <Icon name="menu" />
         </button>
@@ -382,7 +424,7 @@ export default function App() {
             title={layout === 'grid' ? t.listView : t.gridView} aria-label={layout === 'grid' ? t.listView : t.gridView}>
             <Icon name={layout === 'grid' ? 'list' : 'grid'} />
           </button>
-          <button className="icon-btn" onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}
+          <button className="icon-btn theme-btn" onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}
             title={theme === 'dark' ? t.lightMode : t.darkMode} aria-label={theme === 'dark' ? t.lightMode : t.darkMode}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
@@ -395,6 +437,10 @@ export default function App() {
           </button>
         </div>
       </header>
+      {selecting && (
+        <SelectionBar notes={selected} folders={folders} inTrash={cardProps.inTrash} t={t} run={runOnSelected} onClose={clearSelection} />
+      )}
+      </div>
 
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
       <nav className="drawer" aria-label={t.menu}>
@@ -477,7 +523,7 @@ export default function App() {
         <NoteList notes={others} layout={layout} {...cardProps} />
       </main>
 
-      {view.type !== 'trash' && (
+      {view.type !== 'trash' && !selecting && (
         <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={28} /></button>
       )}
 
@@ -494,7 +540,7 @@ export default function App() {
           onCreate={dialog.kind === 'folder' ? createFolder : labelOps.create}
           onUpdate={(dialog.kind === 'folder' ? folderOps : labelOps).update} onDelete={dialog.kind === 'folder' ? deleteFolder : deleteLabel} />
       )}
-      {snack && (
+      {snack && !editing && (
         <div className="snackbar" role="status">
           <span>{snack.msg}</span>
           {snack.undo && (
@@ -536,11 +582,11 @@ function NavItem({ icon, label, active, onClick, onHold, count, color, depth = 0
   )
 }
 
-function NoteList({ notes, layout, ...props }) {
+function NoteList({ notes, layout, selectedIds, ...props }) {
   if (!notes.length) return null
   return (
     <div className={layout === 'grid' ? 'notes-grid' : 'notes-list'}>
-      {notes.map((n) => <NoteCard key={n.id} note={n} {...props} />)}
+      {notes.map((n) => <NoteCard key={n.id} note={n} selected={props.selecting && selectedIds.has(n.id)} {...props} />)}
     </div>
   )
 }

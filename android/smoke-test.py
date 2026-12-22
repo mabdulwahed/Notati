@@ -98,10 +98,19 @@ def run(apk):
     wait_for(NOTE)
     shot('3-note-kept')
 
+    # A long press selects the note, and back clears the selection.
+    x, y = map(str, wait_for(NOTE))
+    adb('shell', 'input', 'swipe', x, y, x, y, '900')
+    wait_for('إلغاء التحديد')
+    shot('4-selected')
+    back()
+    wait_for('إلغاء التحديد', present=False)
+    assert in_front(), 'back left the app instead of clearing the selection'
+
     # Back closes the settings dialog, then leaves the app.
     tap('الإعدادات')
     wait_for('تسجيل الدخول بحساب مايكروسوفت')
-    shot('4-settings')
+    shot('5-settings')
     back()
     wait_for('تسجيل الدخول بحساب مايكروسوفت', present=False)
     assert in_front(), 'back left the app instead of closing the dialog'

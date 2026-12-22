@@ -7,8 +7,8 @@ export const FOLDER_ICONS = [
 ]
 
 export const LABEL_COLORS = {
-  gray: '#7d8582', red: '#e5484d', orange: '#ef7d22', yellow: '#d4a106', green: '#30a46c',
-  teal: '#0B6E69', blue: '#3e7bfa', purple: '#8e4ec6', pink: '#d6409f', brown: '#a0714f',
+  gray: '#7d8582', red: '#e5484d', orange: '#d9660f', yellow: '#a67c00', green: '#30a46c',
+  teal: '#0f8f88', blue: '#3e7bfa', purple: '#8e4ec6', pink: '#d6409f', brown: '#a0714f',
 }
 
 export const folderIcon = (f) => f?.icon || 'folder'
@@ -17,12 +17,12 @@ export const labelColor = (l) => LABEL_COLORS[l?.color] || LABEL_COLORS.gray
 // Folder themes: an accent and a page tint, applied while the folder is open.
 export const FOLDER_THEMES = {
   default: null,
-  ocean: { accent: '#1f6fb2', light: '#eef4fa', dark: '#111a23', darkAccent: '#6fb0ea' },
-  forest: { accent: '#2f7d4f', light: '#eef5ef', dark: '#121b15', darkAccent: '#6cc592' },
-  sunset: { accent: '#c95a22', light: '#fbf1ea', dark: '#1f1611', darkAccent: '#f29a66' },
-  lavender: { accent: '#7151c0', light: '#f3f0fa', dark: '#18151f', darkAccent: '#b29cf0' },
-  rose: { accent: '#bd3b66', light: '#fbeef3', dark: '#1f1318', darkAccent: '#f08cae' },
-  sand: { accent: '#93703f', light: '#f6f0e5', dark: '#1c1813', darkAccent: '#d9b27a' },
+  ocean: { accent: '#175d97', light: '#eef4fa', dark: '#111a23', darkAccent: '#6fb0ea' },
+  forest: { accent: '#25683f', light: '#eef5ef', dark: '#121b15', darkAccent: '#6cc592' },
+  sunset: { accent: '#a04312', light: '#fbf1ea', dark: '#1f1611', darkAccent: '#f29a66' },
+  lavender: { accent: '#6243b0', light: '#f3f0fa', dark: '#18151f', darkAccent: '#b29cf0' },
+  rose: { accent: '#a32c54', light: '#fbeef3', dark: '#1f1318', darkAccent: '#f08cae' },
+  sand: { accent: '#74552a', light: '#f6f0e5', dark: '#1c1813', darkAccent: '#d9b27a' },
   graphite: { accent: '#4b5563', light: '#eef0f2', dark: '#15171a', darkAccent: '#a7b0bd' },
 }
 export const folderTheme = (f) => (f?.theme && FOLDER_THEMES[f.theme]) || null
