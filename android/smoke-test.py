@@ -144,7 +144,6 @@ def run(apk):
     wait_for('إغلاق')
     wait_for(link)
     x, y = [at for t, at in screen() if link in t][-1]  # the text area, after the card behind it, and taller than its two lines
-    print('tap', x, y - 80, flush=True)
     adb('shell', 'input', 'tap', str(x), str(y - 80))  # the first line
     for _ in range(20):
         opened = re.search(r'START .*act=android\.intent\.action\.VIEW .*dat=https://example\.com', adb('logcat', '-d'))
@@ -165,10 +164,6 @@ try:
     print('smoke test passed')
 except BaseException:
     shot('failure')
-    # TEMPORARY: the picture in the job log, while the artifact can't be downloaded.
-    import base64
-    print('PNG:' + base64.b64encode(open(f'{OUT}/failure.png', 'rb').read()).decode())
-    print('XML:' + adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)[-9000:])
     # Also in the job log, so a failure can be read without downloading the artifact.
     print(adb('shell', 'uiautomator dump /sdcard/ui.xml 2>&1; dumpsys window | grep -E "mCurrentFocus|mFocusedApp"', check=False))
     print('On screen:', re.findall(r'(?:text|content-desc)="([^"]+)"', adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)))
