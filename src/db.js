@@ -1,7 +1,7 @@
 // Local storage layer on IndexedDB. The same records are synced to OneDrive.
 
 const DB_NAME = 'notati'
-const DB_VERSION = 4
+const DB_VERSION = 5
 
 let dbPromise
 let factory // tests can point the app at a separate in-memory database
@@ -24,6 +24,9 @@ function openDb() {
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' })
         // Earlier texts of each note, on this device only: { id, noteId, at, title, body, text }.
         if (!db.objectStoreNames.contains('versions')) db.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId')
+        // What the cards of links show, by address: { key, title, image, _item }. `image` is a small data: address or '',
+        // `_item` the id of its file in OneDrive.
+        if (!db.objectStoreNames.contains('previews')) db.createObjectStore('previews', { keyPath: 'key' })
         // Sync bookkeeping: delta link, deleted ids waiting to be pushed, last sync time.
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' })
       }

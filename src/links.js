@@ -15,6 +15,29 @@ export function findLinks(text) {
   return links
 }
 
+const unescape = (s) => s.replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" })[name])
+
+// The web addresses in a note's title and text, once each and in order: [{ key, url }]. Code is left out, as it is not tappable.
+const known = new WeakMap() // notes are replaced, not changed, when they are edited
+export function noteLinks(note) {
+  if (known.has(note)) return known.get(note)
+  const html = (note.body || '')
+    .replace(/<(pre|code)\b.*?<\/\1>/gs, ' ')
+    .replace(/<a\b[^>]*?\bhref="([^"]*)".*?<\/a>/gs, ' $1 ') // where it leads, whatever its text says
+    .replace(/<\/?(?:p|div|li|ul|ol|h\d|blockquote|br|hr|label)\b[^>]*>/g, ' ')
+    .replace(/<[^>]*>/g, '')
+  const byKey = new Map()
+  for (const { url } of findLinks(`${note.title} ${unescape(html)}`)) {
+    const key = linkKey(url)
+    if (!byKey.has(key)) byKey.set(key, { key, url })
+  }
+  const links = [...byKey.values()]
+  known.set(note, links)
+  return links
+}
+// The same page with http and https, or with and without a place in it, needs one preview.
+const linkKey = (url) => { const u = new URL(url); u.protocol = 'https:'; u.hash = ''; return u.href }
+
 // The text in pieces: { text } or { text, url }.
 export function splitLinks(text) {
   const parts = []

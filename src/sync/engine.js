@@ -1,9 +1,10 @@
 // Two-way sync between IndexedDB and the OneDrive app folder.
 //
-// Remote layout:  Apps/Notati/notes/<id>.json, labels.json, folders.json
+// Remote layout:  Apps/Notati/notes/<id>.json, labels.json, folders.json, links/<hash>.json (previews.js)
 // Local markers:  note._dirty (changed since last upload), note._remote = { itemId, eTag } (last known remote copy)
 // Conflicts:      the most recently edited version keeps the note; the other is saved as a separate copy.
 import * as db from '../db.js'
+import { pullPreviews, pushPreviews } from './previews.js'
 import { uploadPending, pushFileDeletions, dropUnusedLocalFiles } from './files.js'
 
 const NOTE_FILE = /^([0-9a-f-]{36})\.json$/i
@@ -54,7 +55,7 @@ function mergeCollection(a, b) {
 const canon = (c) => JSON.stringify({ items: [...c.items].sort((x, y) => x.id.localeCompare(y.id)), deleted: c.deleted })
 
 export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgress, onPulled } = {}) {
-  const changed = { notes: false, labels: false, folders: false, waiting: 0 }
+  const changed = { notes: false, labels: false, folders: false, previews: false, waiting: 0 }
   const now = () => new Date().toISOString()
 
   // Save a conflict loser as a new note so nothing is lost.
@@ -84,7 +85,8 @@ export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgre
   const firstSync = !(await db.getMeta('deltaLink'))
   let res
   try {
-    res = await graph.delta(await db.getMeta('deltaLink'))
+    // Versions before link previews passed over their files, so the first time everything is listed again.
+    res = await graph.delta(await db.getMeta('seesPreviews') ? await db.getMeta('deltaLink') : null)
   } catch (e) {
     if (e.status !== 410) throw e // 410: delta link expired, start over
     res = await graph.delta(null)
@@ -150,6 +152,8 @@ export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgre
   // Show what came in before the uploads, which can take minutes: an edit to an outdated copy would undo it.
   if (changed.notes || changed.labels || changed.folders) await onPulled?.({ notes: changed.notes, labels: changed.labels, folders: changed.folders })
 
+  changed.previews = await pullPreviews(graph, res.items)
+
   // 3. Push deletions (notes, then attachments no note uses any more).
   const pending = await db.getMeta('deletedNotes', [])
   for (const d of pending) await graph.remove(d.itemId)
@@ -185,6 +189,9 @@ export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgre
     if (gone) await db.updateMeta('deletedNotes', (list) => [...list, { id: note.id, itemId: r.id }], [])
   }
 
+  await pushPreviews(graph)
+
+  await db.setMeta('seesPreviews', true)
   await db.setMeta('deltaLink', res.deltaLink)
   await db.setMeta('lastSync', now())
   return changed
@@ -193,6 +200,7 @@ export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgre
 // After signing out, forget everything tied to that OneDrive so a later sign-in uploads all notes afresh.
 export async function resetSyncState() {
   for (const n of await db.getAll('notes')) if (n._remote || !n._dirty) await db.put('notes', { ...n, _remote: null, _dirty: true })
+  for (const p of await db.getAll('previews')) await db.put('previews', { ...p, _item: null })
   await db.setMeta('deltaLink', null)
   await db.setMeta('deletedNotes', [])
   await db.setMeta('deletedFiles', [])

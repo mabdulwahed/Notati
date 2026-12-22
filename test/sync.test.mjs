@@ -244,4 +244,39 @@ assert.equal((await db.get('notes', NID)).attachments.length, 1)
   assert.deepEqual(shown, [true, 'خبر', false])
 }
 
+// ---- link previews ----
+{
+  const A = new IDBFactory(), B = new IDBFactory()
+  const id = '88888888-0000-4000-8000-000000000001'
+  const T = (n) => `2026-03-01T00:00:0${n}.000Z`
+  const key = 'https://example.com/page'
+  const linked = { ...note(id, 'رابط', T(1)), body: `<p>${key}</p>` }
+  const stored = () => [...files.keys()].filter((p) => p.startsWith('links/'))
+  on(A); await db.put('notes', linked); await syncOnce(fakeGraph)
+  on(B); await syncOnce(fakeGraph)
+
+  // Found on A while B edits the note: B gets it and nothing looks like a conflict.
+  on(A); await db.put('previews', { key, title: 'صفحة', image: 'data:image/jpeg;base64,AA', _item: null }); await syncOnce(fakeGraph)
+  assert.equal(stored().length, 1)
+  on(B); await db.putNote({ ...await db.get('notes', id), title: 'معدّل', updatedAt: T(2), _dirty: true })
+  const count = (await db.getAll('notes')).length
+  assert.equal((await syncOnce(fakeGraph)).previews, true)
+  assert.equal((await db.get('previews', key)).title, 'صفحة')
+  assert.equal((await db.getAll('notes')).length, count)
+  assert.equal((await syncOnce(fakeGraph)).previews, false)
+
+  // A version without previews already read past the file.
+  await db.remove('previews', key); await db.setMeta('seesPreviews', false)
+  await syncOnce(fakeGraph)
+  assert.ok(await db.get('previews', key))
+
+  // It goes when the link does, on both devices, and comes back if a note still needs it.
+  await db.putNote({ ...await db.get('notes', id), body: '<p></p>', updatedAt: T(3), _dirty: true }); await syncOnce(fakeGraph)
+  assert.equal(stored().length, 0)
+  assert.equal(await db.get('previews', key), undefined)
+  on(A); await db.put('notes', { ...linked, id: '88888888-0000-4000-8000-000000000002', _dirty: true })
+  await syncOnce(fakeGraph)
+  assert.equal(stored().length, 1, 'another note on A still uses it')
+}
+
 console.log('sync engine: all scenarios passed')

@@ -84,19 +84,6 @@ public class ShareTargetPlugin extends Plugin {
         call.resolve(result);
     }
 
-    /** { url } gives { html }, the start of that web page, or nothing. The page itself can't read other sites. */
-    @PluginMethod
-    public void pageHead(PluginCall call) {
-        new Thread(() -> {
-            try {
-                String html = PageHead.read(call.getString("url"));
-                call.resolve(html == null ? new JSObject() : new JSObject().put("html", html));
-            } catch (IOException | RuntimeException e) {
-                call.reject("Could not read the page", e);
-            }
-        }).start();
-    }
-
     /** Deletes the copies once the page has stored them. */
     @PluginMethod
     public void done(PluginCall call) {

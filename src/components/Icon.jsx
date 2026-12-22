@@ -38,6 +38,9 @@ const paths = {
   alignRight: 'M4 6h16M10 10h10M4 14h16M10 18h10',
   clearFormat: 'M6 4h12M12 4l-3 16M4 20l16-16',
   textFormat: 'M5 20l5-14h1l5 14M7.5 14h6M17 20h4',
+  openLink: 'M11 5H4v15h15v-7M14 4h6v6M20 4l-9 9',
+  copy: 'M8 8h12v13H8zM16 8V3H4v13h4',
+  more: 'M12 5h.01M12 12h.01M12 19h.01',
   attach: 'M20 11.5l-8.5 8.5a5 5 0 0 1-7-7L13 4.5a3.5 3.5 0 0 1 5 5L9.5 18a2 2 0 0 1-3-3L14 7.5',
   image: 'M4 4h16v16H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01',
   folder: 'M3 6h6l2 2h10v11H3z',
@@ -85,11 +88,14 @@ const paths = {
   deleteForever: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11l4 5M14 11l-4 5',
 }
 
+const SCALE = { settings: 0.84 } // drawn to the edges of its box, so it would look larger than the others
+
 export default function Icon({ name, size = 22 }) {
+  const scale = SCALE[name] || 1
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={paths[name]} />
+      strokeWidth={1.8 / scale} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={paths[name]} transform={scale === 1 ? undefined : `translate(12 12) scale(${scale}) translate(-12 -12)`} />
     </svg>
   )
 }

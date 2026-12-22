@@ -22,6 +22,8 @@ import { useBack } from './back.js'
 import { useLongPress } from './longPress.js'
 import { listenForShares, pageTitle, setBarsTheme } from './native.js'
 import { findLinks, textToHtml } from './links.js'
+import { usePreviews } from './previews.js'
+import { editorLeaving, growFrom } from './morph.js'
 import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
@@ -30,7 +32,8 @@ const attIds = (notes) => notes.flatMap((n) => n.attachments.map((a) => a.id))
 
 // What the editor can change in a note.
 const changedFields = (a, b) => ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].filter((k) => a[k] !== b[k])
-  .concat(a.labels.join() === b.labels.join() ? [] : 'labels', attIds([a]).join() === attIds([b]).join() ? [] : 'attachments')
+  .concat(a.labels.join() === b.labels.join() ? [] : 'labels', attIds([a]).join() === attIds([b]).join() ? [] : 'attachments',
+    a.hiddenLinks?.join() === b.hiddenLinks?.join() ? [] : 'hiddenLinks')
 
 export default function App() {
   const [notes, setNotes] = useState([])
@@ -74,7 +77,9 @@ export default function App() {
   }, [])
 
   // Reload whatever the sync brought in from OneDrive.
+  const reloadPreviews = useRef()
   const reloadFromDb = useCallback(async (changed) => {
+    if (changed.previews) await reloadPreviews.current()
     if (changed.notes) {
       const list = await db.getAll('notes')
       setNotes(list)
@@ -88,6 +93,8 @@ export default function App() {
   }, [openNote])
   const sync = useSync({ lang, onChanged: reloadFromDb })
   const { requestSync, flushSync } = sync
+  const links = usePreviews(notes, requestSync)
+  reloadPreviews.current = links.reloadPreviews
 
   useEffect(() => {
     if (sync.account && sync.lastSync) freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e))
@@ -382,7 +389,8 @@ export default function App() {
   const dialogItem = dialog?.id ? (dialog.kind === 'folder' ? folderById : labelById)[dialog.id] : undefined
 
   const freshId = useRef() // the note the + button made, dropped if it is left empty
-  const newNote = () => {
+  const newNote = (e) => {
+    growFrom(e.currentTarget)
     const note = db.newNote({
       labels: view.type === 'label' ? [view.labelId] : [],
       folderId: view.type === 'folder' ? view.folderId : null,
@@ -421,11 +429,14 @@ export default function App() {
   }
 
   const closeEditor = async (draft) => {
+    const shrink = editorLeaving()
     setEditing(null)
-    const saved = notes.find((n) => n.id === draft.id)
-    if (saved && freshId.current === draft.id && isEmpty(draft)) return deleteForever([saved]) // typed, then cleared
-    await commitDraft(draft)
-    flushSync()
+    try {
+      const saved = notes.find((n) => n.id === draft.id)
+      if (saved && freshId.current === draft.id && isEmpty(draft)) return await deleteForever([saved]) // typed, then cleared
+      await commitDraft(draft)
+      flushSync()
+    } finally { shrink(draft.id) }
   }
 
   // Something shared from another app becomes a new note. It is saved in the inbox at once, so nothing is lost if the
@@ -477,10 +488,13 @@ export default function App() {
 
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
   const editorAction = async (kind, draft) => {
+    const shrink = editorLeaving()
     setEditing(null)
-    await commitDraft(draft)
-    const note = await db.get('notes', draft.id)
-    if (note) actions[kind](note)
+    try {
+      await commitDraft(draft)
+      const note = await db.get('notes', draft.id)
+      if (note) actions[kind](note)
+    } finally { shrink(draft.id) }
   }
 
   // A folder's theme recolours the page while that folder is open.
@@ -493,8 +507,8 @@ export default function App() {
   } : undefined
 
   const cardProps = {
-    labelById, folderById, folders, t, lang, actions, onOpen: openNote,
-    selectedIds, selecting, onSelect: toggleSelected,
+    labelById, folderById, folders, t, lang, actions, onOpen: (note, card) => { growFrom(card); openNote(note) },
+    selectedIds, selecting, onSelect: toggleSelected, previews: links.previews,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
 
@@ -626,7 +640,7 @@ export default function App() {
 
       {editing && (
         <NoteEditor key={editorKey} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
-          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} isNew={!notes.some((n) => n.id === editing.id)} />
+          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} previews={links.previews} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
       {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}
       {dialog === 'settings' && (
@@ -655,7 +669,7 @@ function NavSection({ icon, title, open, onToggle, children }) {
   return (
     <section className="nav-section">
       <button className="nav-section-head" onClick={onToggle} aria-expanded={open}>
-        <span className="nav-section-title"><Icon name={icon} size={18} /> {title}</span>
+        <span className="nav-section-title"><Icon name={icon} size={22} /> {title}</span>
         <Chevron open={open} />
       </button>
       {open && <div className="nav-section-body">{children}</div>}
@@ -663,7 +677,7 @@ function NavSection({ icon, title, open, onToggle, children }) {
   )
 }
 
-const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={18} /></span>
+const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={20} /></span>
 
 // `expanded` is set only for folders with subfolders. `onHold` runs on long press or right click.
 function NavItem({ icon, label, active, onClick, onHold, count, color, depth = 0, expanded, add }) {

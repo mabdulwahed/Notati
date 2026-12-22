@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { vibrateLongPress } from './native.js'
 
 const HOLD = 750 // longer than Android's own long press, which is easy to do by accident
 const SLOP = 10 // finger movement that means scrolling rather than holding
@@ -25,7 +26,10 @@ export function useLongPress(onTap, onHold) {
     cancel()
     if (press.current.held) return
     press.current.held = true
-    if (press.current.down) blockUntilLifted(['click', ...NATIVE]) // what opens under the finger is not pressed on lifting it
+    if (press.current.down) {
+      blockUntilLifted(['click', ...NATIVE]) // what opens under the finger is not pressed on lifting it
+      vibrateLongPress()
+    }
     onHold()
   }
   if (!onHold) return { onClick: onTap }
