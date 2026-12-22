@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../db.js'
-import { getAccount, getToken, signIn as msalSignIn, signOut as msalSignOut } from './auth.js'
+import { getAccount, getToken, onAuthChange, signIn as authSignIn, signOut as authSignOut } from './auth.js'
 import { createGraph } from './graph.js'
 import { syncOnce, resetSyncState } from './engine.js'
 
@@ -31,7 +31,12 @@ export function useSync({ lang, onChanged }) {
       if (Object.values(changed).some(Boolean)) await changedRef.current(changed)
     } catch (e) {
       console.error('sync failed', e)
-      setState((s) => ({ ...s, status: 'error', error: e.message }))
+      if (e.message === 'signed-out') {
+        // The saved sign-in is no longer valid: ask for a new one instead of failing on every sync.
+        await resetSyncState()
+        account.current = null
+        setState({ status: 'off', account: null, lastSync: null, error: null })
+      } else setState((s) => ({ ...s, status: 'error', error: e.message }))
     } finally {
       running.current = false
       if (again.current) { again.current = false; setTimeout(run, 300) }
@@ -40,7 +45,7 @@ export function useSync({ lang, onChanged }) {
 
   // Sign-in state (also completes a sign-in redirect).
   useEffect(() => {
-    (async () => {
+    const load = async () => {
       try {
         const acc = await getAccount()
         account.current = acc
@@ -54,7 +59,10 @@ export function useSync({ lang, onChanged }) {
         console.error('sign-in failed', e)
         setState((s) => ({ ...s, status: 'off', account: null, error: e.message }))
       }
-    })()
+    }
+    load()
+    // The Android app finishes signing in later, when the browser returns to it.
+    return onAuthChange((error) => (error ? setState((s) => ({ ...s, error: error.message })) : load()))
   }, [run])
 
   useEffect(() => {
@@ -72,9 +80,11 @@ export function useSync({ lang, onChanged }) {
     debounce.current = setTimeout(run, 2000)
   }, [run])
 
-  const signIn = useCallback(() => msalSignIn(), [])
+  const signIn = useCallback(async () => {
+    try { await authSignIn() } catch (e) { setState((s) => ({ ...s, error: e.message })) }
+  }, [])
   const signOut = useCallback(async () => {
-    await msalSignOut()
+    await authSignOut()
     await resetSyncState()
     account.current = null
     setState({ status: 'off', account: null, lastSync: null, error: null })

@@ -101,4 +101,20 @@ await syncOnce(fakeGraph)
 fakeGraph.delta = orig
 assert.deepEqual(await titles(), ['one-A (نسخة متعارضة)', 'one-B', 'three'])
 
+// 8. The UI keeps notes in memory without the sync markers of their latest upload. Saving such a copy
+// must not look like a conflict with our own upload, and deleting it must still remove the remote file.
+on(A)
+const id4 = '44444444-4444-4444-4444-444444444444'
+const stale = note(id4, 'four', '2026-12-22T13:00:00Z')
+await db.putNote(stale)
+await syncOnce(fakeGraph)
+await db.putNote({ ...stale, title: 'four, edited', updatedAt: '2026-12-22T13:01:00Z' })
+await syncOnce(fakeGraph)
+assert.deepEqual(await titles(), ['four, edited', 'one-A (نسخة متعارضة)', 'one-B', 'three'])
+assert.equal(files.get(`notes/${id4}.json`).data.title, 'four, edited')
+await recordNoteDeletion([stale]); await db.remove('notes', id4)
+await syncOnce(fakeGraph)
+assert.ok(!files.has(`notes/${id4}.json`))
+assert.deepEqual(await titles(), ['one-A (نسخة متعارضة)', 'one-B', 'three'])
+
 console.log('sync engine: all scenarios passed')

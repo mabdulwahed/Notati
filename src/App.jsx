@@ -13,6 +13,8 @@ import { flattenTree, childrenMap, ancestors } from './folders.js'
 import { useSync } from './sync/useSync.js'
 import { recordNoteDeletion, recordCollectionChange } from './sync/engine.js'
 import SyncButton from './components/SyncButton.jsx'
+import { useBack } from './back.js'
+import { setBarsTheme } from './native.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
@@ -66,9 +68,9 @@ export default function App() {
       const cutoff = Date.now() - db.TRASH_DAYS * 864e5
       const expired = n.filter((x) => x.trashed && x.trashedAt && Date.parse(x.trashedAt) < cutoff)
       if (expired.length) {
+        await recordNoteDeletion(expired)
         await db.removeMany('notes', expired.map((x) => x.id))
         await deleteFiles(attIds(expired))
-        await recordNoteDeletion(expired)
       }
       const expiredIds = new Set(expired.map((x) => x.id))
       const kept = []
@@ -93,6 +95,7 @@ export default function App() {
     localStorage.setItem('notati.theme', theme)
     localStorage.setItem('notati.layout', layout)
     localStorage.setItem('notati.sort', sort)
+    setBarsTheme(theme)
   }, [lang, theme, layout, sort, t.appName])
 
   useEffect(() => {
@@ -123,7 +126,7 @@ export default function App() {
       copy[i] = next
       return copy
     })
-    await db.put('notes', next)
+    await db.putNote(next)
     requestSync()
     return next
   }, [requestSync])
@@ -137,9 +140,9 @@ export default function App() {
   const deleteForever = useCallback(async (list) => {
     const ids = list.map((n) => n.id)
     setNotes((prev) => prev.filter((x) => !ids.includes(x.id)))
+    await recordNoteDeletion(list)
     await db.removeMany('notes', ids)
     await deleteUnusedFiles(attIds(list), ids)
-    await recordNoteDeletion(list)
     requestSync()
   }, [deleteUnusedFiles, requestSync])
 
@@ -254,6 +257,14 @@ export default function App() {
     return () => removeEventListener('keydown', onKey)
   }, [searchOpen, editing, dialog])
 
+  // Android's back button undoes one step at a time: dialog or menu, search, drawer, then back to the Inbox.
+  const narrow = innerWidth <= 900
+  useBack(view.type !== 'inbox', () => setView({ type: 'inbox' }))
+  useBack(drawerOpen && narrow, () => setDrawerOpen(false))
+  useBack(searchOpen, clearSearch)
+  useBack(sortOpen, () => setSortOpen(false))
+  useBack(!!dialog, () => setDialog(null))
+
   const counts = useMemo(() => {
     const c = { inbox: 0 }
     for (const n of notes) {
@@ -288,8 +299,8 @@ export default function App() {
 
   const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
-  const closeEditor = async (draft) => {
-    setEditing(null)
+  // Save the editor's draft if it differs from the stored note. Also used while the editor stays open.
+  const commitDraft = async (draft) => {
     const original = notes.find((n) => n.id === draft.id)
     if (!original) {
       if (!isEmpty(draft)) await saveNote(draft)
@@ -302,6 +313,11 @@ export default function App() {
       draft.labels.join() !== original.labels.join() ||
       draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()
     if (changed) await saveNote(draft)
+  }
+
+  const closeEditor = (draft) => {
+    setEditing(null)
+    return commitDraft(draft)
   }
 
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
@@ -462,7 +478,7 @@ export default function App() {
       )}
 
       {editing && (
-        <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor}
+        <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={commitDraft}
           onCreateLabel={labelOps.create} onAction={editorAction} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
       {dialog === 'labels' && (
