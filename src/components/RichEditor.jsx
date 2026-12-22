@@ -6,6 +6,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
 import { LinkTaps } from './LinkTaps.js'
+import { toUrl } from '../links.js'
 import { AttachmentNode } from './InlineAttachment.jsx'
 
 const extensions = (placeholder, canPaste) => [
@@ -65,7 +66,7 @@ export function Toolbar({ editor, t }) {
     const url = prompt(f.linkPrompt, prev)
     if (url === null) return
     if (!url.trim()) c().extendMarkRange('link').unsetLink().run()
-    else c().extendMarkRange('link').setLink({ href: url.trim() }).run()
+    else c().extendMarkRange('link').setLink({ href: toUrl(url) }).run()
   }
 
   const B = ({ on, label, onClick, children, disabled }) => (

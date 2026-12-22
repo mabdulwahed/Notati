@@ -22,10 +22,15 @@ import { useBack } from './back.js'
 import { useLongPress } from './longPress.js'
 import { listenForShares, pageTitle, setBarsTheme } from './native.js'
 import { findLinks, textToHtml } from './links.js'
+import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
 const attIds = (notes) => notes.flatMap((n) => n.attachments.map((a) => a.id))
+
+// What the editor can change in a note.
+const changedFields = (a, b) => ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].filter((k) => a[k] !== b[k])
+  .concat(a.labels.join() === b.labels.join() ? [] : 'labels', attIds([a]).join() === attIds([b]).join() ? [] : 'attachments')
 
 export default function App() {
   const [notes, setNotes] = useState([])
@@ -59,12 +64,28 @@ export default function App() {
   const snackTimer = useRef()
   const t = dictionaries[lang]
 
+  const openDraft = useRef(null) // gives the open editor's draft
+  const editBase = useRef(null) // the note as the open editor got it or last saved it
+  const [editorKey, setEditorKey] = useState(0)
+  const openNote = useCallback((note) => {
+    editBase.current = note
+    setEditorKey((k) => k + 1)
+    setEditing(note)
+  }, [])
+
   // Reload whatever the sync brought in from OneDrive.
   const reloadFromDb = useCallback(async (changed) => {
-    if (changed.notes) setNotes(await db.getAll('notes'))
+    if (changed.notes) {
+      const list = await db.getAll('notes')
+      setNotes(list)
+      // An open note that was not edited here shows the new text.
+      const draft = openDraft.current?.()
+      const latest = draft && list.find((n) => n.id === draft.id)
+      if (latest && !changedFields(editBase.current, draft).length && changedFields(editBase.current, latest).length) openNote(latest)
+    }
     if (changed.labels) setLabels((await db.getAll('labels')).sort(byName))
     if (changed.folders) setFolders((await db.getAll('folders')).sort(byName))
-  }, [])
+  }, [openNote])
   const sync = useSync({ lang, onChanged: reloadFromDb })
   const { requestSync, flushSync } = sync
 
@@ -72,23 +93,13 @@ export default function App() {
     if (sync.account && sync.lastSync) freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e))
   }, [sync.account, sync.lastSync])
 
-  // Load from IndexedDB, migrate alpha 0.1 notes, and purge trash older than 30 days.
+  // Load from IndexedDB and migrate notes of the first alpha.
   useEffect(() => {
     (async () => {
       navigator.storage?.persist?.() // ask the browser not to evict attachments
       const [n, l, f] = await Promise.all([db.getAll('notes'), db.getAll('labels'), db.getAll('folders')])
-      const cutoff = Date.now() - db.TRASH_DAYS * 864e5
-      const expired = n.filter((x) => x.trashed && x.trashedAt && Date.parse(x.trashedAt) < cutoff)
-      if (expired.length) {
-        await recordNoteDeletion(expired)
-        await db.removeMany('notes', expired.map((x) => x.id))
-        await db.removeVersions(expired.map((x) => x.id))
-        await deleteFiles(attIds(expired))
-        await recordFileDeletion(expired.flatMap((x) => x.attachments))
-      }
-      const expiredIds = new Set(expired.map((x) => x.id))
       const kept = []
-      for (const note of n.filter((x) => !expiredIds.has(x.id))) {
+      for (const note of n) {
         const migrated = db.migrateNote(note)
         if (migrated) await db.put('notes', migrated)
         kept.push(migrated || note)
@@ -158,6 +169,17 @@ export default function App() {
     await deleteUnusedFiles(stored.flatMap((n) => n.attachments), ids)
     requestSync()
   }, [deleteUnusedFiles, requestSync])
+
+  // Empty the trash of notes older than 30 days. With an account, only after a sync: one may have been restored elsewhere.
+  const canPurge = loaded && (sync.status === 'off' || sync.fresh)
+  useEffect(() => {
+    if (!canPurge) return
+    const cutoff = Date.now() - db.TRASH_DAYS * 864e5
+    db.getAll('notes').then((list) => {
+      const expired = list.filter((n) => n.trashed && n.trashedAt && Date.parse(n.trashedAt) < cutoff)
+      if (expired.length) return deleteForever(expired)
+    }).catch((e) => console.error('emptying the trash failed', e))
+  }, [canPurge, deleteForever])
 
   // Actions shared by cards and the editor. Each one offers undo where Keep does.
   const actions = useMemo(() => ({
@@ -232,6 +254,10 @@ export default function App() {
   const labelById = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l])), [labels])
   const folderById = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f])), [folders])
   const folderName = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f.name])), [folders])
+
+  // The open folder or label can be deleted on another device.
+  const viewGone = loaded && ((view.type === 'folder' && !folderById[view.folderId]) || (view.type === 'label' && !labelById[view.labelId]))
+  useEffect(() => { if (viewGone) setView({ type: 'inbox' }) }, [viewGone])
 
   // What the current view shows.
   const q = query.trim()
@@ -362,28 +388,36 @@ export default function App() {
       folderId: view.type === 'folder' ? view.folderId : null,
     })
     freshId.current = note.id
-    setEditing(note)
+    openNote(note)
   }
 
   const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
-  // Save the editor's draft if it differs from the stored note. Also used while the editor stays open.
+  // Save what was changed in the editor. Also used while it stays open. The rest of the note is taken as it is stored now,
+  // because a sync may have brought in changes from another device since the note was opened.
   const commitDraft = async (draft, options) => {
-    const original = notes.find((n) => n.id === draft.id)
-    if (!original) {
+    const base = editBase.current
+    const changes = changedFields(base, draft)
+    if (!changes.length) return
+    const stored = await db.get('notes', draft.id)
+    if (!stored) {
       if (!isEmpty(draft)) await saveNote(draft, options)
+      if (editBase.current === base) editBase.current = draft
       return
     }
-    // Attachments removed in the editor are deleted from the device when the note is saved.
-    const keep = new Set(draft.attachments.map((a) => a.id))
-    if (original.attachments.some((a) => !keep.has(a.id))) {
-      const stored = (await db.get('notes', draft.id)) || original
-      await deleteUnusedFiles(stored.attachments.filter((a) => !keep.has(a.id)), [draft.id])
+    const next = { ...stored, ...Object.fromEntries(changes.map((k) => [k, draft[k]])) }
+    if (changes.includes('body')) next.text = draft.text
+    if (changes.includes('attachments')) {
+      const [before, now] = [base, draft].map((n) => new Set(n.attachments.map((a) => a.id)))
+      const removed = stored.attachments.filter((a) => before.has(a.id) && !now.has(a.id))
+      const here = new Set(stored.attachments.map((a) => a.id))
+      next.attachments = [...stored.attachments.filter((a) => !removed.includes(a)), ...draft.attachments.filter((a) => !before.has(a.id) && !here.has(a.id))]
+      if (removed.length) await deleteUnusedFiles(removed, [draft.id])
     }
-    const changed = ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].some((k) => draft[k] !== original[k]) ||
-      draft.labels.join() !== original.labels.join() ||
-      draft.attachments.map((a) => a.id).join() !== original.attachments.map((a) => a.id).join()
-    if (changed) await saveNote(draft, options)
+    // Both texts were changed: the other device's goes into the history.
+    if (['title', 'body'].some((k) => changes.includes(k) && stored[k] !== base[k])) await db.keepVersion(stored)
+    await saveNote(next, options)
+    if (editBase.current === base) editBase.current = draft
   }
 
   const closeEditor = async (draft) => {
@@ -396,7 +430,6 @@ export default function App() {
 
   // Something shared from another app becomes a new note. It is saved in the inbox at once, so nothing is lost if the
   // app is left before a folder is chosen; the folder and the page's title are added when they are known.
-  const openDraft = useRef(null)
   const [sharing, setSharing] = useState(null) // the shared note that waits for a folder: { id, changes, title }
   const updateShared = async (share, changes) => {
     Object.assign(share.changes, changes)
@@ -415,7 +448,7 @@ export default function App() {
     if (!note) return
     clearSearch()
     setView(note.folderId ? { type: 'folder', folderId: note.folderId } : { type: 'inbox' })
-    setEditing(note)
+    openNote(note)
   }
   const addShared = async ({ title, text, files, failed }) => {
     if (openDraft.current) await commitDraft(openDraft.current())
@@ -443,11 +476,11 @@ export default function App() {
   useEffect(() => { if (loaded) return listenForShares((share) => addSharedRef.current(share)) }, [loaded])
 
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
-  const editorAction = (kind, draft) => {
+  const editorAction = async (kind, draft) => {
     setEditing(null)
-    const isNew = !notes.some((n) => n.id === draft.id)
-    if (isNew && isEmpty(draft)) return
-    actions[kind](draft)
+    await commitDraft(draft)
+    const note = await db.get('notes', draft.id)
+    if (note) actions[kind](note)
   }
 
   // A folder's theme recolours the page while that folder is open.
@@ -460,7 +493,7 @@ export default function App() {
   } : undefined
 
   const cardProps = {
-    labelById, folderById, folders, t, lang, actions, onOpen: setEditing,
+    labelById, folderById, folders, t, lang, actions, onOpen: openNote,
     selectedIds, selecting, onSelect: toggleSelected,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
@@ -533,7 +566,7 @@ export default function App() {
           <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
           <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
           <NavItem icon="settings" label={t.settings} onClick={() => { if (narrow) setDrawerOpen(false); setDialog('settings') }} />
-          <div className="drawer-foot">{sync.account ? t.alphaSynced : t.alpha}</div>
+          <div className="drawer-foot">{t.appName} {version.replace(/\.0$/, '')} · {sync.account ? t.notesSynced : t.notesLocal}</div>
         </div>
       </nav>
 
@@ -592,7 +625,7 @@ export default function App() {
       )}
 
       {editing && (
-        <NoteEditor key={editing.id} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
+        <NoteEditor key={editorKey} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
           onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} isNew={!notes.some((n) => n.id === editing.id)} />
       )}
       {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}

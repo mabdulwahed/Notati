@@ -112,10 +112,13 @@ function Progress({ done, total, lang }) {
 
 function DownloadDialog({ att, onClose, t, lang }) {
   const [done, setDone] = useState(0)
-  const cancel = () => { cancelDownload(att); onClose() }
-  useBack(true, cancel)
-  useEscape(cancel)
-  useEffect(() => { open(att, t, setDone).then(onClose) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useBack(true, onClose)
+  useEscape(onClose)
+  useEffect(() => {
+    let here = true
+    open(att, t, setDone).then(() => here && onClose())
+    return () => { here = false; cancelDownload(att) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="modal-backdrop center">
       <div className="dialog download" role="dialog" aria-modal="true" aria-label={t.fileLoading}>
@@ -123,7 +126,7 @@ function DownloadDialog({ att, onClose, t, lang }) {
         <p dir="auto">{att.name}</p>
         <Progress done={done} total={att.size} lang={lang} />
         <p className="menu-note">{t.fileTemporary}</p>
-        <div className="dialog-foot"><button className="text-btn" onClick={cancel}>{t.cancel}</button></div>
+        <div className="dialog-foot"><button className="text-btn" onClick={onClose}>{t.cancel}</button></div>
       </div>
     </div>
   )

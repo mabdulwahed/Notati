@@ -32,9 +32,15 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
 const OPENED = 'opened'
 const CHUNK = 3 * 1024 * 1024 // a multiple of 3, so the base64 pieces join without padding
 
-// Android apps can't read this app's database, so they are given a copy in the cache.
-const safeName = (name) => name.replace(/[\\/:*?"<>|%#\u0000-\u001f]/g, '_')
+const LONGEST = 80 // Android allows 255 bytes, and a letter can take three
+function safeName(name) {
+  const clean = name.replace(/[\\/:*?"<>|%#\u0000-\u001f]/g, '_').replace(/^\.+/, '_') || 'file'
+  if (clean.length <= LONGEST) return clean
+  const end = clean.match(/\.[^.]{1,8}$/)?.[0] || ''
+  return clean.slice(0, LONGEST - end.length) + end
+}
 
+// Android apps can't read this app's database, so they are given a copy in the cache.
 async function copyToCache(blob, name) {
   await Filesystem.rmdir({ path: OPENED, directory: Directory.Cache, recursive: true }).catch(() => {}) // the previous copy
   const file = { path: `${OPENED}/${safeName(name)}`, directory: Directory.Cache }

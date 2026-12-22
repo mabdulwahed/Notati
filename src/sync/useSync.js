@@ -13,9 +13,9 @@ export const TYPING = 15_000 // after the last change to a note that is still op
 // Runs sync on open and on return to the app, every 5 minutes while in view, after local changes, and when the network returns.
 // The status shows "syncing" only when the person asked for it or there is something to send.
 export function useSync({ lang, onChanged }) {
-  const [state, setState] = useState({ status: 'loading', account: null, lastSync: null, error: null, upload: null, waiting: 0 })
+  const [state, setState] = useState({ status: 'loading', account: null, lastSync: null, error: null, upload: null, waiting: 0, fresh: false }) // `fresh` once a sync has succeeded since the app started
   const account = useRef(null)
-  const running = useRef(false)
+  const running = useRef(null) // a promise while a sync is under way
   const again = useRef(false)
   const debounce = useRef(null) // the timer of a sync that is due
   const changedRef = useRef(onChanged)
@@ -33,16 +33,18 @@ export function useSync({ lang, onChanged }) {
       return
     }
     if (!navigator.onLine) { setState((s) => ({ ...s, status: 'offline' })); return }
-    running.current = true
+    let finished
+    running.current = new Promise((resolve) => { finished = resolve })
     try {
       if (manual || await hasLocalChanges()) setState((s) => ({ ...s, status: 'syncing' }))
       const changed = await syncOnce(graph, {
         lang: langRef.current,
         allowLarge: !(wifiOnly() && onCellular()),
         onProgress: (upload) => setState((s) => ({ ...s, upload })),
+        onPulled: (pulled) => changedRef.current(pulled),
       })
       const { waiting, ...rest } = changed
-      setState((s) => ({ ...s, status: 'idle', error: null, upload: null, waiting, lastSync: new Date().toISOString() }))
+      setState((s) => ({ ...s, status: 'idle', error: null, upload: null, waiting, fresh: true, lastSync: new Date().toISOString() }))
       if (Object.values(rest).some(Boolean)) await changedRef.current(rest)
     } catch (e) {
       console.error('sync failed', e)
@@ -53,7 +55,8 @@ export function useSync({ lang, onChanged }) {
         setState({ status: 'off', account: null, lastSync: null, error: null })
       } else setState((s) => ({ ...s, status: 'error', upload: null, error: e.message }))
     } finally {
-      running.current = false
+      running.current = null
+      finished()
       if (again.current) { again.current = false; setTimeout(run, 300) }
     }
   }, [])
@@ -86,9 +89,10 @@ export function useSync({ lang, onChanged }) {
     const onVisible = () => { if (document.visibilityState === 'visible' || debounce.current) run() }
     const onOnline = () => run()
     addEventListener('online', onOnline)
-    addEventListener('offline', () => setState((s) => (s.account ? { ...s, status: 'offline' } : s)))
+    const onOffline = () => setState((s) => (s.account ? { ...s, status: 'offline' } : s))
+    addEventListener('offline', onOffline)
     document.addEventListener('visibilitychange', onVisible)
-    return () => { clearInterval(tick); removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { clearInterval(tick); removeEventListener('online', onOnline); removeEventListener('offline', onOffline); document.removeEventListener('visibilitychange', onVisible) }
   }, [run])
 
   // Called after every local save.
@@ -105,9 +109,10 @@ export function useSync({ lang, onChanged }) {
     try { await authSignIn() } catch (e) { setState((s) => ({ ...s, error: e.message })) }
   }, [])
   const signOut = useCallback(async () => {
+    account.current = null // no new sync starts
     await authSignOut()
+    await running.current // one under way would write that account's markers again
     await resetSyncState()
-    account.current = null
     setState({ status: 'off', account: null, lastSync: null, error: null })
   }, [])
 

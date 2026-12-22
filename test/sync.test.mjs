@@ -183,4 +183,65 @@ on(B); await syncOnce(fakeGraph)
 assert.equal(await db.get('files', 'att-video'), undefined)
 assert.equal((await db.get('notes', NID)).attachments.length, 1)
 
+// Changes made here while a sync is waiting for the network are kept.
+{
+  const during = (method, when, action) => { // runs `action` once, inside a call to the fake OneDrive
+    const original = fakeGraph[method]
+    fakeGraph[method] = async function (...args) {
+      const result = await original.apply(this, args)
+      if (when(...args)) { fakeGraph[method] = original; await action() }
+      return result
+    }
+  }
+  const C = new IDBFactory(), D = new IDBFactory()
+  const id = '99999999-0000-4000-8000-000000000001'
+  const T = (n) => `2026-02-01T00:00:0${n}.000Z`
+  on(C); await db.put('notes', note(id, 'أصل', T(1))); await syncOnce(fakeGraph)
+  on(D); await syncOnce(fakeGraph)
+  assert.equal((await db.get('notes', id)).title, 'أصل')
+
+  // Edited on D while C's newer text is on its way: both texts stay.
+  on(C); await db.putNote({ ...await db.get('notes', id), title: 'من C', updatedAt: T(3), _dirty: true }); await syncOnce(fakeGraph)
+  on(D)
+  during('readJson', (item) => item.name === `${id}.json`, async () => db.putNote({ ...await db.get('notes', id), title: 'من D', updatedAt: T(4), _dirty: true }))
+  await syncOnce(fakeGraph)
+  assert.equal((await db.get('notes', id)).title, 'من D')
+  assert.ok((await titles()).includes('من C (نسخة متعارضة)'), 'the text of the other device is kept as a copy')
+
+  // A change that keeps the note's date (such as undo) while it uploads still goes up on the next sync.
+  await db.putNote({ ...await db.get('notes', id), title: 'رفع', updatedAt: T(5), _dirty: true })
+  during('writeJson', (p) => p === `notes/${id}.json`, async () => db.putNote({ ...await db.get('notes', id), color: 'blue', _dirty: true }))
+  await syncOnce(fakeGraph)
+  assert.equal((await db.get('notes', id))._dirty, true)
+  await syncOnce(fakeGraph)
+  assert.equal(files.get(`notes/${id}.json`).data.color, 'blue')
+  assert.equal((await db.get('notes', id))._dirty, false)
+
+  // A label renamed while the lists are merged keeps its new name, and it goes up on the next sync.
+  await db.put('labels', { id: 'race', name: 'قديم', updatedAt: T(1) }); await recordCollectionChange('labels')
+  during('writeJson', (p) => p === 'labels.json', async () => { await db.put('labels', { id: 'race', name: 'جديد', updatedAt: T(2) }); await recordCollectionChange('labels') })
+  await syncOnce(fakeGraph)
+  assert.equal((await db.get('labels', 'race')).name, 'جديد')
+  await syncOnce(fakeGraph)
+  assert.equal(files.get('labels.json').data.items.find((l) => l.id === 'race').name, 'جديد')
+
+  // A note deleted forever while others are being deleted in OneDrive is not forgotten.
+  const [x, y] = [2, 3].map((n) => `99999999-0000-4000-8000-00000000000${n}`)
+  for (const n of [x, y]) await db.put('notes', note(n, n, T(1)))
+  await syncOnce(fakeGraph)
+  const forget = async (n) => { await recordNoteDeletion([await db.get('notes', n)]); await db.remove('notes', n) }
+  await forget(x)
+  during('remove', () => true, () => forget(y))
+  await syncOnce(fakeGraph)
+  await syncOnce(fakeGraph)
+  assert.ok(!files.has(`notes/${x}.json`) && !files.has(`notes/${y}.json`), 'both are gone from OneDrive')
+
+  // News is shown before uploads begin.
+  on(C); await syncOnce(fakeGraph); await db.putNote({ ...await db.get('notes', id), title: 'خبر', updatedAt: T(9), _dirty: true }); await syncOnce(fakeGraph)
+  on(D); await db.put('notes', note('99999999-0000-4000-8000-000000000004', 'رفع لاحق', T(1)))
+  let shown = null
+  await syncOnce(fakeGraph, { onPulled: async (changed) => { shown = [changed.notes, (await db.get('notes', id)).title, files.has('notes/99999999-0000-4000-8000-000000000004.json')] } })
+  assert.deepEqual(shown, [true, 'خبر', false])
+}
+
 console.log('sync engine: all scenarios passed')

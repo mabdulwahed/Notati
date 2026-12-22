@@ -1,14 +1,14 @@
-// Attachment bytes in OneDrive: Apps/Notati/attachments/<note-id>/<original name> (Notati-structure.md, section 4).
+// Attachment bytes in OneDrive: Apps/Notati/attachments/<note-id>/<original name>.
 // An attachment record carries { uploaded, driveItemId } once its bytes are in OneDrive.
 import * as db from '../db.js'
 
 const SMALL = 4 * 1024 * 1024 // simple upload limit
 const CHUNK = 320 * 1024 * 10 // upload sessions need multiples of 320 KiB
-export const LARGE = 10 * 1024 * 1024 // with "Wi-Fi only", videos and files above this wait for Wi-Fi
+const LARGE = 10 * 1024 * 1024 // with "Wi-Fi only", videos and files above this wait for Wi-Fi
 
 export const wifiOnly = () => (globalThis.localStorage?.getItem('notati.wifiOnly') ?? '1') === '1'
 export const onCellular = () => globalThis.navigator?.connection?.type === 'cellular'
-export const mustWait = (att) => att.type === 'video' || att.size > LARGE
+const mustWait = (att) => att.type === 'video' || att.size > LARGE
 
 const cleanName = (name) => name.replace(/["*:<>?/\\|]/g, '_').replace(/[. ]+$/, '') || 'file'
 
@@ -67,14 +67,16 @@ export async function uploadPending(graph, { allowLarge = true, onProgress } = {
         known.set(att.id, itemId)
         result.uploaded++
       }
-      const latest = await db.get('notes', note.id)
-      if (!latest?.attachments.some((a) => a.id === att.id)) {
+      let found = false
+      await db.update('notes', note.id, (latest) => {
+        found = !!latest?.attachments.some((a) => a.id === att.id)
+        if (!found) return undefined
+        return { ...latest, _dirty: true, attachments: latest.attachments.map((a) => (a.id === att.id ? { ...a, uploaded: true, driveItemId: itemId } : a)) }
+      })
+      if (!found) {
         // Removed while uploading: don't leave an orphan in OneDrive.
-        if (![...(await db.getAll('notes'))].some((n) => n.attachments.some((a) => a.id === att.id))) await graph.remove(itemId)
-        continue
+        if (!(await db.getAll('notes')).some((n) => n.attachments.some((a) => a.id === att.id))) await graph.remove(itemId)
       }
-      const attachments = latest.attachments.map((a) => (a.id === att.id ? { ...a, uploaded: true, driveItemId: itemId } : a))
-      await db.put('notes', { ...latest, attachments, _dirty: true })
     }
   }
   return result
@@ -84,7 +86,7 @@ export async function uploadPending(graph, { allowLarge = true, onProgress } = {
 export async function recordFileDeletion(attachments) {
   const ids = attachments.filter((a) => a.uploaded && a.driveItemId).map((a) => a.driveItemId)
   if (!ids.length) return
-  await db.setMeta('deletedFiles', [...(await db.getMeta('deletedFiles', [])), ...ids])
+  await db.updateMeta('deletedFiles', (list) => [...list, ...ids], [])
 }
 
 export async function pushFileDeletions(graph) {
@@ -92,7 +94,8 @@ export async function pushFileDeletions(graph) {
   if (!pending.length) return
   const inUse = new Set((await db.getAll('notes')).flatMap((n) => n.attachments.map((a) => a.driveItemId)).filter(Boolean))
   for (const id of pending) if (!inUse.has(id)) await graph.remove(id)
-  await db.setMeta('deletedFiles', [])
+  const done = new Set(pending)
+  await db.updateMeta('deletedFiles', (list) => list.filter((id) => !done.has(id)), [])
 }
 
 // After a note changed on another device, drop local bytes of attachments that no note uses any more.
@@ -114,8 +117,7 @@ export function ensureLocal(graph, att, which) {
       let blob = which === 'thumb' ? await graph.thumbnail(att.driveItemId) : await graph.download(att.driveItemId)
       if (!blob) return null
       if (which === 'blob' && blob.type !== att.mime) blob = new Blob([blob], { type: att.mime })
-      const cur = (await db.get('files', att.id)) || { id: att.id, blob: null, thumb: null }
-      await db.put('files', { ...cur, [which]: blob })
+      await db.update('files', att.id, (cur) => ({ ...(cur || { id: att.id, blob: null, thumb: null }), [which]: blob }))
       return blob
     })().finally(() => inflight.delete(key)))
   }

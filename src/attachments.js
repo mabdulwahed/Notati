@@ -7,7 +7,7 @@ import { makeThumb } from './thumbs.js'
 
 const kindOf = (mime) => (mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'file')
 
-// Store picked files on the device and return attachment records (Notati-structure.md, section 3).
+// Store picked files on the device and return attachment records.
 export async function addFiles(files) {
   const out = []
   for (const file of files) {
@@ -24,7 +24,7 @@ export async function addFiles(files) {
 export const deleteFiles = (ids) => (ids.length ? db.removeMany('files', ids) : Promise.resolve())
 
 // Bytes of an attachment, fetched from OneDrive when they are not on this device yet (null if unavailable).
-export const getFileBlob = (att, which) => ensureLocal(graph, att, which).catch((e) => { console.warn('attachment fetch failed', e); return null })
+const getFileBlob = (att, which) => ensureLocal(graph, att, which).catch((e) => { console.warn('attachment fetch failed', e); return null })
 
 // The full file, only if it is already on this device.
 const localBlob = async (att) => (await db.get('files', att.id))?.blob || null
@@ -53,7 +53,7 @@ async function fetchTemp(att, d) {
   return uri
 }
 
-export async function getTempFile(att, onProgress) {
+async function getTempFile(att, onProgress) {
   let d = downloads.get(att.id)
   if (!d) {
     d = { listeners: new Set(), cancelled: false }
@@ -86,7 +86,7 @@ export async function freeKeptDownloads() {
       const rec = await db.get('files', att.id)
       if (!rec?.blob || rec.blob instanceof File) continue
       const item = await graph.item(att.driveItemId).catch((e) => { if (e.status === 404) return null; throw e })
-      if (item?.size === rec.blob.size) await db.put('files', { ...rec, blob: null })
+      if (item?.size === rec.blob.size) await db.update('files', att.id, (cur) => cur && { ...cur, blob: null })
     }
   }
   await db.setMeta('freedAbove', limit)
@@ -135,8 +135,9 @@ export async function openFile(att, onProgress = () => {}) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  // Browsers can show PDFs, text and media; everything else downloads with its original name.
-  if (!/^(application\/pdf|text\/|image\/|video\/|audio\/)/.test(att.mime)) a.download = att.name
+  // Browsers can show PDFs, plain text and media. Everything else downloads with its original name: a web page or an SVG
+  // opened here would run its scripts as part of this app.
+  if (!/^(application\/pdf|text\/plain|image\/(?!svg)|video\/|audio\/)/.test(att.mime)) a.download = att.name
   a.target = '_blank'
   a.rel = 'noopener'
   a.click()

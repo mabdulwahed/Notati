@@ -31,6 +31,13 @@ export function splitLinks(text) {
 const lineToHtml = (line) => splitLinks(line).map((p) => (p.url ? `<a href="${escape(p.url)}">${escape(p.text)}</a>` : escape(p.text))).join('')
 export const textToHtml = (text) => text.trim().split(/\r?\n/).map((line) => `<p>${lineToHtml(line)}</p>`).join('')
 
+// An address as someone types it: "example.com" and "me@example.com" work too.
+export function toUrl(text) {
+  const s = text.trim()
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(s)) return s
+  return /^[^\s/@]+@[^\s/@]+$/.test(s) ? `mailto:${s}` : `https://${s}`
+}
+
 // Opens in a new tab, or on Android in the browser or the app that handles the address.
 export function openLink(url) {
   if (!URL.canParse(url) || !['http:', 'https:', 'mailto:', 'tel:'].includes(new URL(url).protocol)) return
