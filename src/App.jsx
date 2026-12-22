@@ -669,7 +669,7 @@ function NavSection({ icon, title, open, onToggle, children }) {
   return (
     <section className="nav-section">
       <button className="nav-section-head" onClick={onToggle} aria-expanded={open}>
-        <span className="nav-section-title"><Icon name={icon} size={18} /> {title}</span>
+        <span className="nav-section-title"><Icon name={icon} size={22} /> {title}</span>
         <Chevron open={open} />
       </button>
       {open && <div className="nav-section-body">{children}</div>}
@@ -677,7 +677,7 @@ function NavSection({ icon, title, open, onToggle, children }) {
   )
 }
 
-const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={18} /></span>
+const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={20} /></span>
 
 // `expanded` is set only for folders with subfolders. `onHold` runs on long press or right click.
 function NavItem({ icon, label, active, onClick, onHold, count, color, depth = 0, expanded, add }) {

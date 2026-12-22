@@ -88,11 +88,14 @@ const paths = {
   deleteForever: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11l4 5M14 11l-4 5',
 }
 
+const SCALE = { settings: 0.84 } // drawn to the edges of its box, so it would look larger than the others
+
 export default function Icon({ name, size = 22 }) {
+  const scale = SCALE[name] || 1
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={paths[name]} />
+      strokeWidth={1.8 / scale} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={paths[name]} transform={scale === 1 ? undefined : `translate(12 12) scale(${scale}) translate(-12 -12)`} />
     </svg>
   )
 }
