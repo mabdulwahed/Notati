@@ -178,7 +178,7 @@ button { cursor: pointer; background: none; border: 0; }
   border-radius: 16px; box-shadow: var(--shadow-lg); padding: 8px;
 }
 .card-popover { bottom: 44px; inset-inline-end: 8px; }
-.editor-popover { bottom: 76px; inset-inline-start: 12px; }
+.editor-popover { bottom: 60px; inset-inline-start: 12px; }
 .color-picker { display: flex; gap: 6px; flex-wrap: wrap; max-width: 260px; }
 .swatch {
   width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; color: var(--text);
@@ -220,9 +220,7 @@ button { cursor: pointer; background: none; border: 0; }
 .editor .chips { padding: 0 24px; }
 .edited { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; padding: 4px 24px; border-radius: 8px; font-size: .85rem; color: var(--muted); }
 @media (hover: hover) { .edited:hover { background: var(--hover); } }
-.editor-foot { display: flex; justify-content: space-between; align-items: center; height: 72px; padding: 0 8px; flex: none; background: color-mix(in srgb, var(--text) 5%, transparent); }
-.editor-add { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; flex: none; background: var(--fab); color: var(--on-fab); }
-.editor-tools { display: flex; gap: 2px; }
+.editor-foot { display: flex; align-items: center; gap: 2px; height: 56px; padding: 0 4px; flex: none; background: color-mix(in srgb, var(--text) 5%, transparent); }
 
 .dialog {
   width: min(340px, 100%); background: var(--surface-high); border-radius: 28px; box-shadow: var(--shadow-lg); padding: 24px 16px 12px; animation: pop .25s var(--ease);
@@ -308,8 +306,7 @@ button { cursor: pointer; background: none; border: 0; }
 .rich-preview h2 { font-size: 1.05rem; }
 
 .format-bar {
-  display: flex; align-items: center; gap: 2px; padding: 4px 8px; overflow-x: auto; scrollbar-width: none;
-  border-top: 1px solid var(--border);
+  display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none;
 }
 .format-bar::-webkit-scrollbar { display: none; }
 .fmt-btn { min-width: 34px; height: 34px; padding: 0 6px; border-radius: 8px; display: inline-grid; place-items: center; color: var(--muted); flex-shrink: 0; font-size: .85rem; }
@@ -322,7 +319,6 @@ button { cursor: pointer; background: none; border: 0; }
 .editor { overflow: hidden; }
 .editor-scroll { overflow-y: auto; flex: 1; min-height: 0; }
 .editor-body { max-height: none; overflow: visible; }
-.editor-tools { flex-wrap: wrap; }
 .busy-bar { padding: 6px 16px; font-size: .85rem; color: var(--accent); }
 .drop-overlay {
   position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 8px;
@@ -386,10 +382,6 @@ button { cursor: pointer; background: none; border: 0; }
 .att-count, .att-count span { display: inline-flex; align-items: center; gap: 4px; }
 .att-count { gap: 12px; color: var(--muted); font-size: .85rem; margin-bottom: 6px; }
 
-@media (max-width: 640px) {
-  .editor-tools .icon-btn { width: 40px; height: 40px; }
-  .editor-foot { align-items: flex-end; }
-}
 
 /* A list item takes the direction of its own text (dir="auto" on the item skips the inner paragraph). */
 li:has(> p:first-child:dir(rtl)), ul[data-type='taskList'] > li:has(> div > p:dir(rtl)) { direction: rtl; }
@@ -403,11 +395,6 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
 [dir='rtl'] .rich-preview li:has(> p:first-child:empty),
 [dir='rtl'] .rich-preview ul[data-type='taskList'] > li:has(> div > p:empty) { direction: rtl; }
 
-@media (max-width: 640px) {
-  .editor-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .editor-tools::-webkit-scrollbar { display: none; }
-  .editor-foot { align-items: center; gap: 4px; }
-}
 
 /* ---- Folder icons and label colours ---- */
 .label-chip { --lc: #7d8582; background: color-mix(in srgb, var(--lc) 16%, transparent); border-color: color-mix(in srgb, var(--lc) 45%, transparent); }
@@ -642,7 +629,7 @@ body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right,
   .snackbar { bottom: calc(96px + var(--safe-bottom)); }
   .modal-backdrop:has(> .editor), .modal-backdrop.sheet { padding: 0; }
   .editor { max-height: 100dvh; padding-block: var(--safe-top) var(--safe-bottom); }
-  .editor-popover { bottom: calc(76px + var(--safe-bottom)); }
+  .editor-popover { bottom: calc(60px + var(--safe-bottom)); }
 }
 
 /* Phase 3: attachments in OneDrive */
@@ -694,7 +681,7 @@ body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right,
 
 /* ---- Touch screens: everything tappable is at least 48px, the size Android asks for ---- */
 @media (any-pointer: coarse) {
-  .icon-btn, .icon-btn.small, .editor-tools .icon-btn { width: 48px; height: 48px; }
+  .icon-btn, .icon-btn.small { width: 48px; height: 48px; }
   .fmt-btn { min-width: 48px; height: 48px; }
   .search { padding-inline-end: 4px; }
   .text-btn, .picker-row, .check-row, .create-label { min-height: 48px; }

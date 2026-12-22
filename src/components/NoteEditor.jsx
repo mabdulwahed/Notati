@@ -18,7 +18,7 @@ import { useBack } from '../back.js'
 export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft }) {
   const [draft, setDraft] = useState(note)
   const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add' | 'history'
-  const [showFormat, setShowFormat] = useState(() => localStorage.getItem('notati.formatBar') === '1')
+  const [showFormat, setShowFormat] = useState(false) // formatting takes the place of the other tools
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef()
@@ -52,8 +52,6 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     const timer = setTimeout(() => autosaveRef.current(draftRef.current), 1000)
     return () => clearTimeout(timer)
   }, [draft, note, readOnly])
-
-  useEffect(() => { localStorage.setItem('notati.formatBar', showFormat ? '1' : '0') }, [showFormat])
 
   useEffect(() => {
     const onKey = (e) => {
@@ -122,6 +120,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const folder = folders.find((f) => f.id === draft.folderId)
   const edited = new Date(note.updatedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })
   const togglePopover = (name) => (e) => { e.stopPropagation(); setPopover(popover === name ? null : name) }
+  const keepFocus = (e) => e.preventDefault() // the keyboard stays open while the bar changes
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -171,17 +170,23 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
             </button>
           )}
         </div>
-        {showFormat && !readOnly && editor && <Toolbar editor={editor} t={t} />}
         {busy && <div className="busy-bar">{t.attaching}</div>}
         {!readOnly && (
           <div className="editor-foot">
-            <div className="editor-tools">
-              <button className={`icon-btn ${showFormat ? 'on' : ''}`} onClick={() => setShowFormat((s) => !s)} title={t.textFormat} aria-label={t.textFormat} aria-pressed={showFormat}><Icon name="textFormat" /></button>
-              <button className="icon-btn" onClick={togglePopover('color')} title={t.color} aria-label={t.color}><Icon name="palette" /></button>
-              <button className="icon-btn" onClick={togglePopover('folder')} title={t.moveTo} aria-label={t.moveTo}><Icon name="folderMove" /></button>
-              <button className="icon-btn" onClick={togglePopover('labels')} title={t.addLabel} aria-label={t.addLabel}><Icon name="label" /></button>
-            </div>
-            <button className="editor-add" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('add') }} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>
+            {showFormat && editor ? (
+              <>
+                <button className="icon-btn" onMouseDown={keepFocus} onClick={() => setShowFormat(false)} title={t.backToTools} aria-label={t.backToTools}><Icon name="close" /></button>
+                <Toolbar editor={editor} t={t} />
+              </>
+            ) : (
+              <>
+                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('add') }} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>
+                <button className="icon-btn" onMouseDown={keepFocus} onClick={() => setShowFormat(true)} title={t.textFormat} aria-label={t.textFormat}><Icon name="textFormat" /></button>
+                <button className="icon-btn" onClick={togglePopover('color')} title={t.color} aria-label={t.color}><Icon name="palette" /></button>
+                <button className="icon-btn" onClick={togglePopover('folder')} title={t.moveTo} aria-label={t.moveTo}><Icon name="folderMove" /></button>
+                <button className="icon-btn" onClick={togglePopover('labels')} title={t.addLabel} aria-label={t.addLabel}><Icon name="label" /></button>
+              </>
+            )}
           </div>
         )}
         <input ref={mediaInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => pick(e.target)} />

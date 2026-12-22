@@ -100,6 +100,7 @@ const ar = {
   attachmentGone: 'أُزيل هذا المرفق',
   download: 'فتح أو تنزيل',
   textFormat: 'تنسيق النص',
+  backToTools: 'العودة إلى الأدوات',
   dropHere: 'أفلت الملفات هنا لإرفاقها',
   attaching: 'جارٍ حفظ المرفقات…',
   format: {
@@ -275,6 +276,7 @@ const en = {
   attachmentGone: 'This attachment was removed',
   download: 'Open or download',
   textFormat: 'Text formatting',
+  backToTools: 'Back to tools',
   dropHere: 'Drop files here to attach them',
   attaching: 'Saving attachments…',
   format: {
