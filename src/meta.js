@@ -80,6 +80,14 @@ export function applyFonts(ar, en) {
   document.documentElement.style.setProperty('--font', [en, ar].map((f) => (f === SYSTEM ? 'system-ui' : `'${f}'`)).join(', ') + ', system-ui, sans-serif')
 }
 
+// The list view is now rows grouped by date. Show it once to those who have the earlier look saved.
+export function adoptRows() {
+  if (localStorage.getItem('notati.rows')) return
+  localStorage.setItem('notati.rows', '1')
+  localStorage.setItem('notati.layout', 'list')
+  if (localStorage.getItem('notati.preview') === 'medium') localStorage.setItem('notati.preview', 'short') // the old default
+}
+
 export const PREVIEWS = ['title', 'short', 'medium', 'full']
 export const SORTS = ['updated', 'createdNew', 'createdOld', 'title']
 export const sorters = {
