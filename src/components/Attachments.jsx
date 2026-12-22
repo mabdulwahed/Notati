@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
 import { useFileUrl, openFile, formatSize } from '../attachments.js'
+import { useBack } from '../back.js'
+
+const open = (att, t) => openFile(att).catch((e) => { console.error('open file failed', e); alert(t.openFailed) })
 
 export function Thumb({ att, className = '' }) {
   const url = useFileUrl(att.id, 'thumb')
@@ -35,7 +38,7 @@ export function AttachmentPanel({ attachments, onRemove, readOnly, t, lang }) {
       )}
       {files.map((a) => (
         <div key={a.id} className="file-row">
-          <button className="file-open" onClick={() => openFile(a)} title={t.download}>
+          <button className="file-open" onClick={() => open(a, t)} title={t.download}>
             <span className="file-icon"><Icon name="file" size={20} /><small>{a.name.split('.').pop().slice(0, 4).toUpperCase()}</small></span>
             <span className="file-meta"><span className="file-name" dir="auto">{a.name}</span><small>{formatSize(a.size, lang)}</small></span>
           </button>
@@ -51,11 +54,12 @@ export function AttachmentPanel({ attachments, onRemove, readOnly, t, lang }) {
 
 function Lightbox({ att, onClose, t }) {
   const url = useFileUrl(att.id, 'blob')
+  useBack(true, onClose)
   return (
     <div className="lightbox" onClick={onClose} role="dialog" aria-modal="true" aria-label={att.name}>
       <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
         <span dir="auto">{att.name}</span>
-        <button className="icon-btn" onClick={() => openFile(att)} title={t.download} aria-label={t.download}><Icon name="download" /></button>
+        <button className="icon-btn" onClick={() => open(att, t)} title={t.download} aria-label={t.download}><Icon name="download" /></button>
         <button className="icon-btn" onClick={onClose} title={t.close} aria-label={t.close}><Icon name="close" /></button>
       </div>
       {url && (att.type === 'video'

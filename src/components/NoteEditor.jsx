@@ -8,8 +8,9 @@ import { AttachmentPanel } from './Attachments.jsx'
 import { addFiles } from '../attachments.js'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
+import { useBack } from '../back.js'
 
-export default function NoteEditor({ note, labels, folders, t, lang, onClose, onCreateLabel, onAction, isNew }) {
+export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew }) {
   const [draft, setDraft] = useState(note)
   const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder'
   const [showFormat, setShowFormat] = useState(() => localStorage.getItem('notati.formatBar') === '1')
@@ -22,6 +23,19 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const readOnly = note.trashed
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const close = () => { if (!busy) onClose(draftRef.current) }
+
+  useBack(true, close)
+  useBack(!!popover, () => setPopover(null))
+
+  // The system can end a phone app once it is in the background, so save the draft whenever the page is hidden.
+  const autosaveRef = useRef(onAutosave)
+  autosaveRef.current = onAutosave
+  useEffect(() => {
+    if (readOnly) return
+    const onHide = () => { if (document.visibilityState === 'hidden') autosaveRef.current(draftRef.current) }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [readOnly])
 
   useEffect(() => { localStorage.setItem('notati.formatBar', showFormat ? '1' : '0') }, [showFormat])
 

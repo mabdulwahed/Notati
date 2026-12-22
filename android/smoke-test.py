@@ -1,0 +1,113 @@
+"""Drives the installed app through adb: python3 android/smoke-test.py <apk>. Screenshots and the log go to smoke-test/."""
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+APP = 'io.github.mabdulwahed.notati'
+OUT = 'smoke-test'
+NOTE = 'smoketest'
+
+
+def adb(*args, check=True):
+    return subprocess.run(['adb', *args], check=check, capture_output=True, text=True).stdout
+
+
+def shot(name):
+    with open(f'{OUT}/{name}.png', 'wb') as f:
+        subprocess.run(['adb', 'exec-out', 'screencap', '-p'], check=True, stdout=f)
+
+
+def find(text):
+    """Centre of the first on-screen element whose text or description contains `text`, or None."""
+    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
+    try:
+        root = ET.fromstring(adb('exec-out', 'cat', '/sdcard/ui.xml', check=False))
+    except ET.ParseError:
+        return None
+    for node in root.iter('node'):
+        if text in node.get('text', '') or text in node.get('content-desc', ''):
+            x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
+            return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def wait_for(text, present=True, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        at = find(text)
+        if bool(at) == present:
+            return at
+        time.sleep(1)
+    raise AssertionError(f'{text!r} {"did not appear" if present else "is still on screen"}')
+
+
+def tap(text):
+    adb('shell', 'input', 'tap', *map(str, wait_for(text)))
+    time.sleep(1)
+
+
+def back():
+    adb('shell', 'input', 'keyevent', 'BACK')
+    time.sleep(1)
+
+
+def launch():
+    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.MainActivity')
+    wait_for('ملاحظة جديدة')
+
+
+def in_front():
+    return APP in adb('shell', 'dumpsys activity activities | grep -m1 ResumedActivity', check=False)
+
+
+def run(apk):
+    adb('install', apk)
+    adb('logcat', '-c')
+    launch()
+    shot('1-home')
+
+    # The draft is saved when the app goes to the background, even though the editor is still open.
+    tap('ملاحظة جديدة')
+    adb('shell', 'input', 'text', NOTE)
+    time.sleep(1)
+    shot('2-editor')
+    adb('shell', 'input', 'keyevent', 'HOME')
+    time.sleep(3)
+    adb('shell', 'am', 'force-stop', APP)
+    launch()
+    wait_for(NOTE)
+    shot('3-note-kept')
+
+    # Back closes the settings dialog, then leaves the app.
+    tap('الإعدادات')
+    wait_for('تسجيل الدخول بحساب مايكروسوفت')
+    shot('4-settings')
+    back()
+    wait_for('تسجيل الدخول بحساب مايكروسوفت', present=False)
+    assert in_front(), 'back left the app instead of closing the dialog'
+    back()
+    assert not in_front(), 'back on the home screen should leave the app'
+
+    # The sign-in link returns to the app, which ignores one it did not ask for.
+    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-c', 'android.intent.category.BROWSABLE',
+        '-d', 'msal21cf10f9-cacd-4c41-aad1-da6b54245403://auth?code=x')
+    wait_for(NOTE)
+    assert in_front(), 'the sign-in link did not open the app'
+
+    log = adb('logcat', '-d')
+    assert f'Process: {APP}' not in log, 'the app crashed'
+
+
+os.makedirs(OUT, exist_ok=True)
+try:
+    run(sys.argv[1])
+    print('smoke test passed')
+except BaseException:
+    shot('failure')
+    raise
+finally:
+    with open(f'{OUT}/logcat.txt', 'w') as f:
+        f.write(adb('logcat', '-d', check=False))

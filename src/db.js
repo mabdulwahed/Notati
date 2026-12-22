@@ -44,7 +44,7 @@ async function tx(store, mode, fn) {
     const t = db.transaction(store, mode)
     const s = t.objectStore(store)
     const result = fn(s)
-    t.oncomplete = () => resolve(result?.result ?? result)
+    t.oncomplete = () => resolve(result?.result) // undefined when no record matches
     t.onerror = () => reject(t.error)
     t.onabort = () => reject(t.error)
   })
@@ -53,6 +53,11 @@ async function tx(store, mode, fn) {
 export const getAll = (store) => tx(store, 'readonly', (s) => s.getAll())
 export const get = (store, id) => tx(store, 'readonly', (s) => s.get(id))
 export const put = (store, value) => tx(store, 'readwrite', (s) => s.put(value))
+// Save an edited note. The sync marker comes from the stored record, because the copy held by the UI can predate the last upload.
+export const putNote = (note) => tx('notes', 'readwrite', (s) => {
+  const req = s.get(note.id)
+  req.onsuccess = () => s.put({ ...note, _remote: req.result?._remote ?? null })
+})
 export const remove = (store, id) => tx(store, 'readwrite', (s) => s.delete(id))
 export const removeMany = (store, ids) =>
   tx(store, 'readwrite', (s) => ids.forEach((id) => s.delete(id)))

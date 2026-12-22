@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The noon letter from public/favicon.svg, scaled into the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.17" android:scaleY="0.17" android:translateX="10.48" android:translateY="11.16">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M100,224 C92,334 168,410 260,410 C352,410 420,336 414,214 Q398,196 382,216 C384,304 334,344 258,344 C182,344 130,304 134,226 Q116,206 100,224 Z" />
+        <group android:pivotX="256" android:pivotY="152" android:rotation="45">
+            <path android:pathData="M233,115 h46 a14,14 0 0 1 14,14 v46 a14,14 0 0 1 -14,14 h-46 a14,14 0 0 1 -14,-14 v-46 a14,14 0 0 1 14,-14 z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:startX="219" android:startY="115" android:endX="293" android:endY="189"
+                        android:startColor="#FFD27A" android:endColor="#F2A43A" />
+                </aapt:attr>
+            </path>
+        </group>
+    </group>
+</vector>

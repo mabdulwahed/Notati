@@ -538,3 +538,26 @@ ul[data-type='taskList'] > li:has(> div > p:dir(ltr)) { direction: ltr; }
 }
 [data-theme='dark'] .ms-btn { background: #fff; color: #1f1f1f; }
 .ms-btn:hover { filter: brightness(1.15); }
+
+/* ---- Safe areas: the Android app draws behind the status and navigation bars ---- */
+:root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --topbar-h: calc(64px + var(--safe-top)); }
+body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+.topbar { padding-top: var(--safe-top); }
+.drawer { padding-bottom: calc(8px + var(--safe-bottom)); }
+.content { padding-bottom: calc(120px + var(--safe-bottom)); }
+.fab, .snackbar { bottom: calc(24px + var(--safe-bottom)); }
+.modal-backdrop { padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom)); }
+.editor, .dialog { max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)); }
+.lightbox { padding-top: calc(56px + var(--safe-top)); padding-bottom: calc(12px + var(--safe-bottom)); }
+.lightbox img, .lightbox video { max-height: calc(100dvh - 80px - var(--safe-top) - var(--safe-bottom)); }
+.lightbox-bar { padding-top: calc(6px + var(--safe-top)); }
+@media (max-width: 900px) {
+  .drawer { padding-top: calc(10px + var(--safe-top)); }
+  .app:not(.drawer-open) .drawer { box-shadow: none; }
+}
+@media (max-width: 640px) {
+  .topbar { padding-top: calc(8px + var(--safe-top)); }
+  .snackbar { bottom: calc(96px + var(--safe-bottom)); }
+  .modal-backdrop:has(> .editor) { padding: 0; }
+  .editor { max-height: 100dvh; padding-block: var(--safe-top) var(--safe-bottom); }
+}

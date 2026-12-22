@@ -6,9 +6,11 @@ import { Thumb } from './Attachments.jsx'
 import { cleanHtml } from '../sanitize.js'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
+import { useBack } from '../back.js'
 
 export default function NoteCard({ note, labelById, folderById, folders, t, actions, inTrash, showFolder, onOpen }) {
   const [popover, setPopover] = useState(null) // 'color' | 'folder'
+  useBack(!!popover, () => setPopover(null))
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   const html = useMemo(() => cleanHtml(note.body), [note.body])
   const folder = folderById[note.folderId]

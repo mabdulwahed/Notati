@@ -11,6 +11,19 @@ npm install
 npm run dev
 ```
 
+## تطبيق أندرويد
+
+نفس نسخة الويب مغلّفة بـ Capacitor، ومشروعها في `android/`. يلزم Node 24 وJDK 21 وAndroid SDK 37:
+
+```bash
+npm run build && npx cap sync android
+cd android && ./gradlew assembleRelease
+```
+
+- يبني GitHub Actions ملف APK عند كل دفع (`android.yml`) ويجرّبه على محاكي (`android/smoke-test.py`).
+- النسخة الناتجة موقّعة بمفتاح تجريبي يتغيّر كل مرة. النسخة التي تُثبَّت على الجوال يُعاد توقيعها بمفتاح ألفا الخاص، وهو غير محفوظ في المستودع، لأن أندرويد لا يحدّث التطبيق إلا بالمفتاح نفسه.
+- تسجيل الدخول يحتاج عنوان إعادة التوجيه `msal21cf10f9-cacd-4c41-aad1-da6b54245403://auth` في Entra ضمن Mobile and desktop applications.
+
 ## ما في ألفا
 
 - إنشاء الملاحظات وتعديلها مع محرر نصوص متقدم (عناوين، عريض، مائل، تسطير، تظليل، روابط، قوائم، قائمة مهام، اقتباس، كود، محاذاة)

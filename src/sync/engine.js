@@ -13,10 +13,14 @@ const strip = ({ _dirty, _remote, ...rest }) => rest
 
 export const CONFLICT_SUFFIX = { ar: ' (نسخة متعارضة)', en: ' (conflicting copy)' }
 
-// Record that a note was deleted forever, so the remote file is removed on the next sync.
+// Record that notes are being deleted forever, so their remote files are removed on the next sync.
+// Call it before removing them: the stored records know the latest upload, the UI's copies may not.
 export async function recordNoteDeletion(notes) {
   const pending = await db.getMeta('deletedNotes', [])
-  for (const n of notes) if (n._remote?.itemId) pending.push({ id: n.id, itemId: n._remote.itemId })
+  for (const n of notes) {
+    const itemId = ((await db.get('notes', n.id)) || n)._remote?.itemId
+    if (itemId) pending.push({ id: n.id, itemId })
+  }
   await db.setMeta('deletedNotes', pending)
 }
 
@@ -86,6 +90,7 @@ export async function syncOnce(graph, { lang = 'ar' } = {}) {
   const byId = new Map(notes.map((n) => [n.id, n]))
   const byItem = new Map(notes.filter((n) => n._remote).map((n) => [n._remote.itemId, n]))
   const touchedCollections = new Set()
+  const deletedHere = new Set((await db.getMeta('deletedNotes', [])).map((d) => d.itemId))
 
   for (const item of res.items) {
     if (item.deleted) {
@@ -99,7 +104,7 @@ export async function syncOnce(graph, { lang = 'ar' } = {}) {
     if (!item.file) continue
     for (const [name, file] of Object.entries(COLLECTIONS)) if (item.name === file) touchedCollections.add(name)
     const m = item.name?.match(NOTE_FILE)
-    if (!m) continue
+    if (!m || deletedHere.has(item.id)) continue // deleted here: step 3 removes the remote file
     const local = byId.get(m[1])
     if (local?._remote?.eTag === item.eTag) continue // our own upload
     const remote = await graph.readJson(item)

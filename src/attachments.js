@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as db from './db.js'
+import { isNative, openBlobInApp } from './native.js'
 
 const THUMB_MAX = 480
 
@@ -75,6 +76,7 @@ export function useFileUrl(id, which = 'thumb') {
 export async function openFile(att) {
   const rec = await db.get('files', att.id)
   if (!rec) return
+  if (isNative) return openBlobInApp(rec.blob, att)
   const url = URL.createObjectURL(rec.blob)
   const a = document.createElement('a')
   a.href = url
