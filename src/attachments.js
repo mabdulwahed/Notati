@@ -63,21 +63,27 @@ export const deleteFiles = (ids) => (ids.length ? db.removeMany('files', ids) : 
 // Bytes of an attachment, fetched from OneDrive when they are not on this device yet (null if unavailable).
 export const getFileBlob = (att, which) => ensureLocal(graph, att, which).catch((e) => { console.warn('attachment fetch failed', e); return null })
 
+// The full file, only if it is already on this device.
+const localBlob = async (att) => (await db.get('files', att.id))?.blob || null
+
 // Object URL for an attachment's thumbnail or full file, revoked on unmount.
+// `which` is 'thumb', 'blob' or 'local' (the full file, never downloaded).
 // state: 'loading' while fetching, 'missing' when it can't be had (not uploaded yet, or offline).
-export function useFileUrl(att, which = 'thumb') {
+export function useFileUrl(att, which = 'thumb', enabled = true) {
   const [res, setRes] = useState({ url: null, state: 'loading' })
   const key = `${att.id}:${att.uploaded}:${which}`
   useEffect(() => {
+    if (!enabled) return
     let alive = true
     let u
     setRes({ url: null, state: 'loading' })
-    getFileBlob(att, which).then((blob) => {
+    const load = which === 'local' ? localBlob(att) : getFileBlob(att, which)
+    load.then((blob) => {
       if (!alive) return
       if (blob) { u = URL.createObjectURL(blob); setRes({ url: u, state: 'ready' }) } else setRes({ url: null, state: 'missing' })
     })
     return () => { alive = false; if (u) URL.revokeObjectURL(u) }
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, enabled]) // eslint-disable-line react-hooks/exhaustive-deps
   return res
 }
 

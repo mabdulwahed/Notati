@@ -4,20 +4,23 @@ import ColorPicker from './ColorPicker.jsx'
 import LabelPicker from './LabelPicker.jsx'
 import FolderPicker from './FolderPicker.jsx'
 import { useNoteEditor, EditorContent, Toolbar } from './RichEditor.jsx'
-import { AttachmentPanel } from './Attachments.jsx'
+import { AttachmentPanel, AttachmentsProvider } from './Attachments.jsx'
+import { canMove, insertAttachments, moveAttachment, placedInHtml, removeAttachment } from './InlineAttachment.jsx'
 import { addFiles } from '../attachments.js'
+import Sheet from './Sheet.jsx'
 import LabelChip from './LabelChip.jsx'
 import { folderIcon } from '../meta.js'
 import { useBack } from '../back.js'
 
 export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew }) {
   const [draft, setDraft] = useState(note)
-  const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder'
+  const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add'
   const [showFormat, setShowFormat] = useState(() => localStorage.getItem('notati.formatBar') === '1')
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef()
   const mediaInput = useRef()
+  const cameraInput = useRef()
   const draftRef = useRef(draft)
   draftRef.current = draft
   const readOnly = note.trashed
@@ -25,7 +28,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const close = () => { if (!busy) onClose(draftRef.current) }
 
   useBack(true, close)
-  useBack(!!popover, () => setPopover(null))
+  useBack(!!popover && popover !== 'add', () => setPopover(null))
 
   // The system can end a phone app at any moment once it is in the background, so save shortly after each change,
   // and again when the page is hidden.
@@ -61,6 +64,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     try {
       const added = await addFiles(files)
       setDraft((d) => ({ ...d, attachments: [...d.attachments, ...added] }))
+      insertAttachments(editor, added.map((a) => a.id), usedText.current)
     } finally {
       setBusy(false)
     }
@@ -69,11 +73,36 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
 
   const attachRef = useRef(attach)
   attachRef.current = attach
+  const usedText = useRef(false) // until the text is touched there is no cursor to insert at
   const editor = useNoteEditor({
     value: note.body, placeholder: t.body, readOnly,
     onChange: (body, text) => set({ body, text }),
     onFiles: (files) => attachRef.current(files),
+    onFocus: () => { usedText.current = true },
+    hasAttachment: (id) => draftRef.current.attachments.some((a) => a.id === id),
   })
+
+  const addRows = [
+    // Only touch devices open the camera from a file field.
+    ...(matchMedia('(pointer: coarse)').matches ? [{ icon: 'camera', label: t.takePhoto, onClick: () => cameraInput.current.click() }] : []),
+    { icon: 'image', label: t.addImage, onClick: () => mediaInput.current.click() },
+    { icon: 'attach', label: t.attach, onClick: () => fileInput.current.click() },
+    { icon: 'taskList', label: t.format.task, onClick: () => editor.chain().focus(usedText.current ? null : 'end').toggleTaskList().run() },
+  ]
+
+  const placed = placedInHtml(draft.body)
+  const attachmentActions = (att) => {
+    if (readOnly) return []
+    const can = canMove(editor, att.id)
+    const place = placed.has(att.id)
+      ? [{ icon: 'moveUp', label: t.moveUp, disabled: !can.up, stay: true, onClick: () => moveAttachment(editor, att.id, -1) },
+        { icon: 'moveDown', label: t.moveDown, disabled: !can.down, stay: true, onClick: () => moveAttachment(editor, att.id, 1) }]
+      : [{ icon: 'insert', label: t.insertInText, onClick: () => insertAttachments(editor, [att.id], usedText.current) }]
+    return [...place, { icon: 'trash', label: t.removeAttachment, danger: true, onClick: () => {
+      removeAttachment(editor, att.id)
+      setDraft((d) => ({ ...d, attachments: d.attachments.filter((a) => a.id !== att.id) }))
+    } }]
+  }
 
   const labelById = Object.fromEntries(labels.map((l) => [l.id, l]))
   const folder = folders.find((f) => f.id === draft.folderId)
@@ -98,9 +127,10 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               </button>
             )}
           </div>
-          <EditorContent editor={editor} className="editor-body" />
-          <AttachmentPanel attachments={draft.attachments} readOnly={readOnly} t={t} lang={lang}
-            onRemove={(id) => set({ attachments: draft.attachments.filter((a) => a.id !== id) })} />
+          <AttachmentsProvider attachments={draft.attachments} actions={attachmentActions} t={t} lang={lang}>
+            <EditorContent editor={editor} className="editor-body" />
+            <AttachmentPanel placed={placed} />
+          </AttachmentsProvider>
           {(draft.labels.some((id) => labelById[id]) || folder) && (
             <div className="chips">
               {folder && <span className="chip folder-chip" dir="auto"><Icon name={folderIcon(folder)} size={13} /> {folder.name}</span>}
@@ -123,9 +153,8 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               </>
             ) : (
               <>
+                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('add') }} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>
                 <button className={`icon-btn ${showFormat ? 'on' : ''}`} onClick={() => setShowFormat((s) => !s)} title={t.textFormat} aria-label={t.textFormat} aria-pressed={showFormat}><Icon name="textFormat" /></button>
-                <button className="icon-btn" onClick={() => mediaInput.current.click()} title={t.addImage} aria-label={t.addImage}><Icon name="image" /></button>
-                <button className="icon-btn" onClick={() => fileInput.current.click()} title={t.attach} aria-label={t.attach}><Icon name="attach" /></button>
                 <button className="icon-btn" onClick={togglePopover('color')} title={t.color} aria-label={t.color}><Icon name="palette" /></button>
                 <button className="icon-btn" onClick={togglePopover('folder')} title={t.moveTo} aria-label={t.moveTo}><Icon name="folderMove" /></button>
                 <button className="icon-btn" onClick={togglePopover('labels')} title={t.addLabel} aria-label={t.addLabel}><Icon name="label" /></button>
@@ -137,8 +166,10 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
           <button className="text-btn" onClick={close} disabled={busy}>{t.close}</button>
         </div>
         <input ref={mediaInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => pick(e.target)} />
+        <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.target)} />
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => pick(e.target)} />
         {dragging && <div className="drop-overlay"><Icon name="attach" size={40} /><span>{t.dropHere}</span></div>}
+        {popover === 'add' && <Sheet label={t.add} rows={addRows} onClose={() => setPopover(null)} />}
         {popover === 'color' && (
           <div className="popover editor-popover"><ColorPicker value={draft.color} t={t} onChange={(c) => set({ color: c })} /></div>
         )}

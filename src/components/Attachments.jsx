@@ -1,16 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useFileUrl, openFile, formatSize, NotHereError } from '../attachments.js'
 import { useBack } from '../back.js'
 import { useLongPress } from '../longPress.js'
+import Sheet, { useEscape } from './Sheet.jsx'
 
 const open = (att, t) => openFile(att).catch((e) => {
   console.error('open file failed', e)
   alert(e instanceof NotHereError ? (att.uploaded ? t.fileOffline : t.fileElsewhere) : t.openFailed)
 })
 
-export function Thumb({ att, className = '' }) {
-  const { url, state } = useFileUrl(att, 'thumb')
+// `sharp` shows the full image where it is already on this device, and never downloads it just for that.
+export function Thumb({ att, className = '', sharp = false }) {
+  const thumb = useFileUrl(att, 'thumb')
+  const full = useFileUrl(att, 'local', sharp && att.type === 'image')
+  const { url, state } = full.url ? full : thumb
   return (
     <div className={`thumb ${className} ${state}`}>
       {url ? <img src={url} alt={att.name} loading="lazy" />
@@ -23,70 +27,77 @@ export function Thumb({ att, className = '' }) {
 const extension = (name) => (name.includes('.') ? name.split('.').pop() : '').slice(0, 4).toUpperCase()
 const KINDS = { PDF: 'pdf', XLS: 'sheet', XLSX: 'sheet', CSV: 'sheet', DOC: 'doc', DOCX: 'doc', PPT: 'slides', PPTX: 'slides' }
 
-// Attachments under the note's text: images and videos in one row, then a line for each file.
-// A long press or right click opens a menu with the file's full name and the remove action.
-export function AttachmentPanel({ attachments, onRemove, readOnly, t, lang }) {
+// Shared by attachments inside the text and under it: which files the note has, and what a tap or long press does.
+const Context = createContext(null)
+
+// `actions(att)` gives the menu's extra rows: in the form Sheet takes.
+export function AttachmentsProvider({ attachments, actions, t, lang, children }) {
   const [viewing, setViewing] = useState(null)
   const [menu, setMenu] = useState(null)
-  const media = attachments.filter((a) => a.type !== 'file')
-  const files = attachments.filter((a) => a.type === 'file')
-  if (!attachments.length) return null
   const show = (a) => (a.type === 'file' ? open(a, t) : setViewing(a))
+  return (
+    <Context.Provider value={{ attachments, show, setMenu, t, lang }}>
+      {children}
+      <div onClick={(e) => e.stopPropagation()}>
+        {viewing && <Lightbox att={viewing} onClose={() => setViewing(null)} t={t} />}
+        {menu && (
+          <Sheet title={menu.name} note={formatSize(menu.size, lang)} onClose={() => setMenu(null)}
+            rows={[{ icon: 'download', label: t.open, onClick: () => show(menu) }, ...actions(menu)]} />
+        )}
+      </div>
+    </Context.Provider>
+  )
+}
 
+// Attachments that are not placed in the text: images and videos in one row, then a line for each file.
+export function AttachmentPanel({ placed }) {
+  const rest = useContext(Context).attachments.filter((a) => !placed.has(a.id))
+  const media = rest.filter((a) => a.type !== 'file')
+  if (!rest.length) return null
   return (
     <div className="attachments" onClick={(e) => e.stopPropagation()}>
       {media.length > 0 && (
         <div className="media-strip">
-          {media.map((a) => (
-            <Attachment key={a.id} className="media-open" label={a.name} onOpen={() => show(a)} onHold={() => setMenu(a)}><Thumb att={a} /></Attachment>
-          ))}
+          {media.map((a) => <Attachment key={a.id} att={a} className="media-open" label={a.name}><Thumb att={a} /></Attachment>)}
         </div>
       )}
-      {files.map((a) => (
-        <Attachment key={a.id} className="file-line" onOpen={() => show(a)} onHold={() => setMenu(a)}>
-          <span className={`file-kind ${KINDS[extension(a.name)] || ''}`}>{extension(a.name) || <Icon name="file" size={16} />}</span>
-          <span className="file-name" dir="auto">{a.name}</span>
-          <small>{formatSize(a.size, lang)}</small>
-        </Attachment>
-      ))}
-      {viewing && <Lightbox att={viewing} onClose={() => setViewing(null)} t={t} />}
-      {menu && (
-        <AttachmentMenu att={menu} t={t} lang={lang} onClose={() => setMenu(null)} onOpen={() => { setMenu(null); show(menu) }}
-          onRemove={readOnly ? undefined : () => { setMenu(null); onRemove(menu.id) }} />
-      )}
+      {rest.filter((a) => a.type === 'file').map((a) => <FileLine key={a.id} att={a} />)}
     </div>
   )
 }
 
-function Attachment({ className, label, onOpen, onHold, children }) {
-  return <button className={className} aria-label={label} aria-haspopup="dialog" {...useLongPress(onOpen, onHold)}>{children}</button>
+// One attachment between the lines of the text.
+export function InlineAttachment({ id }) {
+  const { attachments, t } = useContext(Context)
+  const att = attachments.find((a) => a.id === id)
+  if (!att) return <div className="inline-missing">{t.attachmentGone}</div>
+  if (att.type === 'file') return <FileLine att={att} />
+  return <Attachment att={att} className="inline-media" label={att.name}><Thumb att={att} sharp /></Attachment>
 }
 
-function AttachmentMenu({ att, t, lang, onOpen, onRemove, onClose }) {
-  const openedAt = useRef(Date.now())
-  useBack(true, onClose)
-  // Escape closes the menu only, not the note behind it.
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
-    addEventListener('keydown', onKey, true)
-    return () => removeEventListener('keydown', onKey, true)
-  }, [onClose])
+function FileLine({ att }) {
+  const { lang } = useContext(Context)
+  const ext = extension(att.name)
   return (
-    // The finger that opened the menu may still be lifting, so ignore the backdrop for a moment.
-    <div className="modal-backdrop center" onMouseDown={(e) => e.target === e.currentTarget && Date.now() - openedAt.current > 500 && onClose()}>
-      <div className="dialog item-dialog" role="dialog" aria-modal="true" aria-label={att.name}>
-        <h2><bdi>{att.name}</bdi></h2>
-        <p className="menu-note">{formatSize(att.size, lang)}</p>
-        <button className="menu-row" onClick={onOpen}><Icon name="download" size={20} /> {t.open}</button>
-        {onRemove && <button className="menu-row danger" onClick={onRemove}><Icon name="trash" size={20} /> {t.removeAttachment}</button>}
-      </div>
-    </div>
+    <Attachment att={att} className="file-line">
+      <span className={`file-kind ${KINDS[ext] || ''}`}>{ext || <Icon name="file" size={16} />}</span>
+      <span className="file-name" dir="auto">{att.name}</span>
+      <small>{formatSize(att.size, lang)}</small>
+    </Attachment>
   )
+}
+
+// A long press or right click opens a menu with the full name and what can be done with the file.
+function Attachment({ att, className, label, children }) {
+  const { show, setMenu } = useContext(Context)
+  const press = useLongPress(() => show(att), () => { document.activeElement?.blur(); setMenu(att) })
+  return <button type="button" className={className} aria-label={label} aria-haspopup="dialog" {...press}>{children}</button>
 }
 
 function Lightbox({ att, onClose, t }) {
   const { url, state } = useFileUrl(att, 'blob')
   useBack(true, onClose)
+  useEscape(onClose)
   return (
     <div className="lightbox" onClick={onClose} role="dialog" aria-modal="true" aria-label={att.name}>
       <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>

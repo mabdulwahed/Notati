@@ -5,25 +5,28 @@ import TextAlign from '@tiptap/extension-text-align'
 import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
+import { AttachmentNode } from './InlineAttachment.jsx'
 
-export const extensions = (placeholder) => [
+const extensions = (placeholder, canPaste) => [
   StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: 'https' } }),
   TaskList,
   TaskItem.configure({ nested: true }),
   TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }),
   Highlight,
   Placeholder.configure({ placeholder }),
+  AttachmentNode.configure({ canPaste }),
 ]
 
 export { EditorContent }
 
-export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles }) {
+export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles, onFocus, hasAttachment }) {
   return useEditor({
-    extensions: extensions(placeholder),
+    extensions: extensions(placeholder, hasAttachment),
     content: value,
     editable: !readOnly,
     textDirection: 'auto', // each paragraph follows its own language (Arabic RTL, English LTR)
     onUpdate: ({ editor }) => onChange(editor.getHTML(), editor.getText({ blockSeparator: '\n' })),
+    onFocus,
     editorProps: {
       attributes: { class: 'rich-content' },
       // Pasted or dropped files become attachments rather than inline content.

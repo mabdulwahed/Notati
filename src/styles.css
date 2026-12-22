@@ -322,7 +322,17 @@ button { cursor: pointer; background: none; border: 0; }
   position: absolute; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
   background: rgba(0,0,0,.55); color: #fff;
 }
-.media-open, .file-line { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* Between the lines of the text */
+.inline-attachment { margin: 10px 0; border-radius: 12px; }
+.inline-attachment.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inline-media { display: block; max-width: 100%; padding: 0; border-radius: 12px; overflow: hidden; }
+.inline-media .thumb { min-width: 96px; min-height: 96px; }
+.inline-media .thumb img { width: auto; height: auto; max-width: 100%; max-height: 65dvh; }
+.inline-attachment .file-line { width: 100%; margin: 0; padding: 6px 10px; background: var(--hover); }
+.inline-missing { padding: 8px 10px; border-radius: 10px; background: var(--hover); color: var(--muted); font-size: .9rem; }
+.rich-preview [data-attachment] { display: none; } /* the card shows a cover and a count instead */
+.menu-row:disabled { opacity: .4; cursor: default; }
+.inline-media, .media-open, .file-line { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .file-line { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px; margin-inline: -6px; border-radius: 10px; text-align: start; }
 @media (hover: hover) { .file-line:hover { background: var(--hover); } }
 .file-line small { flex-shrink: 0; color: var(--muted); }
@@ -568,6 +578,15 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
 @media (max-width: 640px) {
   .modal-backdrop.center { place-items: center; }
 }
+/* A menu along the bottom edge, so the text stays visible while an attachment is moved. */
+.modal-backdrop.sheet { background: rgba(0, 0, 0, .35); }
+.sheet .menu-row { gap: 20px; }
+@media (max-width: 640px) {
+  .modal-backdrop.sheet { padding: 0; place-items: end stretch; }
+  .sheet .dialog { width: 100%; border-radius: 24px 24px 0 0; padding: 16px 16px calc(12px + var(--safe-bottom)); animation: rise .2s ease-out; }
+  .sheet .menu-row { min-height: 56px; }
+}
+@keyframes rise { from { transform: translateY(100%); } }
 
 .menu-note { margin: -6px 8px 8px; color: var(--muted); font-size: .85rem; }
 
@@ -604,7 +623,7 @@ body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right,
 @media (max-width: 640px) {
   .topbar { padding-top: calc(8px + var(--safe-top)); }
   .snackbar { bottom: calc(96px + var(--safe-bottom)); }
-  .modal-backdrop:has(> .editor) { padding: 0; }
+  .modal-backdrop:has(> .editor), .modal-backdrop.sheet { padding: 0; }
   .editor { max-height: 100dvh; padding-block: var(--safe-top) var(--safe-bottom); }
 }
 
