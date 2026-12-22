@@ -7,8 +7,7 @@ import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
 import ItemDialog from './components/ItemDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
-import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, adoptRows, PREVIEWS, SORTS, sorters } from './meta.js'
-import { groupByDate } from './dates.js'
+import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, leaveRows, PREVIEWS, SORTS, sorters } from './meta.js'
 import ViewMenu from './components/ViewMenu.jsx'
 import ShareFolderDialog from './components/ShareFolderDialog.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
@@ -29,7 +28,7 @@ import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
-adoptRows()
+leaveRows()
 const attIds = (notes) => notes.flatMap((n) => n.attachments.map((a) => a.id))
 
 // What the editor can change in a note.
@@ -47,9 +46,9 @@ export default function App() {
   const [scope, setScope] = useState('all') // where the typed text is matched
   const [filters, setFilters] = useState({}) // { labelId, folderId ('inbox' or id), attType }
   const [searchFocus, setSearchFocus] = useState(false)
-  const [layout, setLayout] = useState(() => stored('layout', 'list'))
+  const [layout, setLayout] = useState(() => stored('layout', 'grid'))
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
-  const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'short')) // how much of each note the list shows
+  const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'medium')) // how much of each note the list shows
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
@@ -362,9 +361,6 @@ export default function App() {
   const pinned = showSections ? visible.filter((n) => n.pinned) : []
   const others = showSections ? visible.filter((n) => !n.pinned) : visible
 
-  const dateField = sort.startsWith('created') ? 'createdAt' : 'updatedAt' // the date the list shows
-  const groups = layout === 'list' && sort !== 'title' && groupByDate(others, dateField, t, lang)
-
   const emptyState = searchOpen ? ['search', t.emptySearch]
     : { archive: ['archive', t.emptyArchive], trash: ['trash', t.emptyTrashView], label: ['label', t.emptyLabel],
         folder: ['folder', t.emptyFolder], inbox: ['inbox', t.emptyInbox] }[view.type]
@@ -512,7 +508,7 @@ export default function App() {
   } : undefined
 
   const cardProps = {
-    labelById, folderById, folders, t, lang, actions, dateField, onOpen: (note, card) => { growFrom(card); openNote(note) },
+    labelById, folderById, folders, t, lang, actions, onOpen: (note, card) => { growFrom(card); openNote(note) },
     selectedIds, selecting, onSelect: toggleSelected, previews: links.previews,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
@@ -559,11 +555,9 @@ export default function App() {
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
       <nav className="drawer" aria-label={t.menu}>
         <div className="drawer-scroll">
-          <div className="nav-group">
-            <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
-          </div>
+          <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
 
-          <NavSection title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}>
+          <NavSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}>
             {flattenTree(folders, collapsed).map(({ folder: f, depth, hasChildren }) => (
               <NavItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name}
                 count={counts[f.id]} depth={depth} expanded={hasChildren ? !collapsed.has(f.id) : undefined}
@@ -573,7 +567,7 @@ export default function App() {
             <NavItem add icon="plus" label={t.newFolder} onClick={() => setDialog({ kind: 'folder' })} />
           </NavSection>
 
-          <NavSection title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}>
+          <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}>
             {labels.map((l) => (
               <NavItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
                 active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })}
@@ -584,11 +578,9 @@ export default function App() {
         </div>
 
         <div className="drawer-bottom">
-          <div className="nav-group">
-            <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
-            <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
-            <NavItem icon="settings" label={t.settings} onClick={() => { if (narrow) setDrawerOpen(false); setDialog('settings') }} />
-          </div>
+          <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
+          <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
+          <NavItem icon="settings" label={t.settings} onClick={() => { if (narrow) setDrawerOpen(false); setDialog('settings') }} />
           <div className="drawer-foot">{t.appName} {version.replace(/\.0$/, '')} · {sync.account ? t.notesSynced : t.notesLocal}</div>
         </div>
       </nav>
@@ -623,13 +615,10 @@ export default function App() {
             ))}
           </div>
         )}
-        {!searchOpen && visible.length > 0 && (
+        {!searchOpen && view.type !== 'trash' && visible.length > 1 && (
           <div className="view-bar">
-            <span className="note-count">{t.noteCount(visible.length)}</span>
-            {view.type !== 'trash' && visible.length > 1 && <>
-              <ViewMenu icon="preview" label={t.previewSize} options={t.previews} value={preview} onChange={setPreview} />
-              <ViewMenu icon="sort" label={t.sortBy} options={Object.fromEntries(SORTS.map((k) => [k, t.sorts[k]]))} value={sort} onChange={setSort} />
-            </>}
+            <ViewMenu icon="preview" label={t.previewSize} options={t.previews} value={preview} onChange={setPreview} />
+            <ViewMenu icon="sort" label={t.sortBy} options={Object.fromEntries(SORTS.map((k) => [k, t.sorts[k]]))} value={sort} onChange={setSort} />
           </div>
         )}
         {loaded && visible.length === 0 && (searching || !searchOpen) && (
@@ -640,19 +629,14 @@ export default function App() {
           <>
             <h2 className="section-title">{t.pinned}</h2>
             <NoteList notes={pinned} layout={layout} {...cardProps} />
-            {others.length > 0 && !groups && <h2 className="section-title">{t.others}</h2>}
+            {others.length > 0 && <h2 className="section-title">{t.others}</h2>}
           </>
         )}
-        {groups ? groups.map((g) => (
-          <section key={g.key}>
-            <h2 className="section-title">{g.title}</h2>
-            <NoteList notes={g.notes} layout={layout} {...cardProps} />
-          </section>
-        )) : <NoteList notes={others} layout={layout} {...cardProps} />}
+        <NoteList notes={others} layout={layout} {...cardProps} />
       </main>
 
       {view.type !== 'trash' && !selecting && (
-        <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="compose" size={24} /></button>
+        <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={24} /></button>
       )}
 
       {editing && (
@@ -682,14 +666,14 @@ export default function App() {
   )
 }
 
-function NavSection({ title, open, onToggle, children }) {
+function NavSection({ icon, title, open, onToggle, children }) {
   return (
     <section className="nav-section">
       <button className="nav-section-head" onClick={onToggle} aria-expanded={open}>
-        <span className="nav-section-title">{title}</span>
+        <span className="nav-section-title"><Icon name={icon} size={22} /> {title}</span>
         <Chevron open={open} />
       </button>
-      {open && <div className="nav-group">{children}</div>}
+      {open && <div className="nav-section-body">{children}</div>}
     </section>
   )
 }
@@ -716,7 +700,7 @@ function NoteList({ notes, layout, selectedIds, ...props }) {
   if (!notes.length) return null
   return (
     <div className={layout === 'grid' ? 'notes-grid' : 'notes-list'}>
-      {notes.map((n) => <NoteCard key={n.id} note={n} row={layout === 'list'} selected={props.selecting && selectedIds.has(n.id)} {...props} />)}
+      {notes.map((n) => <NoteCard key={n.id} note={n} selected={props.selecting && selectedIds.has(n.id)} {...props} />)}
     </div>
   )
 }

@@ -80,12 +80,12 @@ export function applyFonts(ar, en) {
   document.documentElement.style.setProperty('--font', [en, ar].map((f) => (f === SYSTEM ? 'system-ui' : `'${f}'`)).join(', ') + ', system-ui, sans-serif')
 }
 
-// The list view is now rows grouped by date. Show it once to those who have the earlier look saved.
-export function adoptRows() {
-  if (localStorage.getItem('notati.rows')) return
-  localStorage.setItem('notati.rows', '1')
-  localStorage.setItem('notati.layout', 'list')
-  if (localStorage.getItem('notati.preview') === 'medium') localStorage.setItem('notati.preview', 'short') // the old default
+// Version 0.2.0 moved everyone to its list of rows with short previews. Go back to the usual view, once.
+export function leaveRows() {
+  if (!localStorage.getItem('notati.rows')) return
+  localStorage.removeItem('notati.rows')
+  localStorage.setItem('notati.layout', 'grid')
+  if (localStorage.getItem('notati.preview') === 'short') localStorage.setItem('notati.preview', 'medium')
 }
 
 export const PREVIEWS = ['title', 'short', 'medium', 'full']
