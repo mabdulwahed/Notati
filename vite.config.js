@@ -5,4 +5,6 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   base: './',
+  // Older targets rewrite :dir() to a guess from the page language, which breaks the direction of mixed-language lists.
+  build: { cssTarget: ['chrome120', 'firefox128', 'safari17'] },
 })
