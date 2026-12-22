@@ -7,9 +7,9 @@ import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
 import NamesDialog from './components/NamesDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
-import { folderIcon, labelColor } from './meta.js'
+import { folderIcon, labelColor, folderTheme, applyFonts, DEFAULT_FONTS, SORTS, sorters } from './meta.js'
+import SettingsDialog from './components/SettingsDialog.jsx'
 
-const byUpdated = (a, b) => b.updatedAt.localeCompare(a.updatedAt)
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
 const attIds = (notes) => notes.flatMap((n) => n.attachments.map((a) => a.id))
@@ -25,6 +25,9 @@ export default function App() {
   const [filters, setFilters] = useState({}) // { labelId, folderId ('inbox' or id), attType }
   const [searchFocus, setSearchFocus] = useState(false)
   const [layout, setLayout] = useState(() => stored('layout', 'grid'))
+  const [sort, setSort] = useState(() => stored('sort', 'updated'))
+  const [sortOpen, setSortOpen] = useState(false)
+  const [fonts, setFonts] = useState(() => ({ ...DEFAULT_FONTS, ...JSON.parse(stored('fonts', '{}')) }))
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
   const [lang, setLang] = useState(() => stored('lang', 'ar'))
@@ -68,7 +71,20 @@ export default function App() {
     localStorage.setItem('notati.lang', lang)
     localStorage.setItem('notati.theme', theme)
     localStorage.setItem('notati.layout', layout)
-  }, [lang, theme, layout, t.appName])
+    localStorage.setItem('notati.sort', sort)
+  }, [lang, theme, layout, sort, t.appName])
+
+  useEffect(() => {
+    if (!sortOpen) return
+    const close = () => setSortOpen(false)
+    addEventListener('click', close)
+    return () => removeEventListener('click', close)
+  }, [sortOpen])
+
+  useEffect(() => {
+    applyFonts(fonts.ar, fonts.en)
+    localStorage.setItem('notati.fonts', JSON.stringify(fonts))
+  }, [fonts])
 
   const showSnack = useCallback((msg, undo) => {
     clearTimeout(snackTimer.current)
@@ -186,8 +202,8 @@ export default function App() {
     else if (view.type === 'label') list = notes.filter((n) => live(n) && n.labels.includes(view.labelId))
     else if (view.type === 'folder') list = notes.filter((n) => live(n) && !n.archived && n.folderId === view.folderId)
     else list = notes.filter((n) => live(n) && !n.archived && !folderName[n.folderId])
-    return list.sort(byUpdated)
-  }, [notes, view, q, scope, filters, searching, searchOpen, labelName, folderName, t.inbox])
+    return list.sort(sorters[sort] || sorters.updated)
+  }, [notes, view, q, scope, filters, searching, searchOpen, labelName, folderName, t.inbox, sort])
 
   const clearSearch = () => { setQuery(''); setFilters({}); setScope('all'); setSearchFocus(false) }
 
@@ -257,13 +273,22 @@ export default function App() {
     actions[kind](draft)
   }
 
+  // A folder's theme recolours the page while that folder is open.
+  const openFolder = !searchOpen && view.type === 'folder' ? folderById[view.folderId] : null
+  const th = folderTheme(openFolder)
+  const themeStyle = th ? {
+    '--accent': theme === 'dark' ? th.darkAccent : th.accent,
+    '--bg': theme === 'dark' ? th.dark : th.light,
+    '--accent-soft': `color-mix(in srgb, ${theme === 'dark' ? th.darkAccent : th.accent} 20%, ${theme === 'dark' ? th.dark : th.light})`,
+  } : undefined
+
   const cardProps = {
     labelById, folderById, folders, t, lang, actions, onOpen: setEditing,
     inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
   }
 
   return (
-    <div className={`app ${drawerOpen ? 'drawer-open' : ''}`}>
+    <div className={`app ${drawerOpen ? 'drawer-open' : ''} ${th ? 'themed' : ''}`} style={themeStyle}>
       <header className="topbar">
         <button className="icon-btn" onClick={() => setDrawerOpen((o) => !o)} title={t.menu} aria-label={t.menu}>
           <Icon name="menu" />
@@ -292,6 +317,9 @@ export default function App() {
           <button className="lang-btn" onClick={() => setLang((x) => (x === 'ar' ? 'en' : 'ar'))}>
             <Icon name="globe" size={18} /> {t.language}
           </button>
+          <button className="icon-btn" onClick={() => setDialog('settings')} title={t.settings} aria-label={t.settings}>
+            <Icon name="settings" />
+          </button>
         </div>
       </header>
 
@@ -305,7 +333,7 @@ export default function App() {
           </button>
         </div>
         {folders.map((f) => (
-          <DrawerItem key={f.id} icon={folderIcon(f)} label={f.name} count={counts[f.id]}
+          <DrawerItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name} count={counts[f.id]}
             active={view.type === 'folder' && view.folderId === f.id} onClick={() => go({ type: 'folder', folderId: f.id })} />
         ))}
         {!folders.length && <DrawerItem icon="plus" label={t.newFolder} onClick={() => setDialog('folders')} />}
@@ -344,6 +372,34 @@ export default function App() {
           </div>
         )}
 
+        {openFolder && (
+          <div className="folder-banner">
+            <span className="folder-banner-icon"><Icon name={folderIcon(openFolder)} size={28} /></span>
+            <div>
+              <h1 dir="auto">{openFolder.name}</h1>
+              <span>{t.noteCount(visible.length)}</span>
+            </div>
+          </div>
+        )}
+        {!searchOpen && view.type !== 'trash' && visible.length > 1 && (
+          <div className="view-bar">
+            <div className="sort-wrap">
+              <button className="sort-btn" onClick={(e) => { e.stopPropagation(); setSortOpen((o) => !o) }} aria-expanded={sortOpen}>
+                <Icon name="sort" size={18} /> {t.sorts[sort]}
+              </button>
+              {sortOpen && (
+                <div className="popover sort-menu" role="menu" onMouseLeave={() => setSortOpen(false)}>
+                  {SORTS.map((k) => (
+                    <button key={k} role="menuitemradio" aria-checked={sort === k} className={`picker-row ${sort === k ? 'selected' : ''}`}
+                      onClick={() => { setSort(k); setSortOpen(false) }}>
+                      <span>{t.sorts[k]}</span>{sort === k && <Icon name="check" size={16} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         {loaded && visible.length === 0 && (searching || !searchOpen) && (
           <div className="empty"><Icon name={emptyState[0]} size={96} /><p>{emptyState[1]}</p></div>
         )}
@@ -369,6 +425,10 @@ export default function App() {
       {dialog === 'labels' && (
         <NamesDialog items={labels} title={t.editLabels} createPlaceholder={t.createLabel} deleteConfirm={t.deleteLabelConfirm}
           t={t} onClose={() => setDialog(null)} onCreate={labelOps.create} onUpdate={labelOps.update} onDelete={deleteLabel} kind="label" />
+      )}
+      {dialog === 'settings' && (
+        <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
+          fonts={fonts} setFonts={setFonts} onClose={() => setDialog(null)} />
       )}
       {dialog === 'folders' && (
         <NamesDialog items={folders} title={t.editFolders} createPlaceholder={t.createFolder} deleteConfirm={t.deleteFolderConfirm}

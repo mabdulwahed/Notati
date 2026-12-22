@@ -11,3 +11,61 @@ export const LABEL_COLORS = {
 
 export const folderIcon = (f) => f?.icon || 'folder'
 export const labelColor = (l) => LABEL_COLORS[l?.color] || LABEL_COLORS.gray
+
+// Folder themes: an accent and a page tint, applied while the folder is open.
+export const FOLDER_THEMES = {
+  default: null,
+  ocean: { accent: '#1f6fb2', light: '#eef4fa', dark: '#111a23', darkAccent: '#6fb0ea' },
+  forest: { accent: '#2f7d4f', light: '#eef5ef', dark: '#121b15', darkAccent: '#6cc592' },
+  sunset: { accent: '#c95a22', light: '#fbf1ea', dark: '#1f1611', darkAccent: '#f29a66' },
+  lavender: { accent: '#7151c0', light: '#f3f0fa', dark: '#18151f', darkAccent: '#b29cf0' },
+  rose: { accent: '#bd3b66', light: '#fbeef3', dark: '#1f1318', darkAccent: '#f08cae' },
+  sand: { accent: '#93703f', light: '#f6f0e5', dark: '#1c1813', darkAccent: '#d9b27a' },
+  graphite: { accent: '#4b5563', light: '#eef0f2', dark: '#15171a', darkAccent: '#a7b0bd' },
+}
+export const folderTheme = (f) => (f?.theme && FOLDER_THEMES[f.theme]) || null
+
+// Fonts from Google Fonts. Text uses the English font first, so Arabic letters fall through to the Arabic font.
+export const AR_FONTS = {
+  'IBM Plex Sans Arabic': '400;500;600;700',
+  'Noto Naskh Arabic': '400;500;600;700',
+  'Noto Kufi Arabic': '400;500;600;700',
+  'Cairo': '400;500;600;700',
+  'Tajawal': '400;500;700',
+  'Almarai': '400;700',
+  'Readex Pro': '400;500;600;700',
+  'Amiri': '400;700',
+}
+export const EN_FONTS = {
+  'IBM Plex Sans': '400;500;600;700',
+  'Inter': '400;500;600;700',
+  'Roboto': '400;500;700',
+  'Lato': '400;700',
+  'Nunito': '400;500;600;700',
+  'Merriweather': '400;700',
+  'Source Serif 4': '400;600;700',
+}
+export const DEFAULT_FONTS = { ar: 'IBM Plex Sans Arabic', en: 'IBM Plex Sans' }
+
+export function applyFonts(ar, en) {
+  const families = [[ar, AR_FONTS[ar]], [en, EN_FONTS[en]]].filter(([, w]) => w)
+  const href = 'https://fonts.googleapis.com/css2?' +
+    families.map(([f, w]) => `family=${f.replace(/ /g, '+')}:wght@${w}`).join('&') + '&display=swap'
+  let link = document.getElementById('notati-fonts')
+  if (!link) {
+    link = document.createElement('link')
+    link.id = 'notati-fonts'
+    link.rel = 'stylesheet'
+    document.head.append(link)
+  }
+  if (link.href !== href) link.href = href
+  document.documentElement.style.setProperty('--font', `'${en}', '${ar}', system-ui, sans-serif`)
+}
+
+export const SORTS = ['updated', 'createdNew', 'createdOld', 'title']
+export const sorters = {
+  updated: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+  createdNew: (a, b) => b.createdAt.localeCompare(a.createdAt),
+  createdOld: (a, b) => a.createdAt.localeCompare(b.createdAt),
+  title: (a, b) => (a.title || a.text).localeCompare(b.title || b.text),
+}
