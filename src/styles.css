@@ -561,3 +561,13 @@ body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right,
   .modal-backdrop:has(> .editor) { padding: 0; }
   .editor { max-height: 100dvh; padding-block: var(--safe-top) var(--safe-bottom); }
 }
+
+/* Phase 3: attachments in OneDrive */
+.thumb.loading { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+.lightbox-msg { display: flex; align-items: center; gap: 10px; color: #fff; font-size: .95rem; padding: 24px; text-align: center; }
+.spin { display: inline-flex; animation: spin 1s linear infinite; }
+.switch-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: .9rem; }
+.switch-row input { margin-top: 3px; accent-color: var(--accent); width: 18px; height: 18px; flex: none; }
+.switch-row span { display: flex; flex-direction: column; gap: 2px; }
+.switch-row small { color: var(--muted); line-height: 1.5; }

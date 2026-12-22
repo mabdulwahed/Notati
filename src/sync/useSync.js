@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as db from '../db.js'
-import { getAccount, getToken, onAuthChange, signIn as authSignIn, signOut as authSignOut } from './auth.js'
-import { createGraph } from './graph.js'
+import { getAccount, onAuthChange, signIn as authSignIn, signOut as authSignOut } from './auth.js'
+import { graph } from './remote.js'
+import { wifiOnly, onCellular } from './files.js'
 import { syncOnce, resetSyncState } from './engine.js'
 
 const INTERVAL = 30_000 // Notati-structure.md: every 30 seconds while in use
 
 // Runs sync on open, every 30s while visible, shortly after each local change, and when the network returns.
 export function useSync({ lang, onChanged }) {
-  const [state, setState] = useState({ status: 'loading', account: null, lastSync: null, error: null })
-  const graph = useMemo(() => createGraph(getToken), [])
+  const [state, setState] = useState({ status: 'loading', account: null, lastSync: null, error: null, upload: null, waiting: 0 })
   const account = useRef(null)
   const running = useRef(false)
   const again = useRef(false)
@@ -26,9 +26,14 @@ export function useSync({ lang, onChanged }) {
     running.current = true
     setState((s) => ({ ...s, status: 'syncing' }))
     try {
-      const changed = await syncOnce(graph, { lang: langRef.current })
-      setState((s) => ({ ...s, status: 'idle', error: null, lastSync: new Date().toISOString() }))
-      if (Object.values(changed).some(Boolean)) await changedRef.current(changed)
+      const changed = await syncOnce(graph, {
+        lang: langRef.current,
+        allowLarge: !(wifiOnly() && onCellular()),
+        onProgress: (upload) => setState((s) => ({ ...s, upload })),
+      })
+      const { waiting, ...rest } = changed
+      setState((s) => ({ ...s, status: 'idle', error: null, upload: null, waiting, lastSync: new Date().toISOString() }))
+      if (Object.values(rest).some(Boolean)) await changedRef.current(rest)
     } catch (e) {
       console.error('sync failed', e)
       if (e.message === 'signed-out') {
@@ -36,12 +41,12 @@ export function useSync({ lang, onChanged }) {
         await resetSyncState()
         account.current = null
         setState({ status: 'off', account: null, lastSync: null, error: null })
-      } else setState((s) => ({ ...s, status: 'error', error: e.message }))
+      } else setState((s) => ({ ...s, status: 'error', upload: null, error: e.message }))
     } finally {
       running.current = false
       if (again.current) { again.current = false; setTimeout(run, 300) }
     }
-  }, [graph])
+  }, [])
 
   // Sign-in state (also completes a sign-in redirect).
   useEffect(() => {

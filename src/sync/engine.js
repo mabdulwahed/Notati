@@ -4,6 +4,7 @@
 // Local markers:  note._dirty (changed since last upload), note._remote = { itemId, eTag } (last known remote copy)
 // Conflicts:      the most recently edited version keeps the note; the other is saved as a separate copy.
 import * as db from '../db.js'
+import { uploadPending, pushFileDeletions, dropUnusedLocalFiles } from './files.js'
 
 const NOTE_FILE = /^([0-9a-f-]{36})\.json$/i
 const COLLECTIONS = { labels: 'labels.json', folders: 'folders.json' }
@@ -49,8 +50,8 @@ export function mergeCollection(a, b) {
 
 const canon = (c) => JSON.stringify({ items: [...c.items].sort((x, y) => x.id.localeCompare(y.id)), deleted: c.deleted })
 
-export async function syncOnce(graph, { lang = 'ar' } = {}) {
-  const changed = { notes: false, labels: false, folders: false }
+export async function syncOnce(graph, { lang = 'ar', allowLarge = true, onProgress } = {}) {
+  const changed = { notes: false, labels: false, folders: false, waiting: 0 }
   const now = () => new Date().toISOString()
 
   // Save a conflict loser as a new note so nothing is lost.
@@ -64,6 +65,9 @@ export async function syncOnce(graph, { lang = 'ar' } = {}) {
     const remoteRec = { ...remote, _remote: { itemId: item.id, eTag: item.eTag }, _dirty: false }
     if (!local || !isDirty(local)) {
       await db.put('notes', remoteRec)
+      // Attachments removed on the other device: free their space here too.
+      const keep = new Set((remote.attachments || []).map((a) => a.id))
+      if (local) await dropUnusedLocalFiles(local.attachments.filter((a) => !keep.has(a.id)).map((a) => a.id))
     } else if (remote.updatedAt === local.updatedAt) {
       await db.put('notes', { ...local, _remote: remoteRec._remote, _dirty: false })
     } else if (remote.updatedAt > local.updatedAt) {
@@ -97,7 +101,10 @@ export async function syncOnce(graph, { lang = 'ar' } = {}) {
       const local = byItem.get(item.id)
       if (!local) continue
       if (isDirty(local)) await db.put('notes', { ...local, _remote: null }) // edited here: upload it again
-      else await db.remove('notes', local.id)
+      else {
+        await db.remove('notes', local.id)
+        await dropUnusedLocalFiles(local.attachments.map((a) => a.id))
+      }
       changed.notes = true
       continue
     }
@@ -108,7 +115,7 @@ export async function syncOnce(graph, { lang = 'ar' } = {}) {
     const local = byId.get(m[1])
     if (local?._remote?.eTag === item.eTag) continue // our own upload
     const remote = await graph.readJson(item)
-    if (!remote?.id) continue
+    if (remote?.id !== m[1]) continue // not a note (e.g. an attachment that happens to be named like one)
     await applyRemote(local, item, remote)
   }
 
@@ -133,10 +140,16 @@ export async function syncOnce(graph, { lang = 'ar' } = {}) {
     await db.setMeta(`${name}Dirty`, false)
   }
 
-  // 3. Push deletions.
+  // 3. Push deletions (notes, then attachments no note uses any more).
   const pending = await db.getMeta('deletedNotes', [])
   for (const d of pending) await graph.remove(d.itemId)
   if (pending.length) await db.setMeta('deletedNotes', [])
+  await pushFileDeletions(graph)
+
+  // 3b. Upload attachment bytes first, so the notes pushed next already point at them.
+  const up = await uploadPending(graph, { allowLarge, onProgress })
+  if (up.uploaded) changed.notes = true
+  changed.waiting = up.waiting
 
   // 4. Push local edits.
   for (const note of (await db.getAll('notes')).filter(isDirty)) {
@@ -166,6 +179,15 @@ export async function resetSyncState() {
   for (const n of await db.getAll('notes')) if (n._remote || !n._dirty) await db.put('notes', { ...n, _remote: null, _dirty: true })
   await db.setMeta('deltaLink', null)
   await db.setMeta('deletedNotes', [])
+  await db.setMeta('deletedFiles', [])
+  await db.setMeta('uploadSessions', {})
+  // Attachments whose bytes are here go up again (the next account may be a different one). Uploads replace
+  // the file at the same path, so signing back in to the same account does not make copies.
+  for (const n of await db.getAll('notes')) {
+    const atts = []
+    for (const a of n.attachments || []) atts.push(a.uploaded && (await db.get('files', a.id))?.blob ? { ...a, uploaded: false, driveItemId: '' } : a)
+    if (atts.some((a, i) => a !== n.attachments[i])) await db.put('notes', { ...n, attachments: atts })
+  }
   await db.setMeta('labelsDirty', true)
   await db.setMeta('foldersDirty', true)
   await db.setMeta('lastSync', null)

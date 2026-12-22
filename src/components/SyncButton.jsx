@@ -11,9 +11,11 @@ export function lastSyncText(iso, t, lang) {
 export default function SyncButton({ sync, t, lang, onOpenSettings }) {
   if (sync.status === 'loading') return null
   const icon = { off: 'cloudOff', offline: 'cloudOff', error: 'cloudAlert', syncing: 'refresh', idle: 'cloudCheck' }[sync.status]
-  const label = sync.status === 'off' ? t.sync.signInHint
+  const base = sync.status === 'off' ? t.sync.signInHint
     : sync.status === 'idle' ? `${t.sync.synced} · ${lastSyncText(sync.lastSync, t, lang)}`
+    : sync.upload ? `${t.sync.uploading} ${sync.upload.name} · ${sync.upload.pct}%`
     : t.sync.states[sync.status]
+  const label = sync.waiting && sync.status === 'idle' ? `${base} · ${t.sync.waiting(sync.waiting)}` : base
   return (
     <button className={`icon-btn sync-btn ${sync.status}`} title={label} aria-label={label}
       onClick={sync.account ? sync.syncNow : onOpenSettings} disabled={sync.status === 'syncing'}>

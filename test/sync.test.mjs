@@ -27,6 +27,25 @@ const fakeGraph = {
     files.set(p, rec); log.push({ seq, id: rec.id, path: p })
     return { id: rec.id, eTag: rec.eTag }
   },
+  async uploadSmall(p, blob) { return this._store(p, blob) },
+  async _store(p, blob) {
+    const rec = { id: files.get(p)?.id || `item${++ids}`, eTag: `e${++seq}`, blob } // conflictBehavior=replace
+    files.set(p, rec); log.push({ seq, id: rec.id, path: p })
+    return { id: rec.id, eTag: rec.eTag }
+  },
+  sessions: new Map(),
+  async createUploadSession(p) { const url = `upload://${++ids}`; this.sessions.set(url, { p, parts: [] }); return { uploadUrl: url } },
+  async uploadSessionOffset(url) { const s = this.sessions.get(url); return s ? s.parts.reduce((n, b) => n + b.size, 0) : null },
+  async uploadChunk(url, blob, start, end) {
+    const s = this.sessions.get(url)
+    if (this.failAfter !== undefined && this.failAfter-- === 0) throw err(503)
+    s.parts.push(blob.slice(start, end))
+    if (end < blob.size) return null
+    this.sessions.delete(url)
+    return this._store(s.p, new Blob(s.parts))
+  },
+  async thumbnail(itemId) { return new Blob(['thumb-of-' + itemId], { type: 'image/jpeg' }) },
+  async download(itemId) { return [...files.values()].find((f) => f.id === itemId).blob },
   async remove(itemId) {
     for (const [p, f] of files) if (f.id === itemId) { files.delete(p); log.push({ seq: ++seq, id: itemId, path: p, deleted: true }) }
   },
@@ -116,5 +135,52 @@ await recordNoteDeletion([stale]); await db.remove('notes', id4)
 await syncOnce(fakeGraph)
 assert.ok(!files.has(`notes/${id4}.json`))
 assert.deepEqual(await titles(), ['one-A (نسخة متعارضة)', 'one-B', 'three'])
+
+// 8. Attachments: A attaches a small photo and a 7 MB video; the video waits on mobile data, then goes up in pieces.
+const { ensureLocal, recordFileDeletion } = await import('../src/sync/files.js')
+const NID = '44444444-4444-4444-4444-444444444444'
+on(A)
+const photo = new Blob(['p'.repeat(5000)], { type: 'image/jpeg' })
+const video = new Blob([new Uint8Array(7 * 1024 * 1024).fill(7)], { type: 'video/mp4' })
+await db.put('files', { id: 'att-photo', blob: photo, thumb: null })
+await db.put('files', { id: 'att-video', blob: video, thumb: null })
+const att = (id, name, type, mime, size) => ({ id, name, type, mime, size, driveItemId: '', uploaded: false, hasThumb: true })
+await db.put('notes', { ...note(NID, 'trip', '2026-12-22T13:00:00Z'),
+  attachments: [att('att-photo', 'a.jpg', 'image', 'image/jpeg', photo.size), att('att-video', 'v.mp4', 'video', 'video/mp4', video.size)] })
+ch = await syncOnce(fakeGraph, { allowLarge: false })
+assert.equal(ch.waiting, 1)
+let n4 = await db.get('notes', NID)
+assert.deepEqual(n4.attachments.map((a) => a.uploaded), [true, false])
+assert.ok(files.has(`attachments/${NID}/a.jpg`))
+fakeGraph.failAfter = 1 // connection drops after the first piece
+await assert.rejects(syncOnce(fakeGraph))
+delete fakeGraph.failAfter
+await syncOnce(fakeGraph) // resumes the same upload session
+n4 = await db.get('notes', NID)
+assert.deepEqual(n4.attachments.map((a) => a.uploaded), [true, true])
+assert.equal(files.get(`attachments/${NID}/v.mp4`).blob.size, video.size)
+assert.ok(!n4._dirty)
+
+// 9. B gets the note, a thumbnail on demand, and the full video only when asked.
+on(B); await syncOnce(fakeGraph)
+const nB = await db.get('notes', NID)
+assert.equal(await db.get('files', 'att-video'), undefined)
+assert.ok(await ensureLocal(fakeGraph, nB.attachments[1], 'thumb'))
+assert.equal((await db.get('files', 'att-video')).blob, null)
+const got = await ensureLocal(fakeGraph, nB.attachments[1], 'blob')
+assert.equal(got.size, video.size)
+assert.equal(got.type, 'video/mp4')
+
+// 10. A removes the video: it leaves OneDrive and B frees its copy.
+on(A)
+n4 = await db.get('notes', NID)
+await recordFileDeletion([n4.attachments[1]])
+await db.put('notes', { ...n4, attachments: [n4.attachments[0]], updatedAt: '2026-12-22T13:10:00Z', _dirty: true })
+await syncOnce(fakeGraph)
+assert.ok(!files.has(`attachments/${NID}/v.mp4`))
+assert.ok(files.has(`attachments/${NID}/a.jpg`))
+on(B); await syncOnce(fakeGraph)
+assert.equal(await db.get('files', 'att-video'), undefined)
+assert.equal((await db.get('notes', NID)).attachments.length, 1)
 
 console.log('sync engine: all scenarios passed')
