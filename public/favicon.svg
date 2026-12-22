@@ -1,1 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0B6E69"/><path d="M20 16h18l8 8v24H20z" fill="#F6F5F2"/><path d="M38 16v8h8" fill="#cfe5e3"/><path d="M26 32h14M26 39h10" stroke="#0B6E69" stroke-width="3" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14968e"/><stop offset="1" stop-color="#075550"/></linearGradient>
+    <linearGradient id="dot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#f2a43a"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <path transform="translate(0 -16)" d="M100 224 C 92 334, 168 410, 260 410 C 352 410, 420 336, 414 214 Q 398 196 382 216 C 384 304, 334 344, 258 344 C 182 344, 130 304, 134 226 Q 116 206 100 224 Z" fill="#fff"/>
+  <rect x="219" y="99" width="74" height="74" rx="14" transform="rotate(45 256 136)" fill="url(#dot)"/>
+</svg>
