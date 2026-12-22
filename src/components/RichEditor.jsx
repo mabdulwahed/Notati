@@ -5,6 +5,7 @@ import TextAlign from '@tiptap/extension-text-align'
 import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
+import { LinkTaps } from './LinkTaps.js'
 import { AttachmentNode } from './InlineAttachment.jsx'
 
 const extensions = (placeholder, canPaste) => [
@@ -15,6 +16,7 @@ const extensions = (placeholder, canPaste) => [
   Highlight,
   Placeholder.configure({ placeholder }),
   AttachmentNode.configure({ canPaste }),
+  LinkTaps,
 ]
 
 export { EditorContent }

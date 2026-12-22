@@ -137,6 +137,20 @@ def run(apk):
     wait_for('sharedwarm')
     wait_for('sharedcold')
 
+    # A tap on an address in a note hands it to the browser. It is long enough to cover the middle of its line.
+    link = 'https://example.com/an-address-as-wide-as-the-page'
+    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
+        '--es', 'android.intent.extra.TEXT', link, '-n', f'{APP}/.MainActivity')
+    wait_for('إغلاق')
+    tap(link)
+    for _ in range(20):
+        opened = re.search(r'START .*act=android\.intent\.action\.VIEW .*dat=https://example\.com', adb('logcat', '-d'))
+        if opened:
+            break
+        time.sleep(1)
+    shot('7-link')
+    assert opened, 'a tap on a link did not open it'
+
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

@@ -21,7 +21,9 @@ assert.equal(normalize(undefined), '')
 console.log('search: all checks passed')
 
 // Text shared from other apps.
-const { textToHtml } = await import('../src/share.js')
+const { textToHtml, splitLinks } = await import('../src/links.js')
 assert.equal(textToHtml('أ & <b>\nhttps://x.com/a?b=1&c=2.'), '<p>أ &amp; &lt;b&gt;</p><p><a href="https://x.com/a?b=1&amp;c=2">https://x.com/a?b=1&amp;c=2</a>.</p>')
 assert.equal(textToHtml('(https://x.com) https://en.wikipedia.org/wiki/A_(b)'), '<p>(<a href="https://x.com">https://x.com</a>) <a href="https://en.wikipedia.org/wiki/A_(b)">https://en.wikipedia.org/wiki/A_(b)</a></p>')
-console.log('shared text: all checks passed')
+assert.deepEqual(splitLinks('انظر www.x.com، ثم http://localhost و https://'), [{ text: 'انظر ' }, { text: 'www.x.com', url: 'https://www.x.com' }, { text: '، ثم http://localhost و https://' }])
+assert.deepEqual(splitLinks('لا رابط هنا'), [{ text: 'لا رابط هنا' }])
+console.log('links: all checks passed')

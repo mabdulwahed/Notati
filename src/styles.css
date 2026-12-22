@@ -717,3 +717,8 @@ body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right,
 .history .dialog-foot .text-btn { display: inline-flex; align-items: center; gap: 6px; }
 .option:disabled { opacity: .5; cursor: default; }
 .account-note.error { color: var(--danger); }
+
+/* ---- Links in an open note ---- */
+.rich-content a, .rich-content .plain-link, .editor-title a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
+.editor-title.with-links { line-height: 1.5; cursor: text; -webkit-touch-callout: none; }
+.editor-title.with-links a { user-select: none; -webkit-user-select: none; }

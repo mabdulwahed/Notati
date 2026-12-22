@@ -20,7 +20,7 @@ import { matches, searchFields, searchWords } from './search.js'
 import { useBack } from './back.js'
 import { useLongPress } from './longPress.js'
 import { listenForShares, setBarsTheme } from './native.js'
-import { textToHtml } from './share.js'
+import { textToHtml } from './links.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback

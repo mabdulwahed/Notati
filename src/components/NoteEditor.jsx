@@ -7,6 +7,7 @@ import { useNoteEditor, EditorContent, Toolbar } from './RichEditor.jsx'
 import { AttachmentPanel, AttachmentsProvider } from './Attachments.jsx'
 import { canMove, insertAttachments, moveAttachment, placedInHtml, removeAttachment, withoutMissing } from './InlineAttachment.jsx'
 import { addFiles } from '../attachments.js'
+import TitleField from './TitleField.jsx'
 import Sheet from './Sheet.jsx'
 import HistoryDialog from './HistoryDialog.jsx'
 import { keepVersion } from '../db.js'
@@ -131,8 +132,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         onDrop={(e) => { e.preventDefault(); setDragging(false); attach([...e.dataTransfer.files]) }}>
         <div className="editor-scroll">
           <div className="editor-head">
-            <input className="editor-title" value={draft.title} onChange={(e) => set({ title: e.target.value })}
-              placeholder={t.title} dir="auto" readOnly={readOnly} autoFocus={isNew} />
+            <TitleField value={draft.title} onChange={(title) => set({ title })} placeholder={t.title} readOnly={readOnly} autoFocus={isNew} />
             {!readOnly && (
               <button className={`icon-btn ${draft.pinned ? 'on' : ''}`} onClick={() => set({ pinned: !draft.pinned })}
                 title={draft.pinned ? t.unpin : t.pin} aria-label={draft.pinned ? t.unpin : t.pin}>
