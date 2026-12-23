@@ -24,8 +24,11 @@ function lines(note, hidden, source = note.text) {
 const TASKS_SHOWN = { title: 0, short: 1, medium: 3, full: 8 }
 
 // The tasks of a note apart from the rest of its text, or null when it has none.
+const taskCache = new WeakMap()
 function splitTasks(note) {
   if (!note.body.includes('data-type="taskItem"')) return null
+  let cached = taskCache.get(note)
+  if (cached) return cached
   const { body } = new DOMParser().parseFromString(note.body, 'text/html')
   const tasks = [...body.querySelectorAll('li[data-type="taskItem"]')].map((li) => {
     const own = li.cloneNode(true)
@@ -33,7 +36,9 @@ function splitTasks(note) {
     return { done: li.dataset.checked === 'true', text: own.textContent.trim() }
   }).filter((task) => task.text)
   body.querySelectorAll('ul[data-type="taskList"]').forEach((list) => list.remove())
-  return { tasks, text: [...body.querySelectorAll('p, h1, h2, summary, pre')].map((el) => el.textContent).join('\n') }
+  cached = { tasks, text: [...body.querySelectorAll('p, h1, h2, summary, pre')].map((el) => el.textContent).join('\n') }
+  taskCache.set(note, cached)
+  return cached
 }
 
 // What a row says: a title, the text under it, and its tasks. The tasks that were searched for come first.

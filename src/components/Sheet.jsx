@@ -19,14 +19,53 @@ export function useEscape(onClose) {
 // `mark` is drawn before the title.
 export default function Sheet({ label, title, mark, note, rows = [], onClose, children }) {
   const openedAt = useRef(Date.now())
+  const drag = useRef(null)
+  const panel = useRef(null)
   useBack(true, onClose)
   useEscape(onClose)
+
+  const onPointerDown = (e) => {
+    if (e.pointerType === 'mouse' || e.button || !matchMedia('(max-width: 640px)').matches) return
+    const el = panel.current
+    if (!el) return
+    // Allow dragging from the top handle/header area, or from anywhere when inner content is scrolled to the top.
+    const rect = el.getBoundingClientRect()
+    const inHeader = e.clientY - rect.top < 72
+    const scroller = e.target.closest?.('.choice-list, .label-picker-list, .cover-grid, .dialog')
+    if (!inHeader && scroller && scroller.scrollTop > 0) return
+    drag.current = { id: e.pointerId, startY: e.clientY, dy: 0 }
+  }
+  const onPointerMove = (e) => {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    const dy = e.clientY - d.startY
+    if (dy <= 0) { d.dy = 0; panel.current.style.transform = ''; return }
+    d.dy = dy
+    panel.current.style.transition = 'none'
+    panel.current.style.transform = `translateY(${dy}px)`
+  }
+  const onPointerEnd = (e) => {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    drag.current = null
+    const el = panel.current
+    if (!el) return
+    el.style.transition = ''
+    if (d.dy > 96) {
+      el.style.transform = 'translateY(100%)'
+      setTimeout(onClose, 160)
+    } else {
+      el.style.transform = ''
+    }
+  }
+
   // Placed beside the page's columns, not inside one, so that it covers all of them.
   return createPortal(
     // The finger that opened the menu may still be lifting, so ignore the backdrop for a moment.
     <div className="modal-backdrop sheet" onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget && Date.now() - openedAt.current > 500) onClose() }}>
-      <div className="dialog item-dialog" role="dialog" aria-modal="true" aria-label={label || title}>
+      <div ref={panel} className="dialog item-dialog" role="dialog" aria-modal="true" aria-label={label || title}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}>
         {title && <h2>{mark}<bdi>{title}</bdi></h2>}
         {note && <p className="menu-note">{note}</p>}
         {rows.map((r) => (

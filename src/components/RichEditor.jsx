@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useEditor, EditorContent, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
@@ -7,6 +8,7 @@ import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-detai
 import { TextSelection } from '@tiptap/pm/state'
 import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
+import LinkDialog from './LinkDialog.jsx'
 import { LinkTaps } from './LinkTaps.js'
 import { DoneLast } from './DoneLast.js'
 import { LabelTyping } from './LabelTyping.js'
@@ -123,12 +125,11 @@ export function Toolbar({ editor, t }) {
   // They start with the side where the interface's language starts.
   const alignments = document.documentElement.dir === 'rtl' ? ['right', 'center', 'left'] : ['left', 'center', 'right']
 
+  const [linkDialog, setLinkDialog] = useState(null)
+
   const setLink = () => {
     const prev = editor.getAttributes('link').href || ''
-    const url = prompt(f.linkPrompt, prev)
-    if (url === null) return
-    if (!url.trim()) c().extendMarkRange('link').unsetLink().run()
-    else c().extendMarkRange('link').setLink({ href: toUrl(url) }).run()
+    setLinkDialog({ initialUrl: prev })
   }
 
   const B = ({ on, label, onClick, children, disabled }) => (
@@ -162,6 +163,11 @@ export function Toolbar({ editor, t }) {
         <B key={side} label={f[ALIGN[side]]} on={s[side]} onClick={() => (s[side] ? c().unsetTextAlign() : c().setTextAlign(side)).run()}><Icon name={ALIGN[side]} /></B>
       ))}
       <B label={f.clear} onClick={() => c().unsetAllMarks().clearNodes().run()}><Icon name="clearFormat" /></B>
+      {linkDialog && (
+        <LinkDialog initialUrl={linkDialog.initialUrl} t={t} onClose={() => setLinkDialog(null)}
+          onSave={(url) => c().extendMarkRange('link').setLink({ href: toUrl(url) }).run()}
+          onRemove={() => c().extendMarkRange('link').unsetLink().run()} />
+      )}
     </div>
   )
 }

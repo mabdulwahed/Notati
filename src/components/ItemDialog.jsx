@@ -4,6 +4,7 @@ import { useBack } from '../back.js'
 import Sheet from './Sheet.jsx'
 import { COVERS, Cover, folderCover, pictureCover } from '../covers.jsx'
 import { LABEL_COLORS, FOLDER_THEMES, labelColor } from '../meta.js'
+import { alertDialog, confirmDialog } from '../dialogs.js'
 
 // Everything that can be done to a folder or label. With no `item` it creates one, inside `parentId` for subfolders.
 export default function ItemDialog({ kind, item, parentId = null, items, t, onClose, onCreate, onUpdate, onDelete }) {
@@ -37,8 +38,8 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
           {isFolder && <Row icon="paint" label={t.changeTheme} onClick={() => setStep('theme')} />}
           {isFolder && <Row icon="folderPlus" label={t.addSubfolder} onClick={() => setStep('subfolder')} />}
           {!isFolder && <Row icon="palette" label={t.changeColor} onClick={() => setStep('color')} />}
-          <Row icon="trash" label={t.delete} danger onClick={() => {
-            if (confirm(isFolder ? t.deleteFolderConfirm : t.deleteLabelConfirm)) { onDelete(item.id); onClose() }
+          <Row icon="trash" label={t.delete} danger onClick={async () => {
+            if (await confirmDialog(isFolder ? t.deleteFolderConfirm : t.deleteLabelConfirm, { danger: true, okLabel: t.delete })) { onDelete(item.id); onClose() }
           }} />
         </>
       )}
@@ -157,7 +158,7 @@ function PictureCover({ t, picked, onPick, children }) {
     if (!file) return
     const image = await pictureCover(file).catch((e) => console.warn('reading the cover failed', e))
     if (image) onPick(image)
-    else alert(t.coverFailed)
+    else alertDialog(t.coverFailed)
   }
   return (
     <>

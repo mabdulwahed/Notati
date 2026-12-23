@@ -190,10 +190,11 @@ button { cursor: pointer; background: none; border: 0; }
 
 .snackbar {
   position: fixed; bottom: 24px; inset-inline-start: 24px; z-index: 35; display: flex; align-items: center; gap: 16px;
-  font-size: var(--body-medium); background: #2b302e; color: #f1f3f2; padding: 4px 8px 4px 16px; border-radius: 4px; box-shadow: var(--shadow-lg);
+  font-size: var(--body-medium); background: var(--text); color: var(--bg); padding: 6px 8px 6px 16px; border-radius: var(--r-chip); box-shadow: var(--shadow-lg);
 }
-[dir='rtl'] .snackbar { padding: 4px 16px 4px 8px; }
-.snackbar .text-btn { color: #8fd8d2; }
+[dir='rtl'] .snackbar { padding: 6px 16px 6px 8px; }
+.snackbar .text-btn { color: var(--add); }
+[data-theme='dark'] .snackbar .text-btn { color: var(--on-add); }
 
 @media (max-width: 640px) {
   .modal-backdrop { padding: 0; place-items: stretch; grid-template-columns: minmax(0, 1fr); }
@@ -446,6 +447,7 @@ li:has(> p:first-child:dir(ltr)), ul[data-type='taskList'] > li:has(> div > p:di
   display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px; border-radius: var(--r-pill);
   background: var(--accent); color: var(--on-accent); font-size: var(--body-medium); font-weight: 500;
 }
+@media (hover: hover) { .filled-btn:not(:disabled):hover { background: color-mix(in srgb, var(--on-accent) 10%, var(--accent)); } }
 .radio-row { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 4px 8px; border-radius: 12px; cursor: pointer; }
 .radio-row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
 .font-sample { font-size: var(--body-large); color: var(--muted); }
@@ -542,8 +544,9 @@ body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right,
 
 /* ---- Touch feedback, drawn by ripple.js ---- */
 :where(button, .note-card, .check-row) { position: relative; }
+:is(button, .check-row):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ripple { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
-.ripple i { position: absolute; border-radius: 50%; background: var(--press); }
+.ripple i { position: absolute; border-radius: 50%; background: color-mix(in srgb, currentColor 14%, transparent); }
 
 /* ---- Touch screens: everything tappable is at least 48px, the size Android asks for ---- */
 @media (any-pointer: coarse) {
@@ -639,8 +642,13 @@ progress::-moz-progress-bar { background: var(--accent); }
 .content { padding: 8px 0 calc(88px + var(--safe-bottom)); }
 .list-top { position: sticky; top: 0; z-index: 20; padding-top: var(--safe-top); background: var(--bg); }
 .search-row { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px; }
-.add-btn { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--add); color: var(--on-add); }
-.add-btn:disabled { opacity: .35; cursor: default; }
+.add-btn {
+  display: grid; place-items: center; flex: none; width: 48px; height: 48px;
+  border-radius: var(--r-card); background: var(--add); color: var(--on-add);
+  box-shadow: var(--shadow); transition: box-shadow .15s var(--ease), background .15s var(--ease);
+}
+@media (hover: hover) { .add-btn:not(:disabled):hover { background: color-mix(in srgb, var(--on-add) 8%, var(--add)); box-shadow: 0 2px 6px rgba(0,0,0,.14), 0 4px 12px rgba(0,0,0,.08); } }
+.add-btn:disabled { opacity: .35; cursor: default; box-shadow: none; }
 
 .page-head { display: flex; align-items: center; gap: 4px; padding: 10px 20px 16px; }
 .page-head .cover { margin-inline-end: 10px; }
@@ -835,3 +843,19 @@ progress::-moz-progress-bar { background: var(--accent); }
   .focus :is(.drawer, .list-pane, .pane-resizer) { display: none; }
   .focus .editor-pane { inset-inline-start: 12px; }
 }
+
+/* ---- In-app confirm/alert dialogs and error boundary ---- */
+.modal-backdrop.dialog-top { z-index: 80; }
+.confirm-dialog { padding: 24px 20px 12px; }
+.confirm-dialog.with-icon { text-align: center; }
+.confirm-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; margin: 0 auto 12px; border-radius: 50%; color: var(--accent); background: var(--accent-soft); }
+.confirm-icon.danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.confirm-title { margin: 0 4px 12px; font-size: var(--headline-small); font-weight: 500; }
+.confirm-msg { margin: 0 4px 12px; font-size: var(--body-large); line-height: 1.5; color: var(--text); }
+.error-boundary {
+  min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px;
+  padding: 24px; text-align: center; background: var(--bg); color: var(--text);
+}
+.error-boundary h2 { margin: 0; font-size: var(--title-large); }
+.error-boundary p { margin: 0; max-width: 420px; color: var(--muted); font-size: var(--body-medium); overflow-wrap: anywhere; }
+.error-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

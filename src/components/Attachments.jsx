@@ -4,11 +4,12 @@ import { useFileUrl, openFile, isTemporary, cancelDownload, formatSize, NotHereE
 import { useBack } from '../back.js'
 import { useLongPress } from '../longPress.js'
 import Sheet, { useEscape } from './Sheet.jsx'
+import { alertDialog } from '../dialogs.js'
 
 const open = (att, t, onProgress) => openFile(att, onProgress).catch((e) => {
   if (e.code === 'CANCELLED') return
   console.error('open file failed', e)
-  alert(e.code === 'NO_SPACE' ? t.fileNoSpace : e.code === 'FAILED' ? t.fileOffline : e instanceof NotHereError ? (att.uploaded ? t.fileOffline : t.fileElsewhere) : t.openFailed)
+  alertDialog(e.code === 'NO_SPACE' ? t.fileNoSpace : e.code === 'FAILED' ? t.fileOffline : e instanceof NotHereError ? (att.uploaded ? t.fileOffline : t.fileElsewhere) : t.openFailed)
 })
 
 // `sharp` is for a picture as wide as the note: the small one shows until the best one is here, both in the same place.
