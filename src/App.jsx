@@ -7,8 +7,12 @@ import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
 import ItemDialog from './components/ItemDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
-import { folderIcon, labelColor, folderTheme, applyFonts, loadFonts, leaveRows, PREVIEWS, SORTS, sorters } from './meta.js'
+import { labelColor, folderTheme, applyFonts, loadFonts, loadLook, applyLook, themeColors, PREVIEWS, sorters } from './meta.js'
+import { Cover, folderCover } from './covers.jsx'
+import Sheet from './components/Sheet.jsx'
+import { useWide } from './media.js'
 import ViewMenu from './components/ViewMenu.jsx'
+import ReorderDialog from './components/ReorderDialog.jsx'
 import ShareFolderDialog from './components/ShareFolderDialog.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
@@ -23,16 +27,19 @@ import { useLongPress } from './longPress.js'
 import { listenForShares, pageTitle, setBarsTheme } from './native.js'
 import { findLinks, textToHtml } from './links.js'
 import { usePreviews } from './previews.js'
-import { editorLeaving, growFrom } from './morph.js'
+import { editorLeaving } from './slide.js'
 import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
-leaveRows()
+const HOME = { type: 'all' }
+const hasOpenTask = (n) => n.body.includes('data-checked="false"')
+// Sections open and close inside the text, which is not an edit of the note.
+const unfolded = (html) => html.replace(/(<details[^>]*?) open=""/g, '$1')
 const attIds = (notes) => notes.flatMap((n) => n.attachments.map((a) => a.id))
 
 // What the editor can change in a note.
-const changedFields = (a, b) => ['title', 'body', 'color', 'pinned', 'archived', 'folderId'].filter((k) => a[k] !== b[k])
+const changedFields = (a, b) => ['title', 'body', 'color', 'pinned', 'archived', 'quick', 'folderId'].filter((k) => a[k] !== b[k])
   .concat(a.labels.join() === b.labels.join() ? [] : 'labels', attIds([a]).join() === attIds([b]).join() ? [] : 'attachments',
     a.hiddenLinks?.join() === b.hiddenLinks?.join() ? [] : 'hiddenLinks')
 
@@ -41,12 +48,10 @@ export default function App() {
   const [labels, setLabels] = useState([])
   const [folders, setFolders] = useState([])
   const [loaded, setLoaded] = useState(false)
-  const [view, setView] = useState({ type: 'inbox' })
+  const [view, setView] = useState(HOME)
   const [query, setQuery] = useState('')
-  const [scope, setScope] = useState('all') // where the typed text is matched
   const [filters, setFilters] = useState({}) // { labelId, folderId ('inbox' or id), attType }
   const [searchFocus, setSearchFocus] = useState(false)
-  const [layout, setLayout] = useState(() => stored('layout', 'grid'))
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
   const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'medium')) // how much of each note the list shows
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
@@ -59,10 +64,13 @@ export default function App() {
   const [fonts, setFonts] = useState(loadFonts)
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+  const [look, setLook] = useState(loadLook)
   const [lang, setLang] = useState(() => stored('lang', 'ar'))
-  const [drawerOpen, setDrawerOpen] = useState(() => innerWidth > 900)
+  const [drawerOpen, setDrawerOpen] = useState(false) // on a narrow screen; a wide one always shows the menu
   const [editing, setEditing] = useState(null) // note object being edited
-  const [dialog, setDialog] = useState(null) // 'settings', or { kind: 'folder' | 'label', id } where no id means a new one
+  const [dialog, setDialog] = useState(null) // 'settings', 'more', 'reorder', or { kind: 'folder' | 'label', id } where no id means a new one
+  const [focus, setFocus] = useState(false) // on a wide screen: only the open note
+  const wide = useWide()
   const [selectedIds, setSelectedIds] = useState(() => new Set()) // notes picked with a long press
   const [snack, setSnack] = useState(null)
   const snackTimer = useRef()
@@ -71,7 +79,9 @@ export default function App() {
   const openDraft = useRef(null) // gives the open editor's draft
   const editBase = useRef(null) // the note as the open editor got it or last saved it
   const [editorKey, setEditorKey] = useState(0)
-  const openNote = useCallback((note) => {
+  const openedWith = useRef([]) // the words searched for when the open note was chosen
+  const openNote = useCallback((note, words = []) => {
+    openedWith.current = words
     editBase.current = note
     setEditorKey((k) => k + 1)
     setEditing(note)
@@ -101,18 +111,12 @@ export default function App() {
     if (sync.account && sync.lastSync) freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e))
   }, [sync.account, sync.lastSync])
 
-  // Load from IndexedDB and migrate notes of the first alpha.
+  // Load from IndexedDB.
   useEffect(() => {
     (async () => {
       navigator.storage?.persist?.() // ask the browser not to evict attachments
       const [n, l, f] = await Promise.all([db.getAll('notes'), db.getAll('labels'), db.getAll('folders')])
-      const kept = []
-      for (const note of n) {
-        const migrated = db.migrateNote(note)
-        if (migrated) await db.put('notes', migrated)
-        kept.push(migrated || note)
-      }
-      setNotes(kept)
+      setNotes(n)
       setLabels(l.sort(byName))
       setFolders(f.sort(byName))
       setLoaded(true)
@@ -126,11 +130,16 @@ export default function App() {
     document.title = t.appName
     localStorage.setItem('notati.lang', lang)
     localStorage.setItem('notati.theme', theme)
-    localStorage.setItem('notati.layout', layout)
     localStorage.setItem('notati.sort', sort)
     localStorage.setItem('notati.preview', preview)
     setBarsTheme(theme)
-  }, [lang, theme, layout, sort, preview, t.appName])
+  }, [lang, theme, sort, preview, t.appName])
+
+  useEffect(() => {
+    applyLook(look, theme === 'dark')
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() // the browser's bar
+    localStorage.setItem('notati.look', JSON.stringify(look))
+  }, [look, theme])
 
   useEffect(() => {
     applyFonts(fonts.ar, fonts.en)
@@ -169,6 +178,7 @@ export default function App() {
 
   const deleteForever = useCallback(async (list) => {
     const ids = list.map((n) => n.id)
+    setEditing((open) => (open && ids.includes(open.id) ? null : open))
     setNotes((prev) => prev.filter((x) => !ids.includes(x.id)))
     await recordNoteDeletion(list)
     const stored = (await Promise.all(ids.map((id) => db.get('notes', id)))).filter(Boolean) // has the latest upload state
@@ -189,11 +199,8 @@ export default function App() {
     }).catch((e) => console.error('emptying the trash failed', e))
   }, [canPurge, deleteForever])
 
-  // Actions shared by cards and the editor. Each one offers undo where Keep does.
+  // What the editor does to a whole note. Each one offers undo.
   const actions = useMemo(() => ({
-    togglePin: (n) => saveNote({ ...n, pinned: !n.pinned, archived: n.pinned ? n.archived : false }),
-    setColor: (n, color) => saveNote({ ...n, color }),
-    move: (n, folderId) => saveNote({ ...n, folderId }),
     archive: (n) => {
       const archived = !n.archived
       saveNote({ ...n, archived, pinned: archived ? false : n.pinned })
@@ -233,10 +240,19 @@ export default function App() {
     },
   })
   const labelOps = namedStore('labels', labels, setLabels, { color: 'gray' })
-  const folderOps = namedStore('folders', folders, setFolders, { icon: 'folder', parentId: null })
+  const reorderFolders = async (ids) => {
+    const moved = ids.filter((id) => folderById[id]).map((id, order) => ({ ...folderById[id], order })).filter((f) => f.order !== folderById[f.id].order)
+      .map((f) => ({ ...f, updatedAt: new Date().toISOString() }))
+    if (!moved.length) return
+    setFolders((prev) => prev.map((f) => moved.find((m) => m.id === f.id) || f))
+    for (const f of moved) await db.put('folders', f)
+    await recordCollectionChange('folders')
+    requestSync()
+  }
+  const folderOps = namedStore('folders', folders, setFolders, { parentId: null })
 
   const deleteLabel = async (id) => {
-    if (view.type === 'label' && view.labelId === id) setView({ type: 'inbox' })
+    if (view.type === 'label' && view.labelId === id) setView(HOME)
     setLabels((prev) => prev.filter((l) => l.id !== id))
     await db.remove('labels', id)
     await recordCollectionChange('labels', id)
@@ -247,7 +263,7 @@ export default function App() {
   // Deleting a folder moves its subfolders and notes up one level (top-level folders send notes to the Inbox).
   const deleteFolder = async (id) => {
     const parentId = folders.find((f) => f.id === id)?.parentId ?? null
-    if (view.type === 'folder' && view.folderId === id) setView(parentId ? { type: 'folder', folderId: parentId } : { type: 'inbox' })
+    if (view.type === 'folder' && view.folderId === id) setView(parentId ? { type: 'folder', folderId: parentId } : HOME)
     const children = folders.filter((f) => f.parentId === id).map((f) => ({ ...f, parentId, updatedAt: new Date().toISOString() }))
     setFolders((prev) => prev.filter((f) => f.id !== id).map((f) => children.find((c) => c.id === f.id) || f))
     await db.remove('folders', id)
@@ -265,7 +281,7 @@ export default function App() {
 
   // The open folder or label can be deleted on another device.
   const viewGone = loaded && ((view.type === 'folder' && !folderById[view.folderId]) || (view.type === 'label' && !labelById[view.labelId]))
-  useEffect(() => { if (viewGone) setView({ type: 'inbox' }) }, [viewGone])
+  useEffect(() => { if (viewGone) setView(HOME) }, [viewGone])
 
   // What the current view shows.
   const q = query.trim()
@@ -282,15 +298,21 @@ export default function App() {
         (!filters.labelId || n.labels.includes(filters.labelId)) &&
         (!filters.folderId || (filters.folderId === 'inbox' ? !folderName[n.folderId] : n.folderId === filters.folderId)) &&
         (!filters.attType || n.attachments.some((a) => a.type === filters.attType)) &&
-        (!q || matches(searchFields(n, names(n)), words, scope)))
+        (!q || matches(searchFields(n, names(n)), words)))
     } else if (searchOpen) list = []
     else if (view.type === 'archive') list = notes.filter((n) => n.archived && live(n))
     else if (view.type === 'trash') list = notes.filter((n) => n.trashed)
     else if (view.type === 'label') list = notes.filter((n) => live(n) && n.labels.includes(view.labelId))
     else if (view.type === 'folder') list = notes.filter((n) => live(n) && !n.archived && n.folderId === view.folderId)
-    else list = notes.filter((n) => live(n) && !n.archived && !folderName[n.folderId])
-    return list.sort(sorters[sort] || sorters.updated)
-  }, [notes, view, q, scope, filters, searching, searchOpen, labelName, folderName, t.inbox, sort])
+    else if (view.type === 'shelf') list = []
+    else {
+      const shown = { all: () => true, inbox: (n) => !folderName[n.folderId], quick: (n) => n.quick, todo: hasOpenTask }[view.type]
+      list = notes.filter((n) => live(n) && !n.archived && shown(n))
+    }
+    const order = sorters[sort] || sorters.updated
+    const pinnedFirst = !searching && view.type !== 'archive' && view.type !== 'trash'
+    return list.sort((a, b) => (pinnedFirst && !!b.pinned - !!a.pinned) || order(a, b))
+  }, [notes, view, q, filters, searching, searchOpen, labelName, folderName, t.inbox, sort])
 
   // Only notes on screen count as selected, so nothing out of sight is ever changed.
   const selected = visible.filter((n) => selectedIds.has(n.id))
@@ -326,52 +348,50 @@ export default function App() {
     for (const n of before) await saveNote({ ...n, ...change(n) })
   }
 
-  const clearSearch = () => { setQuery(''); setFilters({}); setScope('all'); setSearchFocus(false) }
+  const clearSearch = () => { setQuery(''); setFilters({}); setSearchFocus(false) }
 
   // Escape closes search from anywhere in the panel (the editor handles its own Escape).
   useEffect(() => {
-    if ((!searchOpen && !selecting) || editing || dialog) return
+    if ((!searchOpen && !selecting) || (editing && !wide) || dialog) return
     const onKey = (e) => { if (e.key !== 'Escape') return
       if (selecting) return clearSelection()
       clearSearch()
       document.activeElement?.blur() }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [searchOpen, selecting, editing, dialog])
+  }, [searchOpen, selecting, editing, dialog, wide])
 
-  // Android's back button undoes one step at a time: dialog or menu, search, drawer, then back to the Inbox.
-  const narrow = innerWidth <= 900
-  useBack(view.type !== 'inbox', () => setView({ type: 'inbox' }))
-  useBack(drawerOpen && narrow, () => setDrawerOpen(false), view.type) // stays on top when a tap in the menu changes the view
+  // Android's back button undoes one step at a time: dialog or menu, search, drawer, then back to all notes.
+  useBack(view.type !== HOME.type, () => setView(HOME))
+  useBack(drawerOpen && !wide, () => setDrawerOpen(false), view.type) // stays on top when a tap in the menu changes the view
   useBack(searchOpen, clearSearch)
   useBack(selecting, clearSelection)
-  useBack(!!dialog, () => setDialog(null))
+  useBack(dialog === 'settings', () => setDialog(null)) // the others are sheets, which do this themselves
 
   const counts = useMemo(() => {
-    const c = { inbox: 0 }
+    const c = { all: 0, inbox: 0, quick: 0, todo: 0 }
     for (const n of notes) {
       if (n.trashed || n.archived) continue
+      c.all++
+      if (n.quick) c.quick++
+      if (hasOpenTask(n)) c.todo++
       if (folderName[n.folderId]) c[n.folderId] = (c[n.folderId] || 0) + 1
       else c.inbox++
     }
     return c
   }, [notes, folderName])
 
-  const showSections = !searchOpen && ['inbox', 'folder', 'label'].includes(view.type)
-  const pinned = showSections ? visible.filter((n) => n.pinned) : []
-  const others = showSections ? visible.filter((n) => !n.pinned) : visible
-
   const emptyState = searchOpen ? ['search', t.emptySearch]
     : { archive: ['archive', t.emptyArchive], trash: ['trash', t.emptyTrashView], label: ['label', t.emptyLabel],
-        folder: ['folder', t.emptyFolder], inbox: ['inbox', t.emptyInbox] }[view.type]
+        folder: ['book', t.emptyFolder], inbox: ['inbox', t.emptyInbox], all: ['note', t.emptyAll], quick: ['zap', t.emptyQuick], todo: ['taskList', t.emptyTodo] }[view.type]
 
   const heading = { archive: t.archive, trash: t.trash, label: labelName[view.labelId],
-    folder: folderName[view.folderId], inbox: t.inbox }[view.type]
+    folder: folderName[view.folderId], inbox: t.inbox, all: t.allNotes, quick: t.quick, todo: t.todo, shelf: t.shelf }[view.type]
 
   const go = (v) => {
     setView(v)
     clearSearch()
-    if (innerWidth <= 900) setDrawerOpen(false)
+    setDrawerOpen(false)
   }
 
   // A folder with subfolders opens and unfolds on the first tap, leaving the menu in place, and folds on the next one.
@@ -389,16 +409,24 @@ export default function App() {
 
   const dialogItem = dialog?.id ? (dialog.kind === 'folder' ? folderById : labelById)[dialog.id] : undefined
 
+  // A second tap while a note is on its way opens nothing.
+  const opening = useRef(false)
+  const once = (open) => async (...args) => {
+    if (opening.current) return
+    opening.current = true
+    try { await open(...args) } finally { opening.current = false }
+  }
   const freshId = useRef() // the note the + button made, dropped if it is left empty
-  const newNote = (e) => {
-    growFrom(e.currentTarget)
+  const newNote = once(async () => {
+    await leaveNote()
     const note = db.newNote({
       labels: view.type === 'label' ? [view.labelId] : [],
       folderId: view.type === 'folder' ? view.folderId : null,
+      ...(view.type === 'quick' ? { quick: true } : {}),
     })
     freshId.current = note.id
     openNote(note)
-  }
+  })
 
   const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
@@ -425,20 +453,43 @@ export default function App() {
     }
     // Both texts were changed: the other device's goes into the history.
     if (['title', 'body'].some((k) => changes.includes(k) && stored[k] !== base[k])) await db.keepVersion(stored)
-    await saveNote(next, options)
+    const onlyFolding = changes.length === 1 && changes[0] === 'body' && unfolded(base.body) === unfolded(draft.body)
+    await saveNote(next, onlyFolding ? { ...options, touch: false } : options)
     if (editBase.current === base) editBase.current = draft
   }
 
-  const closeEditor = async (draft) => {
-    const shrink = editorLeaving()
-    setEditing(null)
-    try {
-      const saved = notes.find((n) => n.id === draft.id)
-      if (saved && freshId.current === draft.id && isEmpty(draft)) return await deleteForever([saved]) // typed, then cleared
-      await commitDraft(draft)
-      flushSync()
-    } finally { shrink(draft.id) }
+  // Saves the note being left. One that was new and is empty again is dropped.
+  const settle = async (draft) => {
+    const saved = notes.find((n) => n.id === draft.id)
+    if (saved && freshId.current === draft.id && isEmpty(draft)) return deleteForever([saved]) // typed, then cleared
+    await commitDraft(draft)
+    flushSync()
   }
+  // On a wide screen the list stays in reach while a note is open, so another one can be opened from it.
+  const leaveNote = async () => { if (openDraft.current) await settle(openDraft.current()) }
+
+  const closeEditor = async (draft) => {
+    if (!wide) editorLeaving()
+    setEditing(null)
+    await settle(draft)
+  }
+
+  const openFromList = once(async (note) => {
+    if (editing?.id === note.id) return
+    await leaveNote()
+    openNote((await db.get('notes', note.id)) || note, found)
+  })
+
+  // The list can change the note that is open beside it: show that, unless the note was edited since.
+  useEffect(() => {
+    const draft = wide && editing && openDraft.current?.()
+    const latest = draft && notes.find((n) => n.id === draft.id)
+    if (!latest || changedFields(editBase.current, draft).length) return
+    if (latest.trashed !== draft.trashed) setEditing(null)
+    else if (changedFields(editBase.current, latest).length) openNote(latest)
+  }, [notes, wide, editing, openNote])
+
+  useEffect(() => { if (!editing || !wide) setFocus(false) }, [editing, wide])
 
   // Something shared from another app becomes a new note. It is saved in the inbox at once, so nothing is lost if the
   // app is left before a folder is chosen; the folder and the page's title are added when they are known.
@@ -459,7 +510,7 @@ export default function App() {
     const note = await db.get('notes', share.id)
     if (!note) return
     clearSearch()
-    setView(note.folderId ? { type: 'folder', folderId: note.folderId } : { type: 'inbox' })
+    setView(note.folderId ? { type: 'folder', folderId: note.folderId } : HOME)
     openNote(note)
   }
   const addShared = async ({ title, text, files, failed }) => {
@@ -489,163 +540,187 @@ export default function App() {
 
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
   const editorAction = async (kind, draft) => {
-    const shrink = editorLeaving()
+    if (!wide) editorLeaving()
     setEditing(null)
-    try {
-      await commitDraft(draft)
-      const note = await db.get('notes', draft.id)
-      if (note) actions[kind](note)
-    } finally { shrink(draft.id) }
+    await commitDraft(draft)
+    const note = await db.get('notes', draft.id)
+    if (note) actions[kind](note)
   }
 
   // A folder's theme recolours the page while that folder is open.
   const openFolder = !searchOpen && view.type === 'folder' ? folderById[view.folderId] : null
   const th = openFolder && [openFolder, ...ancestors(openFolder, folderById).reverse()].map(folderTheme).find(Boolean)
-  const themeStyle = th ? {
-    '--accent': theme === 'dark' ? th.darkAccent : th.accent,
-    '--bg': theme === 'dark' ? th.dark : th.light,
-    '--accent-soft': `color-mix(in srgb, ${theme === 'dark' ? th.darkAccent : th.accent} 12%, ${theme === 'dark' ? th.dark : th.light})`,
-  } : undefined
+  const themeStyle = themeColors(th, theme === 'dark')
+  const openLabel = !searchOpen && view.type === 'label' ? labelById[view.labelId] : null
 
+  const found = useMemo(() => searchWords(q), [q]) // marked in the list and in the note opened from it
   const cardProps = {
-    labelById, folderById, folders, t, lang, actions, onOpen: (note, card) => { growFrom(card); openNote(note) },
-    selectedIds, selecting, onSelect: toggleSelected, previews: links.previews,
-    inTrash: !searchOpen && view.type === 'trash', showFolder: searchOpen || view.type === 'label' || view.type === 'archive',
+    labelById, folderById, t, lang, onOpen: openFromList, selecting, onSelect: toggleSelected, previews: links.previews,
+    showFolder: searchOpen || view.type !== 'folder', words: found,
+    onSwipe: !searchOpen && view.type === 'trash' ? undefined : actions.archive, leaves: !searchOpen && view.type !== 'label',
   }
+  const canAdd = view.type !== 'trash'
+  const addButton = (
+    <button className="add-btn" onClick={newNote} disabled={!canAdd} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={26} /></button>
+  )
+  const viewMenu = <ViewMenu sort={sort} setSort={setSort} t={t} />
+  const itemMenu = openFolder ? { label: t.editFolder, item: { kind: 'folder', id: openFolder.id } }
+    : openLabel ? { label: t.editLabel, item: { kind: 'label', id: openLabel.id } } : null
 
   return (
-    <div className={`app ${drawerOpen ? 'drawer-open' : ''} ${th ? 'themed' : ''}`} style={themeStyle}>
-      <div className="topbar-wrap">
-      <header className={`topbar ${searchOpen ? 'searching' : ''}`} inert={selecting}>
-        <button className="icon-btn" onClick={() => setDrawerOpen((o) => !o)} title={t.menu} aria-label={t.menu}>
-          <Icon name="menu" />
-        </button>
-        <div className="brand">
-          <img src="./favicon.svg" alt="" width="30" height="30" />
-          <span dir="auto">{heading}</span>
-        </div>
-        <label className="search">
-          <Icon name="search" size={20} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder} dir="auto"
-            onFocus={() => setSearchFocus(true)} />
-          {searchOpen && (
-            <button className="icon-btn small" onClick={clearSearch} aria-label={t.close}><Icon name="close" size={18} /></button>
-          )}
-        </label>
-        <div className="topbar-actions">
-          <button className="icon-btn" onClick={() => setLayout((l) => (l === 'grid' ? 'list' : 'grid'))}
-            title={layout === 'grid' ? t.listView : t.gridView} aria-label={layout === 'grid' ? t.listView : t.gridView}>
-            <Icon name={layout === 'grid' ? 'list' : 'grid'} />
-          </button>
-          <button className="icon-btn theme-btn" onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}
-            title={theme === 'dark' ? t.lightMode : t.darkMode} aria-label={theme === 'dark' ? t.lightMode : t.darkMode}>
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-          </button>
-          <button className="lang-btn" onClick={() => setLang((x) => (x === 'ar' ? 'en' : 'ar'))}>
-            <Icon name="globe" size={18} /> {t.language}
-          </button>
-          <SyncButton sync={sync} t={t} lang={lang} onOpenSettings={() => setDialog('settings')} />
-        </div>
-      </header>
-      {selecting && (
-        <SelectionBar notes={selected} folders={folders} inTrash={cardProps.inTrash} t={t} run={runOnSelected} onClose={clearSelection} />
-      )}
-      </div>
-
+    <div className={`app ${drawerOpen ? 'drawer-open' : ''} ${th ? 'themed' : ''} ${focus ? 'focus' : ''}`} style={themeStyle}>
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
       <nav className="drawer" aria-label={t.menu}>
         <div className="drawer-scroll">
+          <NavItem icon="note" label={t.allNotes} count={counts.all} active={view.type === 'all'} onClick={() => go(HOME)} />
           <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
+          <NavItem icon="zap" label={t.quick} count={counts.quick} active={view.type === 'quick'} onClick={() => go({ type: 'quick' })} />
+          <NavItem icon="taskList" label={t.todo} count={counts.todo} active={view.type === 'todo'} onClick={() => go({ type: 'todo' })} />
+          <NavItem icon="shelf" label={t.shelf} active={view.type === 'shelf'} onClick={() => go({ type: 'shelf' })} />
 
-          <NavSection icon="folder" title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}>
+          <NavSection title={t.folders} open={!collapsed.has('sec:folders')} onToggle={() => toggleCollapsed('sec:folders')}
+            addLabel={t.newFolder} onAdd={() => setDialog({ kind: 'folder' })}
+            arrangeLabel={t.reorderFolders} onArrange={folders.length > 1 ? () => setDialog('reorder') : undefined}>
             {flattenTree(folders, collapsed).map(({ folder: f, depth, hasChildren }) => (
-              <NavItem key={f.id} icon={folderIcon(f)} color={folderTheme(f)?.[theme === 'dark' ? 'darkAccent' : 'accent']} label={f.name}
+              <NavItem key={f.id} cover={folderCover(f)} label={f.name}
                 count={counts[f.id]} depth={depth} expanded={hasChildren ? !collapsed.has(f.id) : undefined}
                 active={view.type === 'folder' && view.folderId === f.id} onClick={() => tapFolder(f, hasChildren)}
                 onHold={() => setDialog({ kind: 'folder', id: f.id })} />
             ))}
-            <NavItem add icon="plus" label={t.newFolder} onClick={() => setDialog({ kind: 'folder' })} />
           </NavSection>
 
-          <NavSection icon="label" title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}>
+          <NavSection title={t.labels} open={!collapsed.has('sec:labels')} onToggle={() => toggleCollapsed('sec:labels')}
+            addLabel={t.createLabel} onAdd={() => setDialog({ kind: 'label' })}>
             {labels.map((l) => (
               <NavItem key={l.id} icon="label" color={labelColor(l)} label={l.name}
                 active={view.type === 'label' && view.labelId === l.id} onClick={() => go({ type: 'label', labelId: l.id })}
                 onHold={() => setDialog({ kind: 'label', id: l.id })} />
             ))}
-            <NavItem add icon="plus" label={t.createLabel} onClick={() => setDialog({ kind: 'label' })} />
           </NavSection>
         </div>
 
         <div className="drawer-bottom">
           <NavItem icon="archive" label={t.archive} active={view.type === 'archive'} onClick={() => go({ type: 'archive' })} />
           <NavItem icon="trash" label={t.trash} active={view.type === 'trash'} onClick={() => go({ type: 'trash' })} />
-          <NavItem icon="settings" label={t.settings} onClick={() => { if (narrow) setDrawerOpen(false); setDialog('settings') }} />
-          <div className="drawer-foot">{t.appName} {version.replace(/\.0$/, '')} · {sync.account ? t.notesSynced : t.notesLocal}</div>
+          <NavItem icon="settings" label={t.settings} onClick={() => { setDrawerOpen(false); setDialog('settings') }} />
+          <div className="drawer-foot">{t.appName} <bdi>{version}</bdi> · {sync.account ? t.notesSynced : t.notesLocal}</div>
         </div>
       </nav>
 
-      <main className={`content layout-${layout} preview-${preview}`}>
-        {!searchOpen && <h1 className="page-title" dir="auto">{heading}</h1>}
-        {searchOpen && (
-          <SearchPanel t={t} scope={scope} setScope={setScope} filters={filters} setFilters={setFilters}
-            labels={labels} folders={folders} query={q} count={searching ? visible.length : null} />
-        )}
-        {view.type !== 'trash' && view.type !== 'archive' && !searchOpen && (
-          <button className="composer" onClick={newNote}>{t.takeNote}</button>
-        )}
-        {view.type === 'trash' && !searchOpen && (
-          <div className="trash-bar">
-            <span>{t.trashNotice}</span>
-            {visible.length > 0 && (
-              <button className="text-btn" onClick={() => confirm(t.emptyTrashConfirm) && deleteForever(visible)}>
-                {t.emptyTrash}
+      <div className="list-pane">
+        <div className="list-top">
+          {(wide || searchOpen) && (
+            <header className="search-row" inert={selecting}>
+              <label className="search">
+                <Icon name="search" size={20} />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder} dir="auto"
+                  autoFocus={!wide} onFocus={() => setSearchFocus(true)} />
+                {searchOpen && (
+                  <button className="icon-btn small" onClick={clearSearch} aria-label={t.close}><Icon name="close" size={18} /></button>
+                )}
+              </label>
+              {wide && addButton}
+            </header>
+          )}
+          {selecting && (
+            <SelectionBar notes={selected} folders={folders} inTrash={!searchOpen && view.type === 'trash'} t={t} run={runOnSelected} onClose={clearSelection} />
+          )}
+        </div>
+
+        <main className={`content preview-${preview}`}>
+          {!searchOpen && (
+            <div className="page-head">
+              {openFolder && <Cover name={folderCover(openFolder)} width={44} />}
+              <div className="page-name">
+                <h1 className="page-title" dir="auto">{heading}</h1>
+                {view.type !== 'shelf' && <span className="page-count">{t.noteCount(visible.length)}{!wide && canAdd && visible.length > 1 && ` · ${t.sorts[sort]}`}</span>}
+              </div>
+              {wide && itemMenu && (
+                <button className="icon-btn" onClick={() => setDialog(itemMenu.item)} title={itemMenu.label} aria-label={itemMenu.label}><Icon name="dots" /></button>
+              )}
+              {wide && canAdd && view.type !== 'shelf' && viewMenu}
+              {view.type === 'shelf' && folders.length > 1 && (
+                <button className="icon-btn" onClick={() => setDialog('reorder')} title={t.reorderFolders} aria-label={t.reorderFolders}><Icon name="drag" /></button>
+              )}
+              <SyncButton sync={sync} t={t} lang={lang} onOpenSettings={() => setDialog('settings')} />
+            </div>
+          )}
+          {searchOpen && (
+            <SearchPanel t={t} filters={filters} setFilters={setFilters}
+              labels={labels} folders={folders} count={searching ? visible.length : null} />
+          )}
+          {view.type === 'trash' && !searchOpen && (
+            <div className="trash-bar">
+              <span>{t.trashNotice}</span>
+              {visible.length > 0 && (
+                <button className="text-btn" onClick={() => confirm(t.emptyTrashConfirm) && deleteForever(visible)}>
+                  {t.emptyTrash}
+                </button>
+              )}
+            </div>
+          )}
+          {view.type === 'shelf' && !searchOpen && (
+            <div className="shelf">
+              {flattenTree(folders).map(({ folder: f }) => (
+                <ShelfBook key={f.id} folder={f} count={t.noteCount(counts[f.id] || 0)} onOpen={() => go({ type: 'folder', folderId: f.id })}
+                  onHold={() => setDialog({ kind: 'folder', id: f.id })} />
+              ))}
+              <button className="book" onClick={() => setDialog({ kind: 'folder' })}>
+                <span className="cover new" style={{ '--w': '110px' }}><Icon name="plus" size={28} /></span>
+                <span className="book-name">{t.newFolder}</span>
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+          {openFolder && (childrenMap(folders).get(openFolder.id) || []).length > 0 && (
+            <div className="subfolders">
+              {childrenMap(folders).get(openFolder.id).map((f) => (
+                <button key={f.id} className="filter-chip" onClick={() => go({ type: 'folder', folderId: f.id })}>
+                  <Cover name={folderCover(f)} width={16} /> <bdi>{f.name}</bdi>
+                  {counts[f.id] > 0 && <span className="count">{counts[f.id]}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          {loaded && visible.length === 0 && emptyState && (searching || !searchOpen) && (
+            <div className="empty"><Icon name={emptyState[0]} size={72} /><p>{emptyState[1]}</p></div>
+          )}
+          {visible.length > 0 && (
+            <div className="note-list">
+              {visible.map((n) => <NoteCard key={n.id} note={n} selected={selecting && selectedIds.has(n.id)} current={wide && editing?.id === n.id} {...cardProps} />)}
+            </div>
+          )}
+        </main>
+      </div>
 
-        {openFolder && (childrenMap(folders).get(openFolder.id) || []).length > 0 && (
-          <div className="subfolders">
-            {childrenMap(folders).get(openFolder.id).map((f) => (
-              <button key={f.id} className="filter-chip" onClick={() => go({ type: 'folder', folderId: f.id })} dir="auto">
-                <Icon name={folderIcon(f)} size={16} /> {f.name}
-                {counts[f.id] > 0 && <span className="count">{counts[f.id]}</span>}
-              </button>
-            ))}
-          </div>
-        )}
-        {!searchOpen && view.type !== 'trash' && visible.length > 1 && (
-          <div className="view-bar">
-            <ViewMenu icon="preview" label={t.previewSize} options={t.previews} value={preview} onChange={setPreview} />
-            <ViewMenu icon="sort" label={t.sortBy} options={Object.fromEntries(SORTS.map((k) => [k, t.sorts[k]]))} value={sort} onChange={setSort} />
-          </div>
-        )}
-        {loaded && visible.length === 0 && (searching || !searchOpen) && (
-          <div className="empty"><Icon name={emptyState[0]} size={96} /><p>{emptyState[1]}</p></div>
-        )}
-
-        {pinned.length > 0 && (
-          <>
-            <h2 className="section-title">{t.pinned}</h2>
-            <NoteList notes={pinned} layout={layout} {...cardProps} />
-            {others.length > 0 && <h2 className="section-title">{t.others}</h2>}
-          </>
-        )}
-        <NoteList notes={others} layout={layout} {...cardProps} />
-      </main>
-
-      {view.type !== 'trash' && !selecting && (
-        <button className="fab" onClick={newNote} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={24} /></button>
+      {!wide && (
+        <div className="bottom-bar" role="toolbar" inert={selecting}>
+          <button className="icon-btn" onClick={() => setDrawerOpen(true)} title={t.menu} aria-label={t.menu}><Icon name="menu" size={24} /></button>
+          <button className="icon-btn" onClick={() => setSearchFocus(true)} title={t.search} aria-label={t.search}><Icon name="search" size={24} /></button>
+          {addButton}
+          {viewMenu}
+          <button className="icon-btn" onClick={() => setDialog('more')} title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="dots" size={24} /></button>
+        </div>
       )}
 
-      {editing && (
+      {editing ? (
         <NoteEditor key={editorKey} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
-          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} previews={links.previews} isNew={!notes.some((n) => n.id === editing.id)} />
+          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} previews={links.previews} isNew={!notes.some((n) => n.id === editing.id)}
+          pane={wide} focus={focus} setFocus={setFocus} words={openedWith.current} />
+      ) : wide && (
+        <div className="editor-pane nothing"><Icon name="note" size={64} /><p>{t.chooseNote}</p></div>
       )}
+      {dialog === 'more' && (
+        <Sheet label={t.moreOptions} onClose={() => setDialog(null)} rows={[
+          ...(itemMenu ? [{ icon: 'edit', label: itemMenu.label, onClick: () => setDialog(itemMenu.item) }] : []),
+          { icon: 'shelf', label: t.shelf, onClick: () => go({ type: 'shelf' }) },
+          { icon: theme === 'dark' ? 'sun' : 'moon', label: theme === 'dark' ? t.lightMode : t.darkMode, onClick: () => setTheme(theme === 'dark' ? 'light' : 'dark') },
+          { icon: 'settings', label: t.settings, onClick: () => setDialog('settings') },
+        ]} />
+      )}
+      {dialog === 'reorder' && <ReorderDialog folders={folders} onReorder={reorderFolders} onClose={() => setDialog(null)} t={t} />}
       {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}
       {dialog === 'settings' && (
-        <SettingsDialog t={t} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang}
+        <SettingsDialog t={t} theme={theme} setTheme={setTheme} look={look} setLook={setLook} lang={lang} setLang={setLang}
           fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync}
           onRestored={async () => { await reloadFromDb({ notes: true, labels: true, folders: true }); requestSync() }} onClose={() => setDialog(null)} />
       )}
@@ -654,7 +729,7 @@ export default function App() {
           onCreate={dialog.kind === 'folder' ? createFolder : labelOps.create}
           onUpdate={(dialog.kind === 'folder' ? folderOps : labelOps).update} onDelete={dialog.kind === 'folder' ? deleteFolder : deleteLabel} />
       )}
-      {snack && !editing && (
+      {snack && (wide || !editing) && (
         <div className="snackbar" role="status">
           <span>{snack.msg}</span>
           {snack.undo && (
@@ -666,41 +741,44 @@ export default function App() {
   )
 }
 
-function NavSection({ icon, title, open, onToggle, children }) {
+function NavSection({ title, open, onToggle, addLabel, onAdd, arrangeLabel, onArrange, children }) {
   return (
     <section className="nav-section">
-      <button className="nav-section-head" onClick={onToggle} aria-expanded={open}>
-        <span className="nav-section-title"><Icon name={icon} size={22} /> {title}</span>
-        <Chevron open={open} />
-      </button>
+      <div className="nav-section-head">
+        <button className="nav-section-title" onClick={onToggle} aria-expanded={open}>{title} <Chevron open={open} /></button>
+        {onArrange && <button className="icon-btn small" onClick={onArrange} title={arrangeLabel} aria-label={arrangeLabel}><Icon name="drag" size={20} /></button>}
+        <button className="icon-btn small" onClick={onAdd} title={addLabel} aria-label={addLabel}><Icon name="plus" size={20} /></button>
+      </div>
       {open && <div className="nav-section-body">{children}</div>}
     </section>
   )
 }
 
-const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={20} /></span>
+const Chevron = ({ open }) => <span className={`nav-chevron ${open ? 'open' : ''}`}><Icon name={open ? 'chevronDown' : 'chevron'} size={18} /></span>
 
-// `expanded` is set only for folders with subfolders. `onHold` runs on long press or right click.
-function NavItem({ icon, label, active, onClick, onHold, count, color, depth = 0, expanded, add }) {
+// `expanded` is set only for notebooks with others inside. `onHold` runs on long press or right click.
+function NavItem({ icon, cover, label, active, onClick, onHold, count, color, depth = 0, expanded }) {
   const press = useLongPress(onClick, onHold)
   return (
-    <div className={`nav-item ${active ? 'active' : ''} ${add ? 'add' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
+    <div className={`nav-item ${active ? 'active' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
       <button className="nav-main" {...press} aria-current={active ? 'page' : undefined} aria-expanded={expanded}
         aria-haspopup={onHold ? 'dialog' : undefined}>
-        <span className="nav-icon" style={color ? { color } : undefined}><Icon name={icon} size={22} /></span>
+        <span className="nav-icon" style={color ? { color } : undefined}>{cover ? <Cover name={cover} width={22} /> : <Icon name={icon} size={22} />}</span>
         <span className="nav-label" dir="auto">{label}</span>
-        {count > 0 && <span className="nav-count">{count}</span>}
         {expanded !== undefined && <Chevron open={expanded} />}
+        {count > 0 && <span className="nav-count">{count}</span>}
       </button>
     </div>
   )
 }
 
-function NoteList({ notes, layout, selectedIds, ...props }) {
-  if (!notes.length) return null
+function ShelfBook({ folder, count, onOpen, onHold }) {
+  const press = useLongPress(onOpen, onHold)
   return (
-    <div className={layout === 'grid' ? 'notes-grid' : 'notes-list'}>
-      {notes.map((n) => <NoteCard key={n.id} note={n} selected={props.selecting && selectedIds.has(n.id)} {...props} />)}
-    </div>
+    <button className="book" {...press} aria-haspopup="dialog">
+      <Cover name={folderCover(folder)} width={110} />
+      <bdi className="book-name">{folder.name}</bdi>
+      <span className="book-count">{count}</span>
+    </button>
   )
 }

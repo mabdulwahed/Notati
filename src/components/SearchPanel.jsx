@@ -1,68 +1,36 @@
+import { useState } from 'react'
 import Icon from './Icon.jsx'
-import { folderIcon, labelColor } from '../meta.js'
-import { flattenTree, folderPath } from '../folders.js'
+import { ChoiceSheet } from './Sheet.jsx'
+import { folderOptions } from './FolderPicker.jsx'
+import { labelColor } from '../meta.js'
 
-const SCOPES = ['all', 'text', 'label', 'folder', 'attachment']
 const TYPE_ICONS = { image: 'image', video: 'play', file: 'file' }
 
-// Shown under the search box: where to match the typed text, plus filters by type, label and folder.
-export default function SearchPanel({ t, scope, setScope, filters, setFilters, labels, folders, query, count }) {
-  const toggle = (key, value) => setFilters((f) => ({ ...f, [key]: f[key] === value ? undefined : value }))
-  const any = Object.values(filters).some(Boolean)
-  const byId = Object.fromEntries(folders.map((f) => [f.id, f]))
-  const folderOptions = [{ id: 'inbox', name: t.inbox, icon: 'inbox' },
-    ...flattenTree(folders).map(({ folder: f }) => ({ ...f, name: folderPath(f, byId) }))]
-
+// Under the search box: one button each for a notebook, a label and a kind of attachment. A chosen one shows its name, and a tap clears it.
+export default function SearchPanel({ t, filters, setFilters, labels, folders, count }) {
+  const [open, setOpen] = useState(null)
+  const lists = {
+    folderId: { name: t.folder, title: t.folders, options: folderOptions(folders, t, 'inbox') },
+    ...(labels.length ? { labelId: { name: t.label, title: t.labels,
+      options: labels.map((l) => ({ key: l.id, name: l.name, mark: <span className="dot" style={{ background: labelColor(l) }} /> })) } } : {}),
+    attType: { name: t.attachments, title: t.attachments, options: Object.keys(TYPE_ICONS).map((k) => ({ key: k, name: t.attTypes[k], icon: TYPE_ICONS[k] })) },
+  }
+  const set = (key, value) => setFilters((f) => ({ ...f, [key]: value }))
   return (
     <section className="search-panel" aria-label={t.search}>
       <div className="filter-row">
-        <span className="filter-title">{t.searchIn}</span>
-        {SCOPES.map((s) => (
-          <button key={s} className={`filter-chip ${scope === s ? 'on' : ''}`} aria-pressed={scope === s} onClick={() => setScope(s)}>
-            {t.scopes[s]}
-          </button>
-        ))}
-      </div>
-
-      <div className="filter-row">
-        <span className="filter-title">{t.types}</span>
-        {Object.keys(TYPE_ICONS).map((k) => (
-          <button key={k} className={`filter-chip ${filters.attType === k ? 'on' : ''}`} aria-pressed={filters.attType === k}
-            onClick={() => toggle('attType', k)}>
-            <Icon name={TYPE_ICONS[k]} size={16} /> {t.attTypes[k]}
-          </button>
-        ))}
-      </div>
-
-      {labels.length > 0 && (
-        <div className="filter-row">
-          <span className="filter-title">{t.labels}</span>
-          {labels.map((l) => (
-            <button key={l.id} className={`filter-chip ${filters.labelId === l.id ? 'on' : ''}`} aria-pressed={filters.labelId === l.id}
-              onClick={() => toggle('labelId', l.id)} dir="auto">
-              <span className="dot" style={{ background: labelColor(l) }} /> {l.name}
+        {Object.entries(lists).map(([key, { name, options }]) => {
+          const chosen = options.find((o) => o.key === filters[key])
+          return (
+            <button key={key} className={`filter-chip ${chosen ? 'on' : ''}`} aria-haspopup={chosen ? undefined : 'dialog'} aria-label={chosen ? `${t.remove}: ${chosen.name}` : name}
+              onClick={() => (chosen ? set(key, undefined) : (document.activeElement?.blur(), setOpen(key)))}>
+              <bdi>{chosen ? chosen.name : name}</bdi> <Icon name={chosen ? 'close' : 'chevronDown'} size={14} />
             </button>
-          ))}
-        </div>
-      )}
-
-      <div className="filter-row">
-        <span className="filter-title">{t.folders}</span>
-        {folderOptions.map((f) => (
-          <button key={f.id} className={`filter-chip ${filters.folderId === f.id ? 'on' : ''}`} aria-pressed={filters.folderId === f.id}
-            onClick={() => toggle('folderId', f.id)} dir="auto">
-            <Icon name={f.icon || folderIcon(f)} size={16} /> {f.name}
-          </button>
-        ))}
+          )
+        })}
       </div>
-
-      {(count !== null || any) && (
-        <div className="search-summary">
-          {count !== null && <span>{t.results(count)}</span>}
-          {any && <button className="text-btn" onClick={() => setFilters({})}>{t.clearFilters}</button>}
-        </div>
-      )}
-      {!query && !any && <div className="search-hint"><Icon name="search" size={20} /></div>}
+      {count !== null && <p className="search-count" role="status">{t.results(count)}</p>}
+      {open && <ChoiceSheet title={lists[open].title} options={lists[open].options} onChange={(v) => set(open, v)} onClose={() => setOpen(null)} />}
     </section>
   )
 }

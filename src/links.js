@@ -36,7 +36,7 @@ export function noteLinks(note) {
   return links
 }
 // The same page with http and https, or with and without a place in it, needs one preview.
-const linkKey = (url) => { const u = new URL(url); u.protocol = 'https:'; u.hash = ''; return u.href }
+export const linkKey = (url) => { const u = new URL(url); u.protocol = 'https:'; u.hash = ''; return u.href }
 
 // The text in pieces: { text } or { text, url }.
 export function splitLinks(text) {

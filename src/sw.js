@@ -56,6 +56,6 @@ addEventListener('fetch', (e) => {
   const url = new URL(request.url)
   if (FONT_HOSTS.includes(url.hostname)) return e.respondWith(font(request, e))
   if (!url.href.startsWith(registration.scope)) return // Microsoft sign-in and OneDrive go straight to the network
-  if (url.href.startsWith(`${registration.scope}notebooks/`)) return // the trial app next to this one looks after itself
-  e.respondWith(request.mode === 'navigate' ? page(request) : file(request))
+  if (request.mode !== 'navigate') return e.respondWith(file(request))
+  if (url.pathname === new URL(registration.scope).pathname) e.respondWith(page(request)) // another page here must not be saved as the app
 })

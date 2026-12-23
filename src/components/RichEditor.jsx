@@ -3,28 +3,60 @@ import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import TextAlign from '@tiptap/extension-text-align'
 import Highlight from '@tiptap/extension-highlight'
+import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
+import { TextSelection } from '@tiptap/pm/state'
 import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
 import { LinkTaps } from './LinkTaps.js'
+import { DoneLast } from './DoneLast.js'
+import { LabelTyping } from './LabelTyping.js'
+import { FoundWords } from './FoundWords.js'
 import { toUrl } from '../links.js'
 import { AttachmentNode } from './InlineAttachment.jsx'
 
-const extensions = (placeholder, canPaste) => [
+// Enter in a section's title goes to its first line when that is still empty, instead of adding another one.
+const SectionTitle = DetailsSummary.extend({
+  priority: 1100,
+  addKeyboardShortcuts: () => ({
+    Enter: ({ editor }) => {
+      const { state, view } = editor
+      const { $head, empty } = state.selection
+      if (!empty || $head.parent.type.name !== 'detailsSummary' || !$head.node(-1).attrs.open) return false
+      const first = state.doc.nodeAt($head.after() + 1)
+      if (first?.type.name !== 'paragraph' || first.content.size) return false
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, $head.after() + 2)).scrollIntoView())
+      return true
+    },
+  }),
+})
+
+const extensions = ({ placeholder, hasAttachment, t, words, onLabelTyped, labelNames }) => [
   StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: 'https' } }),
   TaskList,
   TaskItem.configure({ nested: true }),
   TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }),
   Highlight,
-  Placeholder.configure({ placeholder }),
-  AttachmentNode.configure({ canPaste }),
+  // Whether a section is open is kept with the note, as <details open>. Versions without sections show its text.
+  Details.configure({ persist: true, openWithoutDelay: true, renderToggleButton: ({ element, isOpen }) => {
+    element.setAttribute('aria-label', isOpen ? t.foldSection : t.openSection)
+    element.setAttribute('aria-expanded', isOpen)
+  } }),
+  SectionTitle,
+  DetailsContent,
+  Placeholder.configure({ includeChildren: true, showOnlyCurrent: false,
+    placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? t.sectionTitle : placeholder) }),
+  AttachmentNode.configure({ canPaste: hasAttachment }),
   LinkTaps,
+  DoneLast,
+  FoundWords.configure({ words }),
+  LabelTyping.configure({ onTyped: onLabelTyped, names: labelNames }),
 ]
 
 export { EditorContent }
 
-export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles, onFocus, hasAttachment }) {
+export function useNoteEditor({ value, onChange, readOnly, onFiles, onFocus, ...options }) {
   return useEditor({
-    extensions: extensions(placeholder, hasAttachment),
+    extensions: extensions(options),
     content: value,
     editable: !readOnly,
     textDirection: 'auto', // each paragraph follows its own language (Arabic RTL, English LTR)
@@ -45,6 +77,30 @@ export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles,
   })
 }
 
+// Puts the current lines in a new open section, or takes the section around the cursor away and leaves its text.
+function toggleSection(editor, chain = editor.chain().focus()) {
+  if (editor.isActive('details')) return chain.unsetDetails().run()
+  return chain.setDetails().updateAttributes('details', { open: true }).run()
+}
+
+// The buttons of the short bar. `chain` starts the change where the cursor is.
+export function QuickTools({ editor, t, chain }) {
+  const on = useEditorState({ editor, selector: ({ editor: e }) => ({
+    bold: e.isActive('bold'), highlight: e.isActive('highlight'), task: e.isActive('taskList'), bullet: e.isActive('bulletList'), section: e.isActive('details'),
+  }) })
+  const tools = [
+    ['bold', t.format.bold, 'bold', () => chain().toggleBold().run()],
+    ['highlight', t.format.highlight, 'highlight', () => chain().toggleHighlight().run()],
+    ['task', t.format.task, 'taskList', () => chain().toggleTaskList().run()],
+    ['bullet', t.format.bullet, 'bulletList', () => chain().toggleBulletList().run()],
+    ['section', t.section, 'section', () => toggleSection(editor, chain())],
+  ]
+  return tools.map(([key, label, icon, onClick]) => (
+    <button key={key} type="button" className={`icon-btn ${on[key] ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={on[key]}
+      onMouseDown={(e) => e.preventDefault()} onClick={onClick}><Icon name={icon} /></button>
+  ))
+}
+
 export function Toolbar({ editor, t }) {
   const s = useEditorState({
     editor,
@@ -53,7 +109,7 @@ export function Toolbar({ editor, t }) {
       strike: e.isActive('strike'), highlight: e.isActive('highlight'), code: e.isActive('code'),
       h1: e.isActive('heading', { level: 1 }), h2: e.isActive('heading', { level: 2 }),
       bullet: e.isActive('bulletList'), ordered: e.isActive('orderedList'), task: e.isActive('taskList'),
-      quote: e.isActive('blockquote'), codeBlock: e.isActive('codeBlock'), link: e.isActive('link'),
+      quote: e.isActive('blockquote'), section: e.isActive('details'), codeBlock: e.isActive('codeBlock'), link: e.isActive('link'),
       left: e.isActive({ textAlign: 'left' }), center: e.isActive({ textAlign: 'center' }), right: e.isActive({ textAlign: 'right' }),
       canUndo: e.can().undo(), canRedo: e.can().redo(),
     }),
@@ -92,6 +148,7 @@ export function Toolbar({ editor, t }) {
       <B label={f.bullet} on={s.bullet} onClick={() => c().toggleBulletList().run()}><Icon name="bulletList" size={18} /></B>
       <B label={f.ordered} on={s.ordered} onClick={() => c().toggleOrderedList().run()}><Icon name="orderedList" size={18} /></B>
       <B label={f.task} on={s.task} onClick={() => c().toggleTaskList().run()}><Icon name="taskList" size={18} /></B>
+      <B label={t.section} on={s.section} onClick={() => toggleSection(editor)}><Icon name="section" size={18} /></B>
       <B label={f.quote} on={s.quote} onClick={() => c().toggleBlockquote().run()}><Icon name="quote" size={18} /></B>
       <B label={f.code} on={s.codeBlock} onClick={() => c().toggleCodeBlock().run()}><Icon name="code" size={18} /></B>
       <span className="fmt-sep" />

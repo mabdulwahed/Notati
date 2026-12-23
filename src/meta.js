@@ -1,17 +1,10 @@
 import { isNative } from './native.js'
 
-// Choices for folder icons and label colours.
-export const FOLDER_ICONS = [
-  'folder', 'briefcase', 'home', 'star', 'heart', 'book', 'school', 'wallet',
-  'plane', 'health', 'code', 'music', 'camera', 'cart', 'bulb', 'person', 'gift', 'car',
-]
-
 export const LABEL_COLORS = {
   gray: '#7d8582', red: '#e5484d', orange: '#d9660f', yellow: '#a67c00', green: '#30a46c',
   teal: '#0f8f88', blue: '#3e7bfa', purple: '#8e4ec6', pink: '#d6409f', brown: '#a0714f',
 }
 
-export const folderIcon = (f) => f?.icon || 'folder'
 export const labelColor = (l) => LABEL_COLORS[l?.color] || LABEL_COLORS.gray
 
 // Folder themes: an accent and a page tint, applied while the folder is open.
@@ -26,6 +19,36 @@ export const FOLDER_THEMES = {
   graphite: { accent: '#4b5563', light: '#eef0f2', dark: '#15171a', darkAccent: '#a7b0bd' },
 }
 export const folderTheme = (f) => (f?.theme && FOLDER_THEMES[f.theme]) || null
+
+// The look of the whole app on this device: a colour from the themes above, and how round things are.
+export const CORNERS = ['round', 'soft', 'square']
+const DEFAULT_LOOK = { color: 'default', corners: 'round' }
+
+export function loadLook() {
+  const saved = { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem('notati.look') || '{}') }
+  return {
+    color: saved.color in FOLDER_THEMES ? saved.color : DEFAULT_LOOK.color,
+    corners: CORNERS.includes(saved.corners) ? saved.corners : DEFAULT_LOOK.corners,
+  }
+}
+
+// The colours a theme sets, for the page or for one folder. The rest are mixed from them in the styles.
+export function themeColors(th, dark) {
+  if (!th) return {}
+  const [accent, bg] = dark ? [th.darkAccent, th.dark] : [th.accent, th.light]
+  return { '--accent': accent, '--bg': bg, '--accent-soft': `color-mix(in srgb, ${accent} ${dark ? 24 : 12}%, ${bg})`, '--on-accent': dark ? th.dark : '#ffffff' }
+}
+
+export function applyLook(look, dark) {
+  const root = document.documentElement
+  const colors = themeColors(FOLDER_THEMES[look.color], dark)
+  for (const name of ['--accent', '--bg', '--accent-soft', '--on-accent']) {
+    if (colors[name]) root.style.setProperty(name, colors[name])
+    else root.style.removeProperty(name)
+  }
+  root.classList.toggle('themed', !!FOLDER_THEMES[look.color])
+  root.dataset.corners = look.corners
+}
 
 // Fonts from Google Fonts, plus the phone's own font in the Android app. Text uses the English font first, so Arabic letters fall through to the Arabic font.
 export const SYSTEM = 'system'
@@ -56,11 +79,6 @@ const DEFAULT_FONTS = isNative ? { ar: SYSTEM, en: SYSTEM } : PLEX
 
 export function loadFonts() {
   const saved = JSON.parse(localStorage.getItem('notati.fonts') || '{}')
-  // The first Android builds saved Plex on their own: move those to the phone's font, once.
-  if (isNative && !localStorage.getItem('notati.systemFont')) {
-    localStorage.setItem('notati.systemFont', '1')
-    if (saved.ar === PLEX.ar && saved.en === PLEX.en) return DEFAULT_FONTS
-  }
   return { ...DEFAULT_FONTS, ...saved }
 }
 
@@ -78,14 +96,6 @@ export function applyFonts(ar, en) {
   if (!families.length) link.remove()
   else if (link.href !== href) link.href = href
   document.documentElement.style.setProperty('--font', [en, ar].map((f) => (f === SYSTEM ? 'system-ui' : `'${f}'`)).join(', ') + ', system-ui, sans-serif')
-}
-
-// Version 0.2.0 moved everyone to its list of rows with short previews. Go back to the usual view, once.
-export function leaveRows() {
-  if (!localStorage.getItem('notati.rows')) return
-  localStorage.removeItem('notati.rows')
-  localStorage.setItem('notati.layout', 'grid')
-  if (localStorage.getItem('notati.preview') === 'short') localStorage.setItem('notati.preview', 'medium')
 }
 
 export const PREVIEWS = ['title', 'short', 'medium', 'full']

@@ -13,7 +13,7 @@ const serviceWorker = () => ({
     const files = ['./']
     for (const [name, out] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
       hash.update(name).update(out.code ?? out.source)
-      if (name !== 'index.html') files.push(`./${name}`)
+      if (name !== 'index.html' && !name.startsWith('notebooks')) files.push(`./${name}`)
     }
     for (const name of readdirSync('public')) {
       hash.update(name).update(readFileSync(`public/${name}`))
@@ -31,5 +31,8 @@ export default defineConfig({
   plugins: [react(), serviceWorker()],
   base: './',
   // Older targets rewrite :dir() to a guess from the page language, which breaks the direction of mixed-language lists.
-  build: { cssTarget: ['chrome120', 'firefox128', 'safari17'] },
+  build: {
+    cssTarget: ['chrome120', 'firefox128', 'safari17'],
+    rollupOptions: { input: { index: 'index.html', notebooks: 'notebooks/index.html' } }, // the address of the trial (notebooks/move.js)
+  },
 })
