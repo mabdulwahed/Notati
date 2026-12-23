@@ -103,6 +103,8 @@ export function QuickTools({ editor, t, chain }) {
   ))
 }
 
+const ALIGN = { left: 'alignLeft', center: 'alignCenter', right: 'alignRight' }
+
 export function Toolbar({ editor, t }) {
   const s = useEditorState({
     editor,
@@ -118,6 +120,8 @@ export function Toolbar({ editor, t }) {
   })
   const c = () => editor.chain().focus()
   const f = t.format
+  // They start with the side where the interface's language starts.
+  const alignments = document.documentElement.dir === 'rtl' ? ['right', 'center', 'left'] : ['left', 'center', 'right']
 
   const setLink = () => {
     const prev = editor.getAttributes('link').href || ''
@@ -154,9 +158,9 @@ export function Toolbar({ editor, t }) {
       <B label={f.quote} on={s.quote} onClick={() => c().toggleBlockquote().run()}><Icon name="quote" /></B>
       <B label={f.code} on={s.codeBlock} onClick={() => c().toggleCodeBlock().run()}><Icon name="code" /></B>
       <span className="fmt-sep" />
-      <B label={f.alignRight} on={s.right} onClick={() => (s.right ? c().unsetTextAlign() : c().setTextAlign('right')).run()}><Icon name="alignRight" /></B>
-      <B label={f.alignCenter} on={s.center} onClick={() => (s.center ? c().unsetTextAlign() : c().setTextAlign('center')).run()}><Icon name="alignCenter" /></B>
-      <B label={f.alignLeft} on={s.left} onClick={() => (s.left ? c().unsetTextAlign() : c().setTextAlign('left')).run()}><Icon name="alignLeft" /></B>
+      {alignments.map((side) => (
+        <B key={side} label={f[ALIGN[side]]} on={s[side]} onClick={() => (s[side] ? c().unsetTextAlign() : c().setTextAlign(side)).run()}><Icon name={ALIGN[side]} /></B>
+      ))}
       <B label={f.clear} onClick={() => c().unsetAllMarks().clearNodes().run()}><Icon name="clearFormat" /></B>
     </div>
   )

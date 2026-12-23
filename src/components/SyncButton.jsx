@@ -14,7 +14,7 @@ export default function SyncButton({ sync, t, lang, onOpenSettings }) {
   const base = sync.status === 'off' ? t.sync.signInHint
     : sync.status === 'idle' ? `${t.sync.synced} · ${lastSyncText(sync.lastSync, t, lang)}`
     : sync.upload ? `${t.sync.uploading} ${sync.upload.name} · ${sync.upload.pct}%`
-    : t.sync.states[sync.status]
+    : [t.sync.states[sync.status], sync.status === 'error' && sync.error].filter(Boolean).join(' · ')
   const label = sync.waiting && sync.status === 'idle' ? `${base} · ${t.sync.waiting(sync.waiting)}` : base
   return (
     <button className={`icon-btn sync-btn ${sync.status}`} title={label} aria-label={label}

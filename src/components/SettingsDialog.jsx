@@ -83,7 +83,7 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
     en: { title: t.englishFont, options: fontOptions(EN_FONTS, 'Aa Bb Cc'), value: fonts.en, onChange: (en) => setFonts({ ...fonts, en }) },
     keep: { title: t.keepUpTo, options: KEEP_SIZES.map((mb) => ({ key: mb, text: megabytes(mb) })), value: keep, onChange: changeKeep },
   }
-  const syncState = sync.status === 'idle' ? `${t.sync.lastSync}: ${lastSyncText(sync.lastSync, t, lang)}` : t.sync.states[sync.status] || ''
+  const syncState = sync.status === 'idle' ? `${t.sync.lastSync}: ${lastSyncText(sync.lastSync, t, lang)}` : [t.sync.states[sync.status], sync.status === 'error' && sync.error].filter(Boolean).join(' · ')
   const size = (bytes) => (use ? formatSize(bytes(use), lang) : '…')
 
   return (
