@@ -567,7 +567,7 @@ export default function App() {
   }
   const canAdd = view.type !== 'trash'
   const addButton = (
-    <button className="add-btn" onClick={newNote} disabled={!canAdd} aria-label={t.newNote} title={t.newNote}><Icon name="plus" size={26} /></button>
+    <button className="add-btn" onClick={newNote} disabled={!canAdd} aria-label={t.newNote} title={t.newNote}><Icon name="plus" /></button>
   )
   const viewMenu = <ViewMenu sort={sort} setSort={setSort} t={t} />
   const itemMenu = openFolder ? { label: t.editFolder, item: { kind: 'folder', id: openFolder.id } }
@@ -618,7 +618,7 @@ export default function App() {
           {(wide || searchOpen) && (
             <header className="search-row" inert={selecting}>
               <label className="search">
-                <Icon name="search" size={20} />
+                <Icon name="search" />
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder} dir="auto"
                   autoFocus={!wide} onFocus={() => setSearchFocus(true)} />
                 {searchOpen && (
@@ -672,7 +672,7 @@ export default function App() {
                   onHold={() => setDialog({ kind: 'folder', id: f.id })} />
               ))}
               <button className="book" onClick={() => setDialog({ kind: 'folder' })}>
-                <span className="cover new" style={{ '--w': '110px' }}><Icon name="plus" size={28} /></span>
+                <span className="cover new" style={{ '--w': '110px' }}><Icon name="plus" /></span>
                 <span className="book-name">{t.newFolder}</span>
               </button>
             </div>
@@ -688,7 +688,7 @@ export default function App() {
             </div>
           )}
           {loaded && visible.length === 0 && emptyState && (searching || !searchOpen) && (
-            <div className="empty"><Icon name={emptyState[0]} size={72} /><p>{emptyState[1]}</p></div>
+            <div className="empty"><Icon name={emptyState[0]} size={48} /><p>{emptyState[1]}</p></div>
           )}
           {visible.length > 0 && (
             <div className="note-list">
@@ -700,10 +700,10 @@ export default function App() {
 
       {!wide && (
         <div className="bottom-bar" role="toolbar" inert={selecting}>
-          <button className="icon-btn" onClick={() => setDrawerOpen(true)} title={t.menu} aria-label={t.menu}><Icon name="menu" size={24} /></button>
-          <button className="icon-btn" onClick={() => setSearchFocus(true)} title={t.search} aria-label={t.search}><Icon name="search" size={24} /></button>
+          <button className="icon-btn" onClick={() => setDrawerOpen(true)} title={t.menu} aria-label={t.menu}><Icon name="menu" /></button>
+          <button className="icon-btn" onClick={() => setSearchFocus(true)} title={t.search} aria-label={t.search}><Icon name="search" /></button>
           {viewMenu}
-          <button className="icon-btn" onClick={() => setDialog('more')} title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="more" size={24} /></button>
+          <button className="icon-btn" onClick={() => setDialog('more')} title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="more" /></button>
           {addButton}
         </div>
       )}
@@ -713,7 +713,7 @@ export default function App() {
           onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} previews={links.previews} isNew={!notes.some((n) => n.id === editing.id)}
           pane={wide} focus={focus} setFocus={setFocus} words={openedWith.current} />
       ) : wide && (
-        <div className="editor-pane nothing"><Icon name="note" size={64} /><p>{t.chooseNote}</p></div>
+        <div className="editor-pane nothing"><Icon name="note" size={48} /><p>{t.chooseNote}</p></div>
       )}
       {dialog === 'more' && (
         <Sheet label={t.moreOptions} onClose={() => setDialog(null)} rows={[
@@ -752,8 +752,8 @@ function NavSection({ title, open, onToggle, addLabel, onAdd, arrangeLabel, onAr
     <section className="nav-section">
       <div className="nav-section-head">
         <button className="nav-section-title" onClick={onToggle} aria-expanded={open}>{title} <Chevron open={open} /></button>
-        {onArrange && <button className="icon-btn small" onClick={onArrange} title={arrangeLabel} aria-label={arrangeLabel}><Icon name="drag" size={20} /></button>}
-        <button className="icon-btn small" onClick={onAdd} title={addLabel} aria-label={addLabel}><Icon name="plus" size={20} /></button>
+        {onArrange && <button className="icon-btn small" onClick={onArrange} title={arrangeLabel} aria-label={arrangeLabel}><Icon name="drag" /></button>}
+        <button className="icon-btn small" onClick={onAdd} title={addLabel} aria-label={addLabel}><Icon name="plus" /></button>
       </div>
       {open && <div className="nav-section-body">{children}</div>}
     </section>
@@ -769,7 +769,7 @@ function NavItem({ icon, cover, label, active, onClick, onHold, count, color, de
     <div className={`nav-item ${active ? 'active' : ''} ${depth ? 'nested' : ''}`} style={{ '--depth': depth }}>
       <button className="nav-main" {...press} aria-current={active ? 'page' : undefined} aria-expanded={expanded}
         aria-haspopup={onHold ? 'dialog' : undefined}>
-        <span className="nav-icon" style={color ? { color } : undefined}>{cover ? <Cover name={cover} width={22} /> : <Icon name={icon} size={22} />}</span>
+        <span className="nav-icon" style={color ? { color } : undefined}>{cover ? <Cover name={cover} width={24} /> : <Icon name={icon} />}</span>
         <span className="nav-label" dir="auto">{label}</span>
         {expanded !== undefined && <Chevron open={expanded} />}
         {count > 0 && <span className="nav-count">{count}</span>}

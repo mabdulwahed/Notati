@@ -74,15 +74,15 @@ export default function NoteCard({ note, labelById, folderById, t, lang, showFol
 
   return (
     <div className="note-row">
-      {onSwipe && <span className="swipe-hint" aria-hidden="true"><Icon name={note.archived ? 'unarchive' : 'archive'} size={24} /></span>}
+      {onSwipe && <span className="swipe-hint" aria-hidden="true"><Icon name={note.archived ? 'unarchive' : 'archive'} /></span>}
       <article ref={row} data-note={note.id} className={`note-card ${selected ? 'selected' : ''} ${current ? 'current' : ''}`} {...together(press, swipe)} tabIndex={0}
         aria-current={current || undefined} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && press.onClick()}>
-        {selected && <span className="select-mark" role="img" aria-label={t.isSelected}><Icon name="check" size={16} /></span>}
+        {selected && <span className="select-mark" role="img" aria-label={t.isSelected}><Icon name="check" size={18} /></span>}
         <div className="row-text">
           <h3>
             {note.color !== 'default' && <span className={`color-dot dot-${note.color}`} role="img" aria-label={t.colors[note.color]} />}
             <bdi>{(title && <Marked text={title} words={words} />) || note.attachments[0]?.name || link?.url || '…'}</bdi>
-            {note.pinned && <span className="row-pin" role="img" aria-label={t.pinned}><Icon name="pin" size={15} /></span>}
+            {note.pinned && <span className="row-pin" role="img" aria-label={t.pinned}><Icon name="pin" size={18} /></span>}
           </h3>
           {text && <p dir="auto"><Marked text={text} words={words} /></p>}
           {shownTasks.length > 0 && (
@@ -96,9 +96,9 @@ export default function NoteCard({ note, labelById, folderById, t, lang, showFol
           <div className="row-meta">
             <span>{shortDate(note.updatedAt, t, lang)}</span>
             {attached.map(({ type, count }) => (
-              <span key={type} role="img" aria-label={`${t.attTypes[type]}: ${count}`} title={t.attTypes[type]}><Icon name={ATTACHMENT_ICONS[type]} size={14} /> {count}</span>
+              <span key={type} role="img" aria-label={`${t.attTypes[type]}: ${count}`} title={t.attTypes[type]}><Icon name={ATTACHMENT_ICONS[type]} size={18} /> {count}</span>
             ))}
-            {showFolder && folder && <span><Icon name="folder" size={14} /> <bdi>{folder.name}</bdi></span>}
+            {showFolder && folder && <span><Icon name="folder" size={18} /> <bdi>{folder.name}</bdi></span>}
             {labels.map((l) => <bdi key={l.id} className="row-label" style={{ '--lc': labelColor(l) }}>#{l.name}</bdi>)}
           </div>
         </div>

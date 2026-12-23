@@ -9,7 +9,7 @@ function Content({ link, preview }) {
   const path = (pathname + search).replace(/^\/$/, '')
   return (
     <>
-      <span className="link-image">{preview?.image ? <img src={preview.image} alt="" draggable="false" /> : <Icon name="globe" size={26} />}</span>
+      <span className="link-image">{preview?.image ? <img src={preview.image} alt="" draggable="false" /> : <Icon name="globe" />}</span>
       <span className="link-text">
         <span className="link-title" dir="auto">{preview?.title || host}</span>
         {(preview?.title || path) && <span className="link-host" dir="ltr">{preview?.title ? host : path}</span>}

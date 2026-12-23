@@ -29,13 +29,13 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
     else alert(t.coverFailed)
   }
   const Row = ({ icon, label, onClick, danger }) => (
-    <button className={`menu-row ${danger ? 'danger' : ''}`} onClick={onClick}><Icon name={icon} size={20} /> {label}</button>
+    <button className={`menu-row ${danger ? 'danger' : ''}`} onClick={onClick}><Icon name={icon} /> {label}</button>
   )
 
   return (
     <Sheet title={title} onClose={onClose} mark={item && (
       <span className="item-mark" style={isFolder ? undefined : { color: labelColor(item) }}>
-        {isFolder ? <Cover name={folderCover(item)} width={24} /> : <Icon name="label" size={20} />}
+        {isFolder ? <Cover name={folderCover(item)} width={24} /> : <Icon name="label" />}
       </span>
     )}>
 
@@ -103,7 +103,7 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
             return (
               <button key={c} role="radio" aria-checked={on} title={t.labelColors[c]} aria-label={t.labelColors[c]}
                 className={on ? 'selected' : ''} style={{ background: hex }} onClick={() => update({ color: c })}>
-                {on && <Icon name="check" size={14} />}
+                {on && <Icon name="check" size={18} />}
               </button>
             )
           })}

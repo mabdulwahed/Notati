@@ -24,7 +24,7 @@ export default function SearchPanel({ t, filters, setFilters, labels, folders, c
           return (
             <button key={key} className={`filter-chip ${chosen ? 'on' : ''}`} aria-haspopup={chosen ? undefined : 'dialog'} aria-label={chosen ? `${t.remove}: ${chosen.name}` : name}
               onClick={() => (chosen ? set(key, undefined) : (document.activeElement?.blur(), setOpen(key)))}>
-              <bdi>{chosen ? chosen.name : name}</bdi> <Icon name={chosen ? 'close' : 'chevronDown'} size={14} />
+              <bdi>{chosen ? chosen.name : name}</bdi> <Icon name={chosen ? 'close' : 'chevronDown'} size={18} />
             </button>
           )
         })}

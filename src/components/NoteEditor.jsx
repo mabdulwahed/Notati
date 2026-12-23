@@ -172,7 +172,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         <div className="editor-bar">
           {pane
             ? <button className={`focus-btn ${focus ? 'on' : ''}`} onClick={() => setFocus(!focus)}><Icon name={focus ? 'shrink' : 'expand'} size={20} /> {focus ? t.leaveFocus : t.focusMode}</button>
-            : <button className="icon-btn back-icon" onClick={close} disabled={busy} title={t.close} aria-label={t.close}><Icon name="back" size={26} /></button>}
+            : <button className="icon-btn back-icon" onClick={close} disabled={busy} title={t.close} aria-label={t.close}><Icon name="back" /></button>}
           {readOnly ? (
             <>
               <button className="icon-btn" onClick={() => onAction('restore', draft)} title={t.restore} aria-label={t.restore}><Icon name="restore" /></button>
@@ -185,7 +185,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               <button className={`icon-btn ${draft.pinned ? 'on' : ''}`} onClick={() => set({ pinned: !draft.pinned, ...(draft.pinned ? {} : { archived: false }) })} aria-pressed={draft.pinned}
                 title={draft.pinned ? t.unpin : t.pin} aria-label={draft.pinned ? t.unpin : t.pin}><Icon name="pin" /></button>
               <button className="icon-btn" onClick={openSheet('more')}
-                title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="more" size={24} /></button>
+                title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="more" /></button>
             </>
           )}
         </div>
@@ -196,7 +196,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
           <div className="editor-meta">
             {draft.color !== 'default' && <span className={`color-dot dot-${draft.color}`} role="img" aria-label={t.colors[draft.color]} />}
             <button type="button" onClick={openSheet('folder')} aria-haspopup="dialog" disabled={readOnly} title={t.moveTo}>
-              <Icon name={folder ? 'folder' : 'inbox'} size={16} /> <bdi>{folder ? folder.name : t.inbox}</bdi>
+              <Icon name={folder ? 'folder' : 'inbox'} size={18} /> <bdi>{folder ? folder.name : t.inbox}</bdi>
             </button>
             {!isNew && <button type="button" onClick={openSheet('history')} title={t.history}>{edited}</button>}
           </div>

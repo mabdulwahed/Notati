@@ -132,30 +132,30 @@ export function Toolbar({ editor, t }) {
 
   return (
     <div className="format-bar" role="toolbar" aria-label={f.toolbar} onClick={(e) => e.stopPropagation()}>
-      <B label={f.undo} disabled={!s.canUndo} onClick={() => c().undo().run()}><Icon name="undo" size={18} /></B>
-      <B label={f.redo} disabled={!s.canRedo} onClick={() => c().redo().run()}><Icon name="redo" size={18} /></B>
+      <B label={f.undo} disabled={!s.canUndo} onClick={() => c().undo().run()}><Icon name="undo" /></B>
+      <B label={f.redo} disabled={!s.canRedo} onClick={() => c().redo().run()}><Icon name="redo" /></B>
       <span className="fmt-sep" />
       <B label={f.h1} on={s.h1} onClick={() => c().toggleHeading({ level: 1 }).run()}><b>H1</b></B>
       <B label={f.h2} on={s.h2} onClick={() => c().toggleHeading({ level: 2 }).run()}><b>H2</b></B>
       <span className="fmt-sep" />
-      <B label={f.bold} on={s.bold} onClick={() => c().toggleBold().run()}><Icon name="bold" size={18} /></B>
-      <B label={f.italic} on={s.italic} onClick={() => c().toggleItalic().run()}><Icon name="italic" size={18} /></B>
-      <B label={f.underline} on={s.underline} onClick={() => c().toggleUnderline().run()}><Icon name="underline" size={18} /></B>
-      <B label={f.strike} on={s.strike} onClick={() => c().toggleStrike().run()}><Icon name="strike" size={18} /></B>
-      <B label={f.highlight} on={s.highlight} onClick={() => c().toggleHighlight().run()}><Icon name="highlight" size={18} /></B>
-      <B label={f.link} on={s.link} onClick={setLink}><Icon name="link" size={18} /></B>
+      <B label={f.bold} on={s.bold} onClick={() => c().toggleBold().run()}><Icon name="bold" /></B>
+      <B label={f.italic} on={s.italic} onClick={() => c().toggleItalic().run()}><Icon name="italic" /></B>
+      <B label={f.underline} on={s.underline} onClick={() => c().toggleUnderline().run()}><Icon name="underline" /></B>
+      <B label={f.strike} on={s.strike} onClick={() => c().toggleStrike().run()}><Icon name="strike" /></B>
+      <B label={f.highlight} on={s.highlight} onClick={() => c().toggleHighlight().run()}><Icon name="highlight" /></B>
+      <B label={f.link} on={s.link} onClick={setLink}><Icon name="link" /></B>
       <span className="fmt-sep" />
-      <B label={f.bullet} on={s.bullet} onClick={() => c().toggleBulletList().run()}><Icon name="bulletList" size={18} /></B>
-      <B label={f.ordered} on={s.ordered} onClick={() => c().toggleOrderedList().run()}><Icon name="orderedList" size={18} /></B>
-      <B label={f.task} on={s.task} onClick={() => c().toggleTaskList().run()}><Icon name="taskList" size={18} /></B>
-      <B label={t.section} on={s.section} onClick={() => toggleSection(editor)}><Icon name="section" size={18} /></B>
-      <B label={f.quote} on={s.quote} onClick={() => c().toggleBlockquote().run()}><Icon name="quote" size={18} /></B>
-      <B label={f.code} on={s.codeBlock} onClick={() => c().toggleCodeBlock().run()}><Icon name="code" size={18} /></B>
+      <B label={f.bullet} on={s.bullet} onClick={() => c().toggleBulletList().run()}><Icon name="bulletList" /></B>
+      <B label={f.ordered} on={s.ordered} onClick={() => c().toggleOrderedList().run()}><Icon name="orderedList" /></B>
+      <B label={f.task} on={s.task} onClick={() => c().toggleTaskList().run()}><Icon name="taskList" /></B>
+      <B label={t.section} on={s.section} onClick={() => toggleSection(editor)}><Icon name="section" /></B>
+      <B label={f.quote} on={s.quote} onClick={() => c().toggleBlockquote().run()}><Icon name="quote" /></B>
+      <B label={f.code} on={s.codeBlock} onClick={() => c().toggleCodeBlock().run()}><Icon name="code" /></B>
       <span className="fmt-sep" />
-      <B label={f.alignRight} on={s.right} onClick={() => (s.right ? c().unsetTextAlign() : c().setTextAlign('right')).run()}><Icon name="alignRight" size={18} /></B>
-      <B label={f.alignCenter} on={s.center} onClick={() => (s.center ? c().unsetTextAlign() : c().setTextAlign('center')).run()}><Icon name="alignCenter" size={18} /></B>
-      <B label={f.alignLeft} on={s.left} onClick={() => (s.left ? c().unsetTextAlign() : c().setTextAlign('left')).run()}><Icon name="alignLeft" size={18} /></B>
-      <B label={f.clear} onClick={() => c().unsetAllMarks().clearNodes().run()}><Icon name="clearFormat" size={18} /></B>
+      <B label={f.alignRight} on={s.right} onClick={() => (s.right ? c().unsetTextAlign() : c().setTextAlign('right')).run()}><Icon name="alignRight" /></B>
+      <B label={f.alignCenter} on={s.center} onClick={() => (s.center ? c().unsetTextAlign() : c().setTextAlign('center')).run()}><Icon name="alignCenter" /></B>
+      <B label={f.alignLeft} on={s.left} onClick={() => (s.left ? c().unsetTextAlign() : c().setTextAlign('left')).run()}><Icon name="alignLeft" /></B>
+      <B label={f.clear} onClick={() => c().unsetAllMarks().clearNodes().run()}><Icon name="clearFormat" /></B>
     </div>
   )
 }
