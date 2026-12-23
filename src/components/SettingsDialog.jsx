@@ -12,11 +12,12 @@ import { lastSyncText } from './SyncButton.jsx'
 import { cacheUse, clearCache, storageUse, formatSize, freeKeptDownloads, keepUpTo, setKeepUpTo, KEEP_SIZES } from '../attachments.js'
 import { isNative } from '../native.js'
 import { wifiOnly } from '../sync/files.js'
+import { confirmDialog } from '../dialogs.js'
 
 // Loads every font option once so each choice can be shown in its own typeface.
-function usePreviewFonts() {
+function usePreviewFonts(enabled) {
   useEffect(() => {
-    if (document.getElementById('notati-font-previews')) return
+    if (!enabled || document.getElementById('notati-font-previews')) return
     const all = { ...AR_FONTS, ...EN_FONTS }
     const link = document.createElement('link')
     link.id = 'notati-font-previews'
@@ -24,7 +25,7 @@ function usePreviewFonts() {
     link.href = 'https://fonts.googleapis.com/css2?' +
       Object.entries(all).filter(([, w]) => w).map(([f, w]) => `family=${f.replace(/ /g, '+')}:wght@${w}`).join('&') + '&display=swap'
     document.head.append(link)
-  }, [])
+  }, [enabled])
 }
 
 // A longer list of choices. Picking one applies it and closes the list.
@@ -49,7 +50,8 @@ function ChoiceDialog({ title, options, value, onChange, onClose, t }) {
 }
 
 export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang, setLang, fonts, setFonts, textSize, setTextSize, preview, setPreview, sync, onRestored, onClose }) {
-  usePreviewFonts()
+  const [choice, setChoice] = useState(null) // the open list: 'look' | 'preview' | 'ar' | 'en' | 'keep'
+  usePreviewFonts(choice === 'ar' || choice === 'en')
   const [wifi, setWifi] = useState(wifiOnly)
   const [use, setUse] = useState(null)
   const [keep, setKeep] = useState(keepUpTo)
@@ -58,7 +60,7 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
   const signedIn = !!sync.account
   const measure = () => Promise.all([storageUse().then(setUse), cacheUse(signedIn).then(setCache)]).catch((e) => console.error('storage size failed', e))
   const clean = async () => {
-    if (!confirm(t.cacheConfirm)) return
+    if (!(await confirmDialog(t.cacheConfirm, { okLabel: t.cacheClear }))) return
     setCleaning('busy')
     const failed = await clearCache(signedIn).catch((e) => { console.warn('clearing the cache failed', e); return true })
     setCleaning(failed ? 'failed' : null)
@@ -74,7 +76,6 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
   }
   const fontStyle = (f) => ({ fontFamily: f === SYSTEM ? 'system-ui' : `'${f}'` })
   const fontName = (f) => (f === SYSTEM ? t.systemFont : f)
-  const [choice, setChoice] = useState(null) // the open list: 'look' | 'preview' | 'ar' | 'en' | 'keep'
   useEscape(() => (choice ? setChoice(null) : onClose()))
   const fontOptions = (list, sample) => Object.keys(list).map((f) => ({ key: f, text: fontName(f), sample, style: fontStyle(f) }))
   const choices = {
@@ -112,7 +113,7 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
                       localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
                     }} />
                   </label>
-                  <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={() => confirm(t.sync.signOutConfirm) && sync.signOut()} />
+                  <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={async () => { if (await confirmDialog(t.sync.signOutConfirm, { danger: true, okLabel: t.sync.signOut })) sync.signOut() }} />
                 </>
               ) : (
                 <div className="set-block">

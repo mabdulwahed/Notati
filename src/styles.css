@@ -835,3 +835,15 @@ progress::-moz-progress-bar { background: var(--accent); }
   .focus :is(.drawer, .list-pane, .pane-resizer) { display: none; }
   .focus .editor-pane { inset-inline-start: 12px; }
 }
+
+/* ---- In-app confirm/alert dialogs and error boundary ---- */
+.modal-backdrop.dialog-top { z-index: 80; }
+.confirm-dialog { padding: 24px 20px 12px; }
+.confirm-msg { margin: 0 4px 12px; font-size: var(--body-large); line-height: 1.5; color: var(--text); }
+.error-boundary {
+  min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px;
+  padding: 24px; text-align: center; background: var(--bg); color: var(--text);
+}
+.error-boundary h2 { margin: 0; font-size: var(--title-large); }
+.error-boundary p { margin: 0; max-width: 420px; color: var(--muted); font-size: var(--body-medium); overflow-wrap: anywhere; }
+.error-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

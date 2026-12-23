@@ -111,7 +111,7 @@ export function useSync({ lang, onChanged }) {
   const signOut = useCallback(async () => {
     account.current = null // no new sync starts
     await authSignOut()
-    await running.current // one under way would write that account's markers again
+    await running.current?.catch(() => {}) // one under way would write that account's markers again
     await resetSyncState()
     setState({ status: 'off', account: null, lastSync: null, error: null })
   }, [])

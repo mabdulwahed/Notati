@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import App from './App.jsx'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { initNative, isNative } from './native.js'
 import { initRipple } from './ripple.js'
 
@@ -12,6 +13,8 @@ if (import.meta.env.PROD && !isNative) navigator.serviceWorker?.register('./sw.j
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

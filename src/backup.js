@@ -35,8 +35,11 @@ export async function restoreBackup(file, { onProgress } = {}) {
   let data
   try {
     entries = await readZip(file)
-    data = JSON.parse(await (await entries.get(DATA)()).text())
+    const entry = entries.get(DATA)
+    if (!entry) throw new NotABackup()
+    data = JSON.parse(await (await entry()).text())
   } catch (e) {
+    if (e instanceof NotABackup) throw e
     throw e instanceof NotAZip || e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError ? new NotABackup() : e
   }
   if (data.app !== 'notati' || data.format > FORMAT || !Array.isArray(data.notes)) throw new NotABackup()

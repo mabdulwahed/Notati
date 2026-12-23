@@ -30,9 +30,15 @@ import { findLinks, textToHtml } from './links.js'
 import { usePreviews } from './previews.js'
 import { editorLeaving } from './slide.js'
 import { version } from '../package.json'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
+import DialogHost from './components/DialogHost.jsx'
+import { alertDialog, confirmDialog } from './dialogs.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
+const safeParse = (raw, fallback) => {
+  try { return JSON.parse(raw) ?? fallback } catch { return fallback }
+}
 const HOME = { type: 'inbox' }
 const hasOpenTask = (n) => n.body.includes('data-checked="false"')
 // Sections open and close inside the text, which is not an edit of the note.
@@ -55,8 +61,8 @@ export default function App() {
   const [searchFocus, setSearchFocus] = useState(false)
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
   const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'medium')) // how much of each note the list shows
-  const [layouts, setLayouts] = useState(() => JSON.parse(stored('layouts', '{}'))) // 'grid' or 'list' for each folder, label or page that was switched
-  const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
+  const [layouts, setLayouts] = useState(() => safeParse(stored('layouts', '{}'), {})) // 'grid' or 'list' for each folder, label or page that was switched
+  const [collapsed, setCollapsed] = useState(() => new Set(safeParse(stored('collapsed', '[]'), []))) // folder ids and 'sec:folders' / 'sec:labels'
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
     if (next.has(key)) next.delete(key); else next.add(key)
@@ -176,6 +182,26 @@ export default function App() {
     return next
   }, [requestSync])
 
+  const saveNotes = useCallback(async (list, { touch = true, syncDelay } = {}) => {
+    if (!list.length) return []
+    const now = new Date().toISOString()
+    const deviceId = db.getDeviceId()
+    const nextList = list.map((note) => ({ ...(touch ? { ...note, updatedAt: now, deviceId } : note), _dirty: true }))
+    const byId = new Map(nextList.map((n) => [n.id, n]))
+    setNotes((prev) => {
+      const updated = prev.map((x) => {
+        if (!byId.has(x.id)) return x
+        const n = byId.get(x.id)
+        byId.delete(x.id)
+        return n
+      })
+      return byId.size ? [...updated, ...byId.values()] : updated
+    })
+    for (const next of nextList) await db.putNote(next)
+    requestSync(syncDelay)
+    return nextList
+  }, [requestSync])
+
   // Attachment bytes can be shared by a note and its conflict copy: only delete those no other note uses,
   // here and (on the next sync) in OneDrive.
   const deleteUnusedFiles = useCallback(async (atts, exceptNoteIds) => {
@@ -223,8 +249,8 @@ export default function App() {
       saveNote({ ...n, trashed: false, trashedAt: null })
       showSnack(t.noteRestored, () => saveNote(n, { touch: false }))
     },
-    deleteForever: (n) => {
-      if (confirm(t.deleteForeverConfirm)) deleteForever([n])
+    deleteForever: async (n) => {
+      if (await confirmDialog(t.deleteForeverConfirm, { danger: true, okLabel: t.deleteForever })) deleteForever([n])
     },
   }), [saveNote, deleteForever, showSnack, t])
 
@@ -265,9 +291,7 @@ export default function App() {
     setLabels((prev) => prev.filter((l) => l.id !== id))
     await db.remove('labels', id)
     await recordCollectionChange('labels', id)
-    for (const n of notes.filter((x) => x.labels.includes(id))) {
-      await saveNote({ ...n, labels: n.labels.filter((x) => x !== id) }, { touch: false })
-    }
+    await saveNotes(notes.filter((x) => x.labels.includes(id)).map((n) => ({ ...n, labels: n.labels.filter((x) => x !== id) })), { touch: false })
   }
   // Deleting a folder moves its subfolders and notes up one level (top-level folders send notes to the Inbox).
   const deleteFolder = async (id) => {
@@ -278,9 +302,7 @@ export default function App() {
     await db.remove('folders', id)
     for (const c of children) await db.put('folders', c)
     await recordCollectionChange('folders', id)
-    for (const n of notes.filter((x) => x.folderId === id)) {
-      await saveNote({ ...n, folderId: parentId }, { touch: false })
-    }
+    await saveNotes(notes.filter((x) => x.folderId === id).map((n) => ({ ...n, folderId: parentId })), { touch: false })
   }
 
   const labelName = useMemo(() => Object.fromEntries(labels.map((l) => [l.id, l.name])), [labels])
@@ -346,15 +368,15 @@ export default function App() {
   const runOnSelected = async (kind, value) => {
     const before = selected
     if (kind === 'deleteForever') {
-      if (!confirm(before.length === 1 ? t.deleteForeverConfirm : t.deleteSelectedConfirm)) return
+      if (!(await confirmDialog(before.length === 1 ? t.deleteForeverConfirm : t.deleteSelectedConfirm, { danger: true, okLabel: t.deleteForever }))) return
       clearSelection()
       return deleteForever(before)
     }
     clearSelection()
     const change = bulk[kind](value)
     const done = t.bulkDone[kind === 'archive' && !value ? 'unarchive' : kind]
-    if (done) showSnack(`${done}: ${t.noteCount(before.length)}`, () => before.forEach((n) => saveNote(n, { touch: false })))
-    for (const n of before) await saveNote({ ...n, ...change(n) })
+    if (done) showSnack(`${done}: ${t.noteCount(before.length)}`, () => saveNotes(before, { touch: false }))
+    await saveNotes(before.map((n) => ({ ...n, ...change(n) })))
   }
 
   const clearSearch = () => { setQuery(''); setFilters({}); setSearchFocus(false) }
@@ -526,7 +548,7 @@ export default function App() {
     if (openDraft.current) await commitDraft(openDraft.current())
     if (files.length) showSnack(t.addingShared)
     const attachments = await addFiles(files.map((f, i) => (f.name ? f : new File([f], t.sharedFile(i + 1), { type: f.type }))))
-    if (failed) alert(t.shareFailed(failed))
+    if (failed) alertDialog(t.shareFailed(failed))
     if (!title && !text && !attachments.length) return
     const body = (text ? textToHtml(text) : '') + attachments.map((a) => `<div data-attachment="${a.id}"></div>`).join('')
     const links = findLinks(text)
@@ -698,7 +720,7 @@ export default function App() {
             <div className="trash-bar">
               <span>{t.trashNotice}</span>
               {visible.length > 0 && (
-                <button className="text-btn" onClick={() => confirm(t.emptyTrashConfirm) && deleteForever(visible)}>
+                <button className="text-btn" onClick={async () => { if (await confirmDialog(t.emptyTrashConfirm, { danger: true, okLabel: t.emptyTrash })) deleteForever(visible) }}>
                   {t.emptyTrash}
                 </button>
               )}
@@ -751,9 +773,11 @@ export default function App() {
       )}
 
       {editing ? (
-        <NoteEditor key={editorKey} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
-          onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} previews={links.previews} isNew={!notes.some((n) => n.id === editing.id)}
-          pane={wide} focus={focus} setFocus={setFocus} words={openedWith.current} />
+        <ErrorBoundary key={`eb-${editorKey}`}>
+          <NoteEditor key={editorKey} note={editing} labels={labels} folders={folders} t={t} lang={lang} onClose={closeEditor} onAutosave={(draft) => commitDraft(draft, { syncDelay: TYPING })}
+            onCreateLabel={labelOps.create} onAction={editorAction} openDraft={openDraft} previews={links.previews} isNew={!notes.some((n) => n.id === editing.id)}
+            pane={wide} focus={focus} setFocus={setFocus} words={openedWith.current} />
+        </ErrorBoundary>
       ) : wide && (
         <div className="editor-pane nothing"><Icon name="note" size={48} /><p>{t.chooseNote}</p></div>
       )}
@@ -788,6 +812,7 @@ export default function App() {
           )}
         </div>
       )}
+      <DialogHost t={t} />
     </div>
   )
 }
