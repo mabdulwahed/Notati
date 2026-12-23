@@ -31,7 +31,7 @@ export default function Sheet({ label, title, mark, note, rows = [], onClose, ch
         {note && <p className="menu-note">{note}</p>}
         {rows.map((r) => (
           <button key={r.label} type="button" className={`menu-row ${r.danger ? 'danger' : ''}`} disabled={r.disabled}
-            onClick={() => { if (!r.stay) onClose(); r.onClick() }}><Icon name={r.icon} size={22} /> {r.label}</button>
+            onClick={() => { if (!r.stay) onClose(); r.onClick() }}><Icon name={r.icon} /> {r.label}</button>
         ))}
         {children}
       </div>
@@ -48,7 +48,7 @@ export function ChoiceSheet({ title, options, value, onChange, onClose }) {
             style={{ '--depth': o.depth || 0 }} onClick={() => { onClose(); onChange(o.key) }}>
             {(o.mark || o.icon) && <span className="picker-mark">{o.mark || <Icon name={o.icon} />}</span>}
             <span className="picker-name"><bdi>{o.name}</bdi></span>
-            {value === o.key && <Icon name="check" size={20} />}
+            {value === o.key && <Icon name="check" />}
           </button>
         ))}
       </div>

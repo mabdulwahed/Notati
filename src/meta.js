@@ -100,8 +100,8 @@ export function applyFonts(ar, en) {
 
 // Text sizes in percent, one for each language. The page takes the size of the interface's language, and names and lines written
 // in the other direction are scaled from it (--ltr-scale and --rtl-scale in the styles).
-export const TEXT_SIZES = [85, 100, 115, 130, 145]
-export const loadTextSize = () => ({ ar: 100, en: 100, ...JSON.parse(localStorage.getItem('notati.textSize') || '{}') })
+export const TEXT_SIZE = { min: 80, max: 160, step: 5, normal: 100 }
+export const loadTextSize = () => ({ ar: TEXT_SIZE.normal, en: TEXT_SIZE.normal, ...JSON.parse(localStorage.getItem('notati.textSize') || '{}') })
 export function applyTextSize(size, lang) {
   const { style } = document.documentElement
   style.fontSize = `${size[lang]}%`

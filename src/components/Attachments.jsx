@@ -19,7 +19,7 @@ function Thumb({ att, className = '', sharp = false }) {
   return (
     <div className={`thumb ${className} ${state}`}>
       {url ? <img src={url} alt={att.name} loading="lazy" />
-        : <Icon name={state === 'missing' && !att.uploaded ? 'cloudOff' : att.type === 'video' ? 'play' : 'image'} size={28} />}
+        : <Icon name={state === 'missing' && !att.uploaded ? 'cloudOff' : att.type === 'video' ? 'play' : 'image'} />}
       {att.type === 'video' && url && <span className="play-badge"><Icon name="play" size={18} /></span>}
     </div>
   )
@@ -87,7 +87,7 @@ function FileLine({ att }) {
   const ext = extension(att.name)
   return (
     <Attachment att={att} className="file-line">
-      <span className={`file-kind ${KINDS[ext] || ''}`}>{ext || <Icon name="file" size={16} />}</span>
+      <span className={`file-kind ${KINDS[ext] || ''}`}>{ext || <Icon name="file" size={18} />}</span>
       <span className="file-name" dir="auto">{att.name}</span>
       <small>{formatSize(att.size, lang)}</small>
     </Attachment>

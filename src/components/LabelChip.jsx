@@ -8,7 +8,7 @@ export default function LabelChip({ label, onRemove, removeLabel, onClick }) {
       <span className="dot" />
       {label.name}
       {onRemove && (
-        <button onClick={(e) => { e.stopPropagation(); onRemove() }} aria-label={removeLabel}><Icon name="close" size={12} /></button>
+        <button onClick={(e) => { e.stopPropagation(); onRemove() }} aria-label={removeLabel}><Icon name="close" size={18} /></button>
       )}
     </span>
   )

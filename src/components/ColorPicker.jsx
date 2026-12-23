@@ -9,7 +9,7 @@ export default function ColorPicker({ value, onChange, onClose, t }) {
       <div className="color-grid" role="radiogroup" aria-label={t.color}>
         {COLORS.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={value === c} className={value === c ? 'selected' : ''} onClick={() => { onClose(); onChange(c) }}>
-            <span className={`swatch dot-${c}`}>{value === c && <Icon name="check" size={22} />}</span>
+            <span className={`swatch dot-${c}`}>{value === c && <Icon name="check" />}</span>
             {t.colors[c]}
           </button>
         ))}
