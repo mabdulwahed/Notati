@@ -5,7 +5,7 @@ import SettingsRow from './SettingsRow.jsx'
 import Icon from './Icon.jsx'
 import Segmented from './Segmented.jsx'
 import ThemeDialog from './ThemeDialog.jsx'
-import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM } from '../meta.js'
+import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM, TEXT_SIZES } from '../meta.js'
 import BackupSection from './BackupSection.jsx'
 import { lastSyncText } from './SyncButton.jsx'
 import { storageUse, formatSize, freeKeptDownloads, keepUpTo, setKeepUpTo, KEEP_SIZES } from '../attachments.js'
@@ -47,7 +47,7 @@ function ChoiceDialog({ title, options, value, onChange, onClose, t }) {
   )
 }
 
-export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang, setLang, fonts, setFonts, preview, setPreview, sync, onRestored, onClose }) {
+export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang, setLang, fonts, setFonts, textSize, setTextSize, preview, setPreview, sync, onRestored, onClose }) {
   usePreviewFonts()
   const [wifi, setWifi] = useState(wifiOnly)
   const [use, setUse] = useState(null)
@@ -63,13 +63,16 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
   }
   const fontStyle = (f) => ({ fontFamily: f === SYSTEM ? 'system-ui' : `'${f}'` })
   const fontName = (f) => (f === SYSTEM ? t.systemFont : f)
-  const [choice, setChoice] = useState(null) // the open list: 'look' | 'preview' | 'ar' | 'en' | 'keep'
+  const [choice, setChoice] = useState(null) // the open list: 'look' | 'preview' | 'ar' | 'en' | 'arSize' | 'enSize' | 'keep'
   useEscape(() => (choice ? setChoice(null) : onClose()))
   const fontOptions = (list, sample) => Object.keys(list).map((f) => ({ key: f, text: fontName(f), sample, style: fontStyle(f) }))
+  const sizeOptions = (font, sample) => TEXT_SIZES.map((n) => ({ key: n, text: t.textSizes[n], sample, style: { ...fontStyle(font), fontSize: `${n * 0.16}px` } }))
   const choices = {
     preview: { title: t.previewSize, options: PREVIEWS.map((p) => ({ key: p, text: t.previews[p] })), value: preview, onChange: setPreview },
     ar: { title: t.arabicFont, options: fontOptions(AR_FONTS, 'أبجد هوز'), value: fonts.ar, onChange: (ar) => setFonts({ ...fonts, ar }) },
     en: { title: t.englishFont, options: fontOptions(EN_FONTS, 'Aa Bb Cc'), value: fonts.en, onChange: (en) => setFonts({ ...fonts, en }) },
+    arSize: { title: t.arabicSize, options: sizeOptions(fonts.ar, 'هكذا تظهر ملاحظاتك'), value: textSize.ar, onChange: (ar) => setTextSize({ ...textSize, ar }) },
+    enSize: { title: t.englishSize, options: sizeOptions(fonts.en, 'Your notes look like this'), value: textSize.en, onChange: (en) => setTextSize({ ...textSize, en }) },
     keep: { title: t.keepUpTo, options: KEEP_SIZES.map((mb) => ({ key: mb, text: megabytes(mb) })), value: keep, onChange: changeKeep },
   }
   const syncState = sync.status === 'idle' ? `${t.sync.lastSync}: ${lastSyncText(sync.lastSync, t, lang)}` : t.sync.states[sync.status] || ''
@@ -123,8 +126,10 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
             </div>
             <SettingsRow icon="paint" title={t.appTheme} hint={[t.themes[look.color], t.cornerNames[look.corners]].join(' · ')} onClick={() => setChoice('look')} aria-haspopup="dialog" />
             <SettingsRow icon="preview" title={t.previewSize} hint={t.previews[preview]} onClick={() => setChoice('preview')} aria-haspopup="dialog" />
-            <SettingsRow icon="textFormat" title={t.arabicFont} hint={fontName(fonts.ar)} onClick={() => setChoice('ar')} aria-haspopup="dialog" />
-            <SettingsRow icon="textFormat" title={t.englishFont} hint={fontName(fonts.en)} onClick={() => setChoice('en')} aria-haspopup="dialog" />
+            <SettingsRow icon="globe" title={t.arabicFont} hint={fontName(fonts.ar)} onClick={() => setChoice('ar')} aria-haspopup="dialog" />
+            <SettingsRow icon="textFormat" title={t.arabicSize} hint={t.textSizes[textSize.ar]} onClick={() => setChoice('arSize')} aria-haspopup="dialog" />
+            <SettingsRow icon="globe" title={t.englishFont} hint={fontName(fonts.en)} onClick={() => setChoice('en')} aria-haspopup="dialog" />
+            <SettingsRow icon="textFormat" title={t.englishSize} hint={t.textSizes[textSize.en]} onClick={() => setChoice('enSize')} aria-haspopup="dialog" />
             <p className="set-note">{t.deviceSettings}</p>
           </section>
 

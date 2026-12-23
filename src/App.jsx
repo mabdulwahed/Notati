@@ -7,7 +7,7 @@ import NoteCard from './components/NoteCard.jsx'
 import NoteEditor from './components/NoteEditor.jsx'
 import ItemDialog from './components/ItemDialog.jsx'
 import SearchPanel from './components/SearchPanel.jsx'
-import { labelColor, folderTheme, applyFonts, loadFonts, loadLook, applyLook, themeColors, PREVIEWS, sorters } from './meta.js'
+import { labelColor, folderTheme, applyFonts, loadFonts, loadTextSize, applyTextSize, loadLook, applyLook, themeColors, PREVIEWS, sorters } from './meta.js'
 import { Cover, folderCover } from './covers.jsx'
 import Sheet from './components/Sheet.jsx'
 import { useWide } from './media.js'
@@ -62,6 +62,7 @@ export default function App() {
     return next
   })
   const [fonts, setFonts] = useState(loadFonts)
+  const [textSize, setTextSize] = useState(loadTextSize)
   const [theme, setTheme] = useState(() =>
     stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
   const [look, setLook] = useState(loadLook)
@@ -145,6 +146,11 @@ export default function App() {
     applyFonts(fonts.ar, fonts.en)
     localStorage.setItem('notati.fonts', JSON.stringify(fonts))
   }, [fonts])
+
+  useEffect(() => {
+    applyTextSize(textSize, lang)
+    localStorage.setItem('notati.textSize', JSON.stringify(textSize))
+  }, [textSize, lang])
 
   const showSnack = useCallback((msg, undo) => {
     clearTimeout(snackTimer.current)
@@ -383,7 +389,7 @@ export default function App() {
 
   const emptyState = searchOpen ? ['search', t.emptySearch]
     : { archive: ['archive', t.emptyArchive], trash: ['trash', t.emptyTrashView], label: ['label', t.emptyLabel],
-        folder: ['book', t.emptyFolder], inbox: ['inbox', t.emptyInbox], all: ['note', t.emptyAll], quick: ['zap', t.emptyQuick], todo: ['taskList', t.emptyTodo] }[view.type]
+        folder: ['folder', t.emptyFolder], inbox: ['inbox', t.emptyInbox], all: ['note', t.emptyAll], quick: ['zap', t.emptyQuick], todo: ['taskList', t.emptyTodo] }[view.type]
 
   const heading = { archive: t.archive, trash: t.trash, label: labelName[view.labelId],
     folder: folderName[view.folderId], inbox: t.inbox, all: t.allNotes, quick: t.quick, todo: t.todo, shelf: t.shelf }[view.type]
@@ -556,7 +562,7 @@ export default function App() {
   const found = useMemo(() => searchWords(q), [q]) // marked in the list and in the note opened from it
   const cardProps = {
     labelById, folderById, t, lang, onOpen: openFromList, selecting, onSelect: toggleSelected, previews: links.previews,
-    showFolder: searchOpen || view.type !== 'folder', words: found,
+    showFolder: searchOpen || view.type !== 'folder', words: found, preview,
     onSwipe: !searchOpen && view.type === 'trash' ? undefined : actions.archive, leaves: !searchOpen && view.type !== 'label',
   }
   const canAdd = view.type !== 'trash'
@@ -633,10 +639,10 @@ export default function App() {
               {openFolder && <Cover name={folderCover(openFolder)} width={44} />}
               <div className="page-name">
                 <h1 className="page-title" dir="auto">{heading}</h1>
-                {view.type !== 'shelf' && <span className="page-count">{t.noteCount(visible.length)}{!wide && canAdd && visible.length > 1 && ` · ${t.sorts[sort]}`}</span>}
+                {view.type !== 'shelf' && <span className="page-count">{t.noteCount(visible.length)}{!wide && canAdd && visible.length > 1 && ` · ${t.sortBy}: ${t.sorts[sort]}`}</span>}
               </div>
               {wide && itemMenu && (
-                <button className="icon-btn" onClick={() => setDialog(itemMenu.item)} title={itemMenu.label} aria-label={itemMenu.label}><Icon name="dots" /></button>
+                <button className="icon-btn" onClick={() => setDialog(itemMenu.item)} title={itemMenu.label} aria-label={itemMenu.label}><Icon name="more" /></button>
               )}
               {wide && canAdd && view.type !== 'shelf' && viewMenu}
               {view.type === 'shelf' && folders.length > 1 && (
@@ -696,9 +702,9 @@ export default function App() {
         <div className="bottom-bar" role="toolbar" inert={selecting}>
           <button className="icon-btn" onClick={() => setDrawerOpen(true)} title={t.menu} aria-label={t.menu}><Icon name="menu" size={24} /></button>
           <button className="icon-btn" onClick={() => setSearchFocus(true)} title={t.search} aria-label={t.search}><Icon name="search" size={24} /></button>
-          {addButton}
           {viewMenu}
-          <button className="icon-btn" onClick={() => setDialog('more')} title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="dots" size={24} /></button>
+          <button className="icon-btn" onClick={() => setDialog('more')} title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="more" size={24} /></button>
+          {addButton}
         </div>
       )}
 
@@ -721,7 +727,7 @@ export default function App() {
       {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} look={look} setLook={setLook} lang={lang} setLang={setLang}
-          fonts={fonts} setFonts={setFonts} preview={preview} setPreview={setPreview} sync={sync}
+          fonts={fonts} setFonts={setFonts} textSize={textSize} setTextSize={setTextSize} preview={preview} setPreview={setPreview} sync={sync}
           onRestored={async () => { await reloadFromDb({ notes: true, labels: true, folders: true }); requestSync() }} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind && (!dialog.id || dialogItem) && (

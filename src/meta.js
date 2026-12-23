@@ -98,6 +98,17 @@ export function applyFonts(ar, en) {
   document.documentElement.style.setProperty('--font', [en, ar].map((f) => (f === SYSTEM ? 'system-ui' : `'${f}'`)).join(', ') + ', system-ui, sans-serif')
 }
 
+// Text sizes in percent, one for each language. The page takes the size of the interface's language, and names and lines written
+// in the other direction are scaled from it (--ltr-scale and --rtl-scale in the styles).
+export const TEXT_SIZES = [85, 100, 115, 130, 145]
+export const loadTextSize = () => ({ ar: 100, en: 100, ...JSON.parse(localStorage.getItem('notati.textSize') || '{}') })
+export function applyTextSize(size, lang) {
+  const { style } = document.documentElement
+  style.fontSize = `${size[lang]}%`
+  style.setProperty('--rtl-scale', size.ar / size[lang])
+  style.setProperty('--ltr-scale', size.en / size[lang])
+}
+
 export const PREVIEWS = ['title', 'short', 'medium', 'full']
 export const SORTS = ['updated', 'createdNew', 'createdOld', 'title']
 export const sorters = {
