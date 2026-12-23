@@ -8,8 +8,7 @@ android {
     namespace = "io.github.mabdulwahed.notati"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        // Its own id, so it installs beside the current app and keeps its own data.
-        applicationId "io.github.mabdulwahed.notati.notebooks"
+        applicationId "io.github.mabdulwahed.notati"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
         versionName new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version

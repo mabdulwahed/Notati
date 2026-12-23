@@ -9,6 +9,7 @@ import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
 import { LinkTaps } from './LinkTaps.js'
 import { DoneLast } from './DoneLast.js'
+import { LabelTyping } from './LabelTyping.js'
 import { FoundWords } from './FoundWords.js'
 import { toUrl } from '../links.js'
 import { AttachmentNode } from './InlineAttachment.jsx'
@@ -29,7 +30,7 @@ const SectionTitle = DetailsSummary.extend({
   }),
 })
 
-const extensions = (placeholder, canPaste, t, words) => [
+const extensions = ({ placeholder, hasAttachment, t, words, onLabelTyped, labelNames }) => [
   StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: 'https' } }),
   TaskList,
   TaskItem.configure({ nested: true }),
@@ -44,17 +45,18 @@ const extensions = (placeholder, canPaste, t, words) => [
   DetailsContent,
   Placeholder.configure({ includeChildren: true, showOnlyCurrent: false,
     placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? t.sectionTitle : placeholder) }),
-  AttachmentNode.configure({ canPaste }),
+  AttachmentNode.configure({ canPaste: hasAttachment }),
   LinkTaps,
   DoneLast,
   FoundWords.configure({ words }),
+  LabelTyping.configure({ onTyped: onLabelTyped, names: labelNames }),
 ]
 
 export { EditorContent }
 
-export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles, onFocus, hasAttachment, t, words }) {
+export function useNoteEditor({ value, onChange, readOnly, onFiles, onFocus, ...options }) {
   return useEditor({
-    extensions: extensions(placeholder, hasAttachment, t, words),
+    extensions: extensions(options),
     content: value,
     editable: !readOnly,
     textDirection: 'auto', // each paragraph follows its own language (Arabic RTL, English LTR)
@@ -76,7 +78,7 @@ export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles,
 }
 
 // Puts the current lines in a new open section, or takes the section around the cursor away and leaves its text.
-export function toggleSection(editor, chain = editor.chain().focus()) {
+function toggleSection(editor, chain = editor.chain().focus()) {
   if (editor.isActive('details')) return chain.unsetDetails().run()
   return chain.setDetails().updateAttributes('details', { open: true }).run()
 }

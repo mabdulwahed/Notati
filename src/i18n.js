@@ -1,5 +1,5 @@
 const ar = {
-  appName: 'نوتاتي دفاتر',
+  appName: 'نوتاتي',
   inbox: 'الوارد',
   allNotes: 'كل الملاحظات',
   quick: 'وصول سريع',
@@ -91,7 +91,6 @@ const ar = {
   folders: 'الدفاتر',
   newFolder: 'دفتر جديد',
   createFolder: 'إنشاء دفتر جديد',
-  folderName: 'اسم الدفتر',
   deleteFolderConfirm: 'حذف هذا الدفتر؟ تنتقل ملاحظاته إلى الوارد.',
   moveTo: 'نقل إلى دفتر',
   saveTo: 'حفظ في',
@@ -150,7 +149,6 @@ const ar = {
     task: 'قائمة مهام', quote: 'اقتباس', code: 'كتلة كود', alignRight: 'محاذاة لليمين',
     alignCenter: 'توسيط', alignLeft: 'محاذاة لليسار', clear: 'مسح التنسيق',
   },
-  notes: 'الملاحظات',
   labels: 'الوسوم',
   archive: 'الأرشيف',
   trash: 'سلة المحذوفات',
@@ -199,9 +197,7 @@ const ar = {
   deleteLabelConfirm: 'حذف هذا الوسم؟ لن تُحذف الملاحظات.',
   darkMode: 'الوضع الليلي',
   lightMode: 'الوضع النهاري',
-  language: 'English',
   menu: 'القائمة',
-  edited: 'عُدّلت',
   notesLocal: 'ملاحظات محلية على هذا الجهاز',
   colors: {
     default: 'بلا لون', red: 'أحمر', yellow: 'أصفر', green: 'أخضر',
@@ -210,7 +206,7 @@ const ar = {
 }
 
 const en = {
-  appName: 'Notati Notebooks',
+  appName: 'Notati',
   inbox: 'Inbox',
   allNotes: 'All notes',
   quick: 'Quick access',
@@ -302,7 +298,6 @@ const en = {
   folders: 'Notebooks',
   newFolder: 'New notebook',
   createFolder: 'Create new notebook',
-  folderName: 'Notebook name',
   deleteFolderConfirm: 'Delete this notebook? Its notes move to the Inbox.',
   moveTo: 'Move to notebook',
   saveTo: 'Save to',
@@ -361,7 +356,6 @@ const en = {
     task: 'Checklist', quote: 'Quote', code: 'Code block', alignRight: 'Align right',
     alignCenter: 'Centre', alignLeft: 'Align left', clear: 'Clear formatting',
   },
-  notes: 'Notes',
   labels: 'Labels',
   archive: 'Archive',
   trash: 'Trash',
@@ -410,9 +404,7 @@ const en = {
   deleteLabelConfirm: 'Delete this label? Notes will not be deleted.',
   darkMode: 'Dark mode',
   lightMode: 'Light mode',
-  language: 'العربية',
   menu: 'Menu',
-  edited: 'Edited',
   notesLocal: 'notes are stored on this device only',
   colors: {
     default: 'No colour', red: 'Red', yellow: 'Yellow', green: 'Green',

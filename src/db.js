@@ -1,7 +1,6 @@
 // Local storage layer on IndexedDB. The same records are synced to OneDrive.
 
-import { SPACE } from './space.js'
-const DB_NAME = SPACE
+const DB_NAME = 'notati'
 const DB_VERSION = 5
 
 let dbPromise
@@ -134,10 +133,10 @@ export const setMeta = (key, value) => put('meta', { key, value })
 export const updateMeta = (key, change, fallback = null) => update('meta', key, (m) => ({ key, value: change(m?.value ?? fallback) }))
 
 export function getDeviceId() {
-  let id = localStorage.getItem(`${SPACE}.deviceId`)
+  let id = localStorage.getItem('notati.deviceId')
   if (!id) {
     id = crypto.randomUUID()
-    localStorage.setItem(`${SPACE}.deviceId`, id)
+    localStorage.setItem('notati.deviceId', id)
   }
   return id
 }
@@ -165,13 +164,3 @@ export function newNote(partial = {}) {
 }
 
 export const TRASH_DAYS = 30
-
-const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-
-// Alpha 0.1 stored plain text in body. Convert those notes to HTML once.
-export function migrateNote(n) {
-  if (n.text !== undefined) return null
-  const text = n.body || ''
-  const body = text ? text.split('\n').map((line) => `<p>${escapeHtml(line)}</p>`).join('') : ''
-  return { folderId: null, ...n, body, text }
-}

@@ -1,4 +1,4 @@
-// Folder tree helpers. A folder is { id, name, icon, theme, order, parentId } where parentId null = top level.
+// Folder tree helpers. A folder is { id, name, cover, theme, order, parentId } where parentId null = top level.
 
 // As arranged by hand. Those that were never moved come after, by name.
 const inOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)
@@ -37,5 +37,3 @@ export function ancestors(folder, byId) {
   while (p && !seen.has(p.id)) { out.unshift(p); seen.add(p.id); p = byId[p.parentId] }
   return out
 }
-
-export const folderPath = (folder, byId) => [...ancestors(folder, byId), folder].map((f) => f.name).join(' › ')

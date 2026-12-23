@@ -615,6 +615,16 @@ progress::-moz-progress-bar { background: var(--accent); }
 [data-swipe='left'] .swipe-hint { visibility: visible; justify-content: right; }
 @media (any-pointer: coarse) { .note-card { touch-action: pan-y; } }
 
+/* The labels offered while # is typed */
+.label-suggest { position: fixed; z-index: 45; top: 0; left: 0; min-width: 180px; max-width: min(300px, calc(100vw - 16px)); overflow-y: auto; padding: 6px; border-radius: 14px; background: var(--surface-high); box-shadow: var(--shadow-lg); animation: fade .1s; }
+.label-suggest button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 4px 12px; border-radius: 10px; text-align: start; }
+.label-suggest svg { flex: none; color: var(--muted); }
+.label-suggest .hash { width: 18px; flex: none; text-align: center; font-weight: 700; }
+.label-suggest button.active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+@media (hover: hover) { .label-suggest button:hover { background: var(--hover); } }
+@media (any-pointer: coarse) { .label-suggest button { min-height: 48px; } }
+.written-label { color: var(--accent); font-weight: 500; }
+
 /* Notebooks being arranged */
 .reorder { position: relative; list-style: none; margin: 0; padding: 0; }
 .reorder li { position: relative; border-radius: 12px; background: var(--surface-high); }

@@ -37,3 +37,9 @@ assert.deepEqual(linksIn('see www.a.com', '<p>x <a target="_blank" href="https:/
 assert.deepEqual(linksIn('', '<p>http://a.com/x <a href="https://a.com/x#part">again</a> <a href="mailto:me@a.com">mail</a></p><pre><code>https://code.com</code></pre>'), ['http://a.com/x'], 'each page once, no code or mail')
 assert.deepEqual(linksIn('', undefined), [])
 console.log('links: all checks passed')
+
+// Labels typed with # in a note.
+const { typedLabel } = await import('../src/components/LabelTyping.js')
+assert.deepEqual(['#', 'نص #سف', 'a\n#x1', 'a#b', '# ', '#a b', '#a#b'].map((s) => typedLabel(s)?.query), ['', 'سف', 'x1', undefined, undefined, undefined, undefined])
+assert.equal(typedLabel('نص #سف').start, 3)
+console.log('typed labels: all checks passed')

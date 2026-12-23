@@ -29,10 +29,9 @@ import { findLinks, textToHtml } from './links.js'
 import { usePreviews } from './previews.js'
 import { editorLeaving } from './slide.js'
 import { version } from '../package.json'
-import { SPACE } from './space.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
-const stored = (key, fallback) => localStorage.getItem(`${SPACE}.${key}`) ?? fallback
+const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
 const HOME = { type: 'all' }
 const hasOpenTask = (n) => n.body.includes('data-checked="false"')
 // Sections open and close inside the text, which is not an edit of the note.
@@ -59,7 +58,7 @@ export default function App() {
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
     if (next.has(key)) next.delete(key); else next.add(key)
-    localStorage.setItem(`${SPACE}.collapsed`, JSON.stringify([...next]))
+    localStorage.setItem('notati.collapsed', JSON.stringify([...next]))
     return next
   })
   const [fonts, setFonts] = useState(loadFonts)
@@ -112,18 +111,12 @@ export default function App() {
     if (sync.account && sync.lastSync) freeKeptDownloads().catch((e) => console.warn('freeing downloads failed', e))
   }, [sync.account, sync.lastSync])
 
-  // Load from IndexedDB and migrate notes of the first alpha.
+  // Load from IndexedDB.
   useEffect(() => {
     (async () => {
       navigator.storage?.persist?.() // ask the browser not to evict attachments
       const [n, l, f] = await Promise.all([db.getAll('notes'), db.getAll('labels'), db.getAll('folders')])
-      const kept = []
-      for (const note of n) {
-        const migrated = db.migrateNote(note)
-        if (migrated) await db.put('notes', migrated)
-        kept.push(migrated || note)
-      }
-      setNotes(kept)
+      setNotes(n)
       setLabels(l.sort(byName))
       setFolders(f.sort(byName))
       setLoaded(true)
@@ -135,21 +128,22 @@ export default function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
     document.documentElement.dataset.theme = theme
     document.title = t.appName
-    localStorage.setItem(`${SPACE}.lang`, lang)
-    localStorage.setItem(`${SPACE}.theme`, theme)
-    localStorage.setItem(`${SPACE}.sort`, sort)
-    localStorage.setItem(`${SPACE}.preview`, preview)
+    localStorage.setItem('notati.lang', lang)
+    localStorage.setItem('notati.theme', theme)
+    localStorage.setItem('notati.sort', sort)
+    localStorage.setItem('notati.preview', preview)
     setBarsTheme(theme)
   }, [lang, theme, sort, preview, t.appName])
 
   useEffect(() => {
     applyLook(look, theme === 'dark')
-    localStorage.setItem(`${SPACE}.look`, JSON.stringify(look))
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() // the browser's bar
+    localStorage.setItem('notati.look', JSON.stringify(look))
   }, [look, theme])
 
   useEffect(() => {
     applyFonts(fonts.ar, fonts.en)
-    localStorage.setItem(`${SPACE}.fonts`, JSON.stringify(fonts))
+    localStorage.setItem('notati.fonts', JSON.stringify(fonts))
   }, [fonts])
 
   const showSnack = useCallback((msg, undo) => {
@@ -247,14 +241,15 @@ export default function App() {
   })
   const labelOps = namedStore('labels', labels, setLabels, { color: 'gray' })
   const reorderFolders = async (ids) => {
-    const moved = ids.map((id, order) => ({ ...folderById[id], order })).filter((f) => f.order !== folderById[f.id].order)
+    const moved = ids.filter((id) => folderById[id]).map((id, order) => ({ ...folderById[id], order })).filter((f) => f.order !== folderById[f.id].order)
       .map((f) => ({ ...f, updatedAt: new Date().toISOString() }))
+    if (!moved.length) return
     setFolders((prev) => prev.map((f) => moved.find((m) => m.id === f.id) || f))
     for (const f of moved) await db.put('folders', f)
     await recordCollectionChange('folders')
     requestSync()
   }
-  const folderOps = namedStore('folders', folders, setFolders, { icon: 'folder', parentId: null })
+  const folderOps = namedStore('folders', folders, setFolders, { parentId: null })
 
   const deleteLabel = async (id) => {
     if (view.type === 'label' && view.labelId === id) setView(HOME)
@@ -414,8 +409,15 @@ export default function App() {
 
   const dialogItem = dialog?.id ? (dialog.kind === 'folder' ? folderById : labelById)[dialog.id] : undefined
 
+  // A second tap while a note is on its way opens nothing.
+  const opening = useRef(false)
+  const once = (open) => async (...args) => {
+    if (opening.current) return
+    opening.current = true
+    try { await open(...args) } finally { opening.current = false }
+  }
   const freshId = useRef() // the note the + button made, dropped if it is left empty
-  const newNote = async () => {
+  const newNote = once(async () => {
     await leaveNote()
     const note = db.newNote({
       labels: view.type === 'label' ? [view.labelId] : [],
@@ -424,7 +426,7 @@ export default function App() {
     })
     freshId.current = note.id
     openNote(note)
-  }
+  })
 
   const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !n.attachments.length
 
@@ -472,11 +474,11 @@ export default function App() {
     await settle(draft)
   }
 
-  const openFromList = async (note) => {
+  const openFromList = once(async (note) => {
     if (editing?.id === note.id) return
     await leaveNote()
     openNote((await db.get('notes', note.id)) || note, found)
-  }
+  })
 
   // The list can change the note that is open beside it: show that, unless the note was edited since.
   useEffect(() => {

@@ -1,15 +1,10 @@
 import { PublicClientApplication, InteractionRequiredAuthError } from '@azure/msal-browser'
 import { CLIENT_ID, SCOPES } from './config.js'
-import { UNDER_SITE, isUnderSite } from '../space.js'
 
 let msalPromise
 
-function redirectUri() {
-  // Same page the app is served from: https://mabdulwahed.github.io/Notati/ or http://localhost:5173/
-  // Under /notebooks/ it is the page above, which Entra knows. The sign-in library there comes back to the page that asked.
-  const page = location.origin + location.pathname
-  return isUnderSite ? page.slice(0, page.lastIndexOf(UNDER_SITE) + 1) : page
-}
+// Same page the app is served from: https://mabdulwahed.github.io/Notati/ or http://localhost:5173/
+const redirectUri = () => location.origin + location.pathname
 
 function getMsal() {
   if (!msalPromise) {

@@ -7,6 +7,7 @@ import { useNoteEditor, EditorContent, QuickTools, Toolbar } from './RichEditor.
 import { AttachmentPanel, AttachmentsProvider } from './Attachments.jsx'
 import { canMove, insertAttachments, moveAttachment, placedInHtml, removeAttachment, withoutMissing } from './InlineAttachment.jsx'
 import { addFiles } from '../attachments.js'
+import LabelSuggest from './LabelSuggest.jsx'
 import TitleField from './TitleField.jsx'
 import Sheet from './Sheet.jsx'
 import HistoryDialog from './HistoryDialog.jsx'
@@ -97,11 +98,24 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const attachRef = useRef(attach)
   attachRef.current = attach
   const usedText = useRef(false) // until the text is touched there is no cursor to insert at
+  // A # in the title or the text offers the labels. The chosen one is written there and added to the note.
+  const [typed, setTyped] = useState(null)
+  const labelNames = useRef(new Set())
+  useEffect(() => { labelNames.current = new Set(labels.map((l) => l.name)) }, [labels])
+  const addLabel = ({ id }) => setDraft((d) => (d.labels.includes(id) ? d : { ...d, labels: [...d.labels, id] }))
+  const pickLabel = async (label) => {
+    setTyped(null)
+    const name = label?.name ?? typed.query
+    labelNames.current.add(name) // coloured at once, before a new one is stored
+    typed.apply(name)
+    addLabel(label ?? await onCreateLabel(name))
+  }
   const editor = useNoteEditor({
     value: note.body, placeholder: t.body, readOnly, t, words,
     onChange: (body, text) => set({ body, text }),
     onFiles: (files) => attachRef.current(files),
     onFocus: () => { usedText.current = true },
+    onLabelTyped: setTyped, labelNames: () => labelNames.current,
     hasAttachment: (id) => draftRef.current.attachments.some((a) => a.id === id),
   })
 
@@ -177,7 +191,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         </div>
         <div className="editor-scroll">
           <div className="editor-head">
-            <TitleField value={draft.title} onChange={(title) => set({ title })} placeholder={t.title} readOnly={readOnly} autoFocus={isNew} />
+            <TitleField value={draft.title} onChange={(title) => set({ title })} placeholder={t.title} readOnly={readOnly} autoFocus={isNew} onLabelTyped={setTyped} />
           </div>
           <div className="editor-meta">
             {draft.color !== 'default' && <span className={`color-dot dot-${draft.color}`} role="img" aria-label={t.colors[draft.color]} />}
@@ -222,6 +236,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.target)} />
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => pick(e.target)} />
         {dragging && <div className="drop-overlay"><Icon name="attach" size={40} /><span>{t.dropHere}</span></div>}
+        {typed && <LabelSuggest typed={typed} labels={labels} onPick={pickLabel} onClose={() => setTyped(null)} t={t} />}
         {popover === 'add' && <Sheet label={t.add} rows={addRows} onClose={closeSheet} />}
         {popover === 'more' && <Sheet label={t.moreOptions} rows={moreRows} onClose={closeSheet} />}
         {popover === 'history' && (

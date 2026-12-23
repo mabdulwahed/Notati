@@ -50,9 +50,8 @@ export async function restoreBackup(file, { onProgress } = {}) {
   }
 
   const result = { added: 0, inHistory: 0, same: 0, missing: 0 }
-  for (const [i, saved] of data.notes.entries()) {
+  for (const [i, note] of data.notes.entries()) {
     onProgress?.(i + 1, data.notes.length)
-    const note = db.migrateNote(saved) || saved
     const here = await db.get('notes', note.id)
     if (here) {
       if (here.title === note.title && here.body === note.body) result.same++

@@ -1,7 +1,7 @@
 {
-  "name": "Notati Notebooks",
-  "short_name": "Notebooks",
-  "id": "notebooks",
+  "name": "Notati",
+  "short_name": "Notati",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
