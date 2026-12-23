@@ -1,6 +1,7 @@
-// Folder tree helpers. A folder is { id, name, icon, theme, parentId } where parentId null = top level.
+// Folder tree helpers. A folder is { id, name, icon, theme, order, parentId } where parentId null = top level.
 
-const byName = (a, b) => a.name.localeCompare(b.name)
+// As arranged by hand. Those that were never moved come after, by name.
+const inOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)
 
 export function childrenMap(folders) {
   const ids = new Set(folders.map((f) => f.id))
@@ -10,7 +11,7 @@ export function childrenMap(folders) {
     if (!map.has(parent)) map.set(parent, [])
     map.get(parent).push(f)
   }
-  for (const list of map.values()) list.sort(byName)
+  for (const list of map.values()) list.sort(inOrder)
   return map
 }
 

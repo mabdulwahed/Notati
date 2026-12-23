@@ -1,9 +1,9 @@
 // Search rules. Run: node test/search.test.mjs
 import assert from 'node:assert/strict'
-import { normalize, searchWords, searchFields, matches } from '../src/search.js'
+import { normalize, searchWords, searchFields, matches, findRanges } from '../src/search.js'
 
 const note = (title, text = '', attachments = []) => ({ title, text, attachments: attachments.map((name) => ({ name })) })
-const finds = (query, n, scope = 'all', names = { labels: [], folder: '' }) => matches(searchFields(n, names), searchWords(query), scope)
+const finds = (query, n, names = { labels: [], folder: '' }) => matches(searchFields(n, names), searchWords(query))
 
 for (const [query, title] of [
   ['احمد', 'أحمد'], ['أحمد', 'احمد'], ['الى', 'إلى'], ['الي', 'إلى'], ['مدرسه', 'المدرسة'], ['القران', 'القرآن'], ['مسوول', 'مسؤول'],
@@ -14,10 +14,15 @@ for (const [query, title] of [
 
 assert.ok(!finds('احمد سعيد', note('أحمد')), 'every word is needed')
 assert.ok(!finds('كتاب', note('كاتب')))
-assert.ok(finds('العمل احمد', note('أحمد'), 'all', { labels: ['العمل'], folder: '' }), 'words can be in different places')
-assert.ok(!finds('العمل', note('أحمد'), 'text', { labels: ['العمل'], folder: '' }))
-assert.ok(finds('فاتوره', note('', '', ['فاتورة.pdf']), 'attachment'))
+assert.ok(finds('العمل احمد', note('أحمد'), { labels: ['العمل'], folder: '' }), 'words can be in different places')
+assert.ok(finds('فاتوره', note('', '', ['فاتورة.pdf'])))
 assert.equal(normalize(undefined), '')
+const found = (query, text) => findRanges(text, searchWords(query)).map(([a, b]) => text.slice(a, b))
+assert.deepEqual(found('احمد', 'كتب أحمد إلى أَحْمَدَ'), ['أحمد', 'أَحْمَدَ'], 'as written, with the marks on it')
+assert.deepEqual(found('cafe 20', 'Café ٢٠٢٦'), ['Café', '٢٠'])
+assert.deepEqual(found('سلام لام', 'ســـلام 👍 سلام'), ['ســـلام', 'سلام'], 'overlapping words give one mark')
+assert.deepEqual(found('لا', 'نص ﻻ آخر'), ['ﻻ'])
+assert.deepEqual(found('xyz', 'نص'), [])
 console.log('search: all checks passed')
 
 // Text shared from other apps.

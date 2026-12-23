@@ -9,6 +9,7 @@ import { Placeholder } from '@tiptap/extensions'
 import Icon from './Icon.jsx'
 import { LinkTaps } from './LinkTaps.js'
 import { DoneLast } from './DoneLast.js'
+import { FoundWords } from './FoundWords.js'
 import { toUrl } from '../links.js'
 import { AttachmentNode } from './InlineAttachment.jsx'
 
@@ -28,7 +29,7 @@ const SectionTitle = DetailsSummary.extend({
   }),
 })
 
-const extensions = (placeholder, canPaste, t) => [
+const extensions = (placeholder, canPaste, t, words) => [
   StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: 'https' } }),
   TaskList,
   TaskItem.configure({ nested: true }),
@@ -46,13 +47,14 @@ const extensions = (placeholder, canPaste, t) => [
   AttachmentNode.configure({ canPaste }),
   LinkTaps,
   DoneLast,
+  FoundWords.configure({ words }),
 ]
 
 export { EditorContent }
 
-export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles, onFocus, hasAttachment, t }) {
+export function useNoteEditor({ value, onChange, placeholder, readOnly, onFiles, onFocus, hasAttachment, t, words }) {
   return useEditor({
-    extensions: extensions(placeholder, hasAttachment, t),
+    extensions: extensions(placeholder, hasAttachment, t, words),
     content: value,
     editable: !readOnly,
     textDirection: 'auto', // each paragraph follows its own language (Arabic RTL, English LTR)

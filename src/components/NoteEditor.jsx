@@ -13,12 +13,12 @@ import HistoryDialog from './HistoryDialog.jsx'
 import { keepVersion } from '../db.js'
 import LabelChip from './LabelChip.jsx'
 import { useBack } from '../back.js'
-import { editorShown } from '../morph.js'
+import { editorShown } from '../slide.js'
 import { shownLinks } from '../previews.js'
 import { LinkCards } from './LinkCards.jsx'
 
-// `pane` shows the note beside the list instead of over it, and `focus` hides everything else.
-export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft, previews, pane, focus, setFocus }) {
+// `pane` shows the note beside the list instead of over it, and `focus` hides everything else. `words` are those it was found by.
+export default function NoteEditor({ note, labels, folders, t, lang, onClose, onAutosave, onCreateLabel, onAction, isNew, openDraft, previews, pane, focus, setFocus, words }) {
   const [draft, setDraft] = useState(note)
   const [popover, setPopover] = useState(null) // 'color' | 'labels' | 'folder' | 'add' | 'more' | 'history'
   const [showFormat, setShowFormat] = useState(false) // formatting takes the place of the other tools
@@ -44,10 +44,15 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const close = () => { if (!busy) onClose(draftRef.current) }
 
   const box = useRef()
-  useLayoutEffect(() => editorShown(box.current), [])
+  useLayoutEffect(() => { if (!pane) editorShown(box.current) }, [])
+  // Starts at the first word that was searched for.
+  useEffect(() => {
+    const found = [...box.current.querySelectorAll('.rich-content .found')].find((el) => el.offsetParent)
+    const scroller = box.current.querySelector('.editor-scroll')
+    if (found) scroller.scrollTop += found.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3
+  }, [])
 
   useBack(true, close)
-  useBack(!!popover && !['add', 'more', 'history'].includes(popover), () => setPopover(null))
 
   // The system can end a phone app at any moment once it is in the background, so save shortly after each change,
   // and again when the page is hidden.
@@ -93,7 +98,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   attachRef.current = attach
   const usedText = useRef(false) // until the text is touched there is no cursor to insert at
   const editor = useNoteEditor({
-    value: note.body, placeholder: t.body, readOnly, t,
+    value: note.body, placeholder: t.body, readOnly, t, words,
     onChange: (body, text) => set({ body, text }),
     onFiles: (files) => attachRef.current(files),
     onFocus: () => { usedText.current = true },
@@ -139,13 +144,14 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const labelById = Object.fromEntries(labels.map((l) => [l.id, l]))
   const folder = folders.find((f) => f.id === draft.folderId)
   const edited = new Date(note.updatedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })
-  const togglePopover = (name) => (e) => { e.stopPropagation(); setPopover(popover === name ? null : name) }
+  // The keyboard goes away first, so the sheet has the screen.
+  const openSheet = (name) => () => { document.activeElement?.blur(); setPopover(name) }
+  const closeSheet = () => setPopover(null)
   const keepFocus = (e) => e.preventDefault() // the keyboard stays open while the bar changes
 
   return (
     <div className={pane ? 'editor-pane' : 'modal-backdrop'} onMouseDown={(e) => !pane && e.target === e.currentTarget && close()}>
       <div ref={box} className={`editor ${dragging ? 'dragging' : ''}`} role={pane ? 'region' : 'dialog'} aria-modal={pane ? undefined : true} aria-label={draft.title || t.newNote}
-        onClick={() => setPopover(null)}
         onDragOver={(e) => { if (!readOnly && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
         onDrop={(e) => { e.preventDefault(); setDragging(false); attach([...e.dataTransfer.files]) }}>
@@ -164,7 +170,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
                 title={draft.quick ? t.removeQuick : t.addQuick} aria-label={draft.quick ? t.removeQuick : t.addQuick}><Icon name="zap" /></button>
               <button className={`icon-btn ${draft.pinned ? 'on' : ''}`} onClick={() => set({ pinned: !draft.pinned, ...(draft.pinned ? {} : { archived: false }) })} aria-pressed={draft.pinned}
                 title={draft.pinned ? t.unpin : t.pin} aria-label={draft.pinned ? t.unpin : t.pin}><Icon name="pin" /></button>
-              <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('more') }}
+              <button className="icon-btn" onClick={openSheet('more')}
                 title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="dots" size={24} /></button>
             </>
           )}
@@ -175,10 +181,10 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
           </div>
           <div className="editor-meta">
             {draft.color !== 'default' && <span className={`color-dot dot-${draft.color}`} role="img" aria-label={t.colors[draft.color]} />}
-            <button type="button" onClick={togglePopover('folder')} disabled={readOnly} title={t.moveTo}>
+            <button type="button" onClick={openSheet('folder')} aria-haspopup="dialog" disabled={readOnly} title={t.moveTo}>
               <Icon name={folder ? 'book' : 'inbox'} size={16} /> <bdi>{folder ? folder.name : t.inbox}</bdi>
             </button>
-            {!isNew && <button type="button" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('history') }} title={t.history}>{edited}</button>}
+            {!isNew && <button type="button" onClick={openSheet('history')} title={t.history}>{edited}</button>}
           </div>
           <AttachmentsProvider attachments={draft.attachments} actions={attachmentActions} t={t} lang={lang}>
             <EditorContent editor={editor} className="editor-body" />
@@ -201,7 +207,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
         {!readOnly && (
           <div className="editor-foot">
             {!pane && showFormat && editor && <button className="icon-btn" onMouseDown={keepFocus} onClick={() => setShowFormat(false)} title={t.backToTools} aria-label={t.backToTools}><Icon name="close" /></button>}
-            {(pane || !showFormat) && <button className="icon-btn" onClick={(e) => { e.stopPropagation(); document.activeElement?.blur(); setPopover('add') }} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>}
+            {(pane || !showFormat) && <button className="icon-btn" onClick={openSheet('add')} title={t.add} aria-label={t.add} aria-haspopup="dialog"><Icon name="plus" /></button>}
             {editor && (pane || showFormat) && <Toolbar editor={editor} t={t} />}
             {editor && !pane && !showFormat && (
               <>
@@ -209,30 +215,26 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
                 <QuickTools editor={editor} t={t} chain={() => editor.chain().focus(usedText.current ? null : 'end')} />
               </>
             )}
-            {(pane || !showFormat) && <button className="icon-btn" onClick={togglePopover('color')} title={t.color} aria-label={t.color}><Icon name="palette" /></button>}
+            {(pane || !showFormat) && <button className="icon-btn" onClick={openSheet('color')} title={t.color} aria-label={t.color} aria-haspopup="dialog"><Icon name="palette" /></button>}
           </div>
         )}
         <input ref={mediaInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => pick(e.target)} />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.target)} />
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => pick(e.target)} />
         {dragging && <div className="drop-overlay"><Icon name="attach" size={40} /><span>{t.dropHere}</span></div>}
-        {popover === 'add' && <Sheet label={t.add} rows={addRows} onClose={() => setPopover(null)} />}
-        {popover === 'more' && <Sheet label={t.moreOptions} rows={moreRows} onClose={() => setPopover(null)} />}
+        {popover === 'add' && <Sheet label={t.add} rows={addRows} onClose={closeSheet} />}
+        {popover === 'more' && <Sheet label={t.moreOptions} rows={moreRows} onClose={closeSheet} />}
         {popover === 'history' && (
-          <HistoryDialog noteId={note.id} t={t} lang={lang} onRestore={readOnly ? undefined : restoreVersion} onClose={() => setPopover(null)} />
+          <HistoryDialog noteId={note.id} t={t} lang={lang} onRestore={readOnly ? undefined : restoreVersion} onClose={closeSheet} />
         )}
         {popover === 'color' && (
-          <div className="popover editor-popover"><ColorPicker value={draft.color} t={t} onChange={(c) => set({ color: c })} /></div>
+          <ColorPicker value={draft.color} t={t} onChange={(color) => set({ color })} onClose={closeSheet} />
         )}
         {popover === 'folder' && (
-          <div className="popover editor-popover">
-            <FolderPicker folders={folders} value={folder ? draft.folderId : null} t={t} onChange={(id) => { set({ folderId: id }); setPopover(null) }} />
-          </div>
+          <FolderPicker folders={folders} value={folder ? draft.folderId : null} t={t} onChange={(folderId) => set({ folderId })} onClose={closeSheet} />
         )}
         {popover === 'labels' && (
-          <div className="popover editor-popover">
-            <LabelPicker labels={labels} selected={draft.labels} t={t} onCreate={onCreateLabel} onChange={(ids) => set({ labels: ids })} />
-          </div>
+          <LabelPicker labels={labels} selected={draft.labels} t={t} onCreate={onCreateLabel} onChange={(ids) => set({ labels: ids })} onClose={closeSheet} />
         )}
       </div>
     </div>
