@@ -26,6 +26,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The trial app of pull request 9, at /Notati/notebooks/. If it can't be built the website is published without it.
+      - uses: actions/checkout@v4
+        id: trial
+        continue-on-error: true
+        with:
+          ref: claude/project-thread-rxv5f9
+          path: trial
+      - if: steps.trial.outcome == 'success'
+        continue-on-error: true
+        working-directory: trial
+        run: npm ci && npm test && npm run build && mv dist ../dist/notebooks
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
