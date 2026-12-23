@@ -1,7 +1,7 @@
 // Lets the website open without a connection. The build fills in VERSION and FILES (vite.config.js).
 /* global VERSION, FILES */
-const CACHE = `notati-${VERSION}`
-const FONTS = 'notati-fonts'
+const CACHE = `notebooks-${VERSION}` // the current app, at the address above, removes other names that start with notati-
+const FONTS = 'notati-fonts' // shared with it
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com']
 
 addEventListener('install', (e) => {
@@ -10,7 +10,7 @@ addEventListener('install', (e) => {
 
 addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key.startsWith('notati-') && key !== CACHE && key !== FONTS) await caches.delete(key)
+    for (const key of await caches.keys()) if (key.startsWith('notebooks-') && key !== CACHE) await caches.delete(key)
     await clients.claim()
   })())
 })

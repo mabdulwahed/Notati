@@ -11,6 +11,7 @@ import { lastSyncText } from './SyncButton.jsx'
 import { storageUse, formatSize, freeKeptDownloads, keepUpTo, setKeepUpTo, KEEP_SIZES } from '../attachments.js'
 import { isNative } from '../native.js'
 import { wifiOnly } from '../sync/files.js'
+import { SPACE } from '../space.js'
 
 // Loads every font option once so each choice can be shown in its own typeface.
 function usePreviewFonts() {
@@ -97,7 +98,7 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
                   <Icon name="wifi" />
                   <span className="set-text"><span>{t.sync.wifiOnly}</span><small>{t.sync.wifiOnlyHint}</small></span>
                   <input type="checkbox" role="switch" checked={wifi} onChange={(e) => {
-                    localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
+                    localStorage.setItem(`${SPACE}.wifiOnly`, e.target.checked ? '1' : '0'); setWifi(e.target.checked)
                   }} />
                 </label>
                 <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={() => confirm(t.sync.signOutConfirm) && sync.signOut()} />

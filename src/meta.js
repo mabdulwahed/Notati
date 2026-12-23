@@ -1,4 +1,5 @@
 import { isNative } from './native.js'
+import { SPACE } from './space.js'
 
 export const LABEL_COLORS = {
   gray: '#7d8582', red: '#e5484d', orange: '#d9660f', yellow: '#a67c00', green: '#30a46c',
@@ -25,7 +26,7 @@ export const CORNERS = ['round', 'soft', 'square']
 const DEFAULT_LOOK = { color: 'default', corners: 'round' }
 
 export function loadLook() {
-  const saved = { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem('notati.look') || '{}') }
+  const saved = { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem(`${SPACE}.look`) || '{}') }
   return {
     color: saved.color in FOLDER_THEMES ? saved.color : DEFAULT_LOOK.color,
     corners: CORNERS.includes(saved.corners) ? saved.corners : DEFAULT_LOOK.corners,
@@ -78,10 +79,10 @@ const PLEX = { ar: 'IBM Plex Sans Arabic', en: 'IBM Plex Sans' }
 const DEFAULT_FONTS = isNative ? { ar: SYSTEM, en: SYSTEM } : PLEX
 
 export function loadFonts() {
-  const saved = JSON.parse(localStorage.getItem('notati.fonts') || '{}')
+  const saved = JSON.parse(localStorage.getItem(`${SPACE}.fonts`) || '{}')
   // The first Android builds saved Plex on their own: move those to the phone's font, once.
-  if (isNative && !localStorage.getItem('notati.systemFont')) {
-    localStorage.setItem('notati.systemFont', '1')
+  if (isNative && !localStorage.getItem(`${SPACE}.systemFont`)) {
+    localStorage.setItem(`${SPACE}.systemFont`, '1')
     if (saved.ar === PLEX.ar && saved.en === PLEX.en) return DEFAULT_FONTS
   }
   return { ...DEFAULT_FONTS, ...saved }

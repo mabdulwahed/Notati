@@ -4,8 +4,9 @@ import { createBackup, restoreBackup, NotABackup } from '../backup.js'
 import { ZipTooLarge } from '../zip.js'
 import { saveFile } from '../native.js'
 import { graph } from '../sync/remote.js'
+import { SPACE } from '../space.js'
 
-const LAST = 'notati.lastBackup'
+const LAST = `${SPACE}.lastBackup`
 
 export default function BackupSection({ t, lang, onRestored }) {
   const [state, setState] = useState(null) // { busy, text }

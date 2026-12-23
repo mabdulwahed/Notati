@@ -4,6 +4,7 @@ import { cancelTempFile, isNative, openBlobInApp, openUriInApp, tempFile, uriFor
 import { graph } from './sync/remote.js'
 import { ensureLocal } from './sync/files.js'
 import { makeThumb } from './thumbs.js'
+import { SPACE } from './space.js'
 
 const kindOf = (mime) => (mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'file')
 
@@ -32,8 +33,8 @@ const localBlob = async (att) => (await db.get('files', att.id))?.blob || null
 const MB = 1024 * 1024
 export const KEEP_SIZES = [5, 10, 25, 50, 100] // MB
 // The size up to which files opened from OneDrive stay on this phone, in MB. Apart from the Wi-Fi limit for uploads.
-export const keepUpTo = () => Number(localStorage.getItem('notati.keepUpTo')) || 10
-export const setKeepUpTo = (mb) => localStorage.setItem('notati.keepUpTo', mb)
+export const keepUpTo = () => Number(localStorage.getItem(`${SPACE}.keepUpTo`)) || 10
+export const setKeepUpTo = (mb) => localStorage.setItem(`${SPACE}.keepUpTo`, mb)
 
 // On Android a larger file that came from another device is not kept: it is downloaded to the cache each time it is needed.
 // One that was added on this phone always stays.

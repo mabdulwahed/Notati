@@ -28,9 +28,10 @@ import { findLinks, textToHtml } from './links.js'
 import { usePreviews } from './previews.js'
 import { editorLeaving, growFrom } from './morph.js'
 import { version } from '../package.json'
+import { SPACE } from './space.js'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
-const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
+const stored = (key, fallback) => localStorage.getItem(`${SPACE}.${key}`) ?? fallback
 const HOME = { type: 'all' }
 const hasOpenTask = (n) => n.body.includes('data-checked="false"')
 // Sections open and close inside the text, which is not an edit of the note.
@@ -58,7 +59,7 @@ export default function App() {
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
     if (next.has(key)) next.delete(key); else next.add(key)
-    localStorage.setItem('notati.collapsed', JSON.stringify([...next]))
+    localStorage.setItem(`${SPACE}.collapsed`, JSON.stringify([...next]))
     return next
   })
   const [fonts, setFonts] = useState(loadFonts)
@@ -132,21 +133,21 @@ export default function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
     document.documentElement.dataset.theme = theme
     document.title = t.appName
-    localStorage.setItem('notati.lang', lang)
-    localStorage.setItem('notati.theme', theme)
-    localStorage.setItem('notati.sort', sort)
-    localStorage.setItem('notati.preview', preview)
+    localStorage.setItem(`${SPACE}.lang`, lang)
+    localStorage.setItem(`${SPACE}.theme`, theme)
+    localStorage.setItem(`${SPACE}.sort`, sort)
+    localStorage.setItem(`${SPACE}.preview`, preview)
     setBarsTheme(theme)
   }, [lang, theme, sort, preview, t.appName])
 
   useEffect(() => {
     applyLook(look, theme === 'dark')
-    localStorage.setItem('notati.look', JSON.stringify(look))
+    localStorage.setItem(`${SPACE}.look`, JSON.stringify(look))
   }, [look, theme])
 
   useEffect(() => {
     applyFonts(fonts.ar, fonts.en)
-    localStorage.setItem('notati.fonts', JSON.stringify(fonts))
+    localStorage.setItem(`${SPACE}.fonts`, JSON.stringify(fonts))
   }, [fonts])
 
   const showSnack = useCallback((msg, undo) => {

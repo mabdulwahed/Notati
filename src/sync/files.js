@@ -1,12 +1,13 @@
 // Attachment bytes in OneDrive: Apps/Notati/attachments/<note-id>/<original name>.
 // An attachment record carries { uploaded, driveItemId } once its bytes are in OneDrive.
 import * as db from '../db.js'
+import { SPACE } from '../space.js'
 
 const SMALL = 4 * 1024 * 1024 // simple upload limit
 const CHUNK = 320 * 1024 * 10 // upload sessions need multiples of 320 KiB
 const LARGE = 10 * 1024 * 1024 // with "Wi-Fi only", videos and files above this wait for Wi-Fi
 
-export const wifiOnly = () => (globalThis.localStorage?.getItem('notati.wifiOnly') ?? '1') === '1'
+export const wifiOnly = () => (globalThis.localStorage?.getItem(`${SPACE}.wifiOnly`) ?? '1') === '1'
 export const onCellular = () => globalThis.navigator?.connection?.type === 'cellular'
 const mustWait = (att) => att.type === 'video' || att.size > LARGE
 

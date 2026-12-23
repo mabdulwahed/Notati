@@ -1,6 +1,7 @@
 // Local storage layer on IndexedDB. The same records are synced to OneDrive.
 
-const DB_NAME = 'notati'
+import { SPACE } from './space.js'
+const DB_NAME = SPACE
 const DB_VERSION = 5
 
 let dbPromise
@@ -133,10 +134,10 @@ export const setMeta = (key, value) => put('meta', { key, value })
 export const updateMeta = (key, change, fallback = null) => update('meta', key, (m) => ({ key, value: change(m?.value ?? fallback) }))
 
 export function getDeviceId() {
-  let id = localStorage.getItem('notati.deviceId')
+  let id = localStorage.getItem(`${SPACE}.deviceId`)
   if (!id) {
     id = crypto.randomUUID()
-    localStorage.setItem('notati.deviceId', id)
+    localStorage.setItem(`${SPACE}.deviceId`, id)
   }
   return id
 }
