@@ -13,6 +13,7 @@ import Sheet from './components/Sheet.jsx'
 import { useWide } from './media.js'
 import ViewMenu from './components/ViewMenu.jsx'
 import ReorderDialog from './components/ReorderDialog.jsx'
+import PaneResizer from './components/PaneResizer.jsx'
 import ShareSheet from './components/ShareSheet.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
@@ -546,6 +547,28 @@ export default function App() {
   addSharedRef.current = addShared
   useEffect(() => { if (loaded) return listenForShares((share) => addSharedRef.current(share)) }, [loaded])
 
+  const searchField = useRef()
+  // Keyboard shortcuts: Alt+N for a new note and Ctrl+K for the search. Browsers keep Ctrl+N for themselves. They go by the
+  // key's place, so they work with an Arabic keyboard too, and wait while a menu or a note covers the list.
+  const shortcut = useRef()
+  shortcut.current = (e) => {
+    const isNew = e.code === 'KeyN' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+    const isSearch = e.code === 'KeyK' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+    if (!isNew && !isSearch) return
+    e.preventDefault()
+    if (e.repeat || document.querySelector('.modal-backdrop, .lightbox')) return
+    if (isNew) { if (view.type !== 'trash') newNote(); return }
+    setFocus(false)
+    setDrawerOpen(false)
+    setSearchFocus(true)
+    setTimeout(() => searchField.current?.select()) // once focus mode has shown the list again
+  }
+  useEffect(() => {
+    const onKey = (e) => shortcut.current(e)
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+
   // Archive / trash / restore from inside the editor: close it, then apply to the edited draft.
   const editorAction = async (kind, draft) => {
     if (!wide) editorLeaving()
@@ -569,7 +592,7 @@ export default function App() {
   }
   const canAdd = view.type !== 'trash'
   const addButton = (
-    <button className="add-btn" onClick={newNote} disabled={!canAdd} aria-label={t.newNote} title={t.newNote}><Icon name="plus" /></button>
+    <button className="add-btn" onClick={newNote} disabled={!canAdd} aria-label={t.newNote} title={`${t.newNote} (Alt+N)`}><Icon name="plus" /></button>
   )
   const viewMenu = <ViewMenu sort={sort} setSort={setSort} t={t} />
   const onShelf = !searchOpen && view.type === 'shelf'
@@ -578,6 +601,9 @@ export default function App() {
   const layoutLabel = grid ? t.listView : t.gridView
   const layoutButton = (
     <button className="icon-btn" onClick={() => setLayouts({ ...layouts, [layoutKey]: grid ? 'list' : 'grid' })} disabled={onShelf} title={layoutLabel} aria-label={layoutLabel}><Icon name={grid ? 'listView' : 'gridView'} /></button>
+  )
+  const noteCount = view.type !== 'shelf' && (
+    <span className="page-count">{t.noteCount(visible.length)}{!wide && canAdd && visible.length > 1 && ` · ${t.sortBy}: ${t.sorts[sort]}`}</span>
   )
   const itemMenu = openFolder ? { label: t.editFolder, item: { kind: 'folder', id: openFolder.id } }
     : openLabel ? { label: t.editLabel, item: { kind: 'label', id: openLabel.id } } : null
@@ -628,7 +654,7 @@ export default function App() {
             <header className="search-row" inert={selecting}>
               <label className="search">
                 <Icon name="search" />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder} dir="auto"
+                <input ref={searchField} title={wide ? `${t.search} (Ctrl+K)` : undefined} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder} dir="auto"
                   autoFocus={!wide} onFocus={() => setSearchFocus(true)} />
                 {searchOpen && (
                   <button className="icon-btn small" onClick={clearSearch} aria-label={t.close}><Icon name="close" size={18} /></button>
@@ -648,17 +674,20 @@ export default function App() {
               {openFolder && <Cover name={folderCover(openFolder)} width={44} />}
               <div className="page-name">
                 <h1 className="page-title" dir="auto">{heading}</h1>
-                {view.type !== 'shelf' && <span className="page-count">{t.noteCount(visible.length)}{!wide && canAdd && visible.length > 1 && ` · ${t.sortBy}: ${t.sorts[sort]}`}</span>}
+                {!wide && noteCount}
               </div>
-              {wide && itemMenu && (
-                <button className="icon-btn" onClick={() => setDialog(itemMenu.item)} title={itemMenu.label} aria-label={itemMenu.label}><Icon name="more" /></button>
-              )}
-              {wide && canAdd && view.type !== 'shelf' && viewMenu}
-              {wide && view.type !== 'shelf' && layoutButton}
-              {view.type === 'shelf' && folders.length > 1 && (
-                <button className="icon-btn" onClick={() => setDialog('reorder')} title={t.reorderFolders} aria-label={t.reorderFolders}><Icon name="drag" /></button>
-              )}
-              <SyncButton sync={sync} t={t} lang={lang} onOpenSettings={() => setDialog('settings')} />
+              <div className="page-tools">
+                {wide && noteCount}
+                {wide && itemMenu && (
+                  <button className="icon-btn" onClick={() => setDialog(itemMenu.item)} title={itemMenu.label} aria-label={itemMenu.label}><Icon name="more" /></button>
+                )}
+                {wide && canAdd && view.type !== 'shelf' && viewMenu}
+                {wide && view.type !== 'shelf' && layoutButton}
+                {view.type === 'shelf' && folders.length > 1 && (
+                  <button className="icon-btn" onClick={() => setDialog('reorder')} title={t.reorderFolders} aria-label={t.reorderFolders}><Icon name="drag" /></button>
+                )}
+                <SyncButton sync={sync} t={t} lang={lang} onOpenSettings={() => setDialog('settings')} />
+              </div>
             </div>
           )}
           {searchOpen && (
@@ -707,6 +736,8 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {wide && <PaneResizer label={t.listWidth} />}
 
       {!wide && (
         <div className="bottom-bar" role="toolbar" inert={selecting}>
