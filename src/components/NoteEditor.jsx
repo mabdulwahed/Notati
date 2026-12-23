@@ -185,7 +185,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
               <button className={`icon-btn ${draft.pinned ? 'on' : ''}`} onClick={() => set({ pinned: !draft.pinned, ...(draft.pinned ? {} : { archived: false }) })} aria-pressed={draft.pinned}
                 title={draft.pinned ? t.unpin : t.pin} aria-label={draft.pinned ? t.unpin : t.pin}><Icon name="pin" /></button>
               <button className="icon-btn" onClick={openSheet('more')}
-                title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="dots" size={24} /></button>
+                title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="more" size={24} /></button>
             </>
           )}
         </div>
@@ -196,7 +196,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
           <div className="editor-meta">
             {draft.color !== 'default' && <span className={`color-dot dot-${draft.color}`} role="img" aria-label={t.colors[draft.color]} />}
             <button type="button" onClick={openSheet('folder')} aria-haspopup="dialog" disabled={readOnly} title={t.moveTo}>
-              <Icon name={folder ? 'book' : 'inbox'} size={16} /> <bdi>{folder ? folder.name : t.inbox}</bdi>
+              <Icon name={folder ? 'folder' : 'inbox'} size={16} /> <bdi>{folder ? folder.name : t.inbox}</bdi>
             </button>
             {!isNew && <button type="button" onClick={openSheet('history')} title={t.history}>{edited}</button>}
           </div>

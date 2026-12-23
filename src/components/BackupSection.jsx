@@ -47,7 +47,7 @@ export default function BackupSection({ t, lang, onRestored }) {
       <p className="set-note">{t.backup.intro}</p>
       <SettingsRow icon="download" title={t.backup.save} onClick={save} disabled={busy}
         hint={`${t.backup.last}: ${last ? new Date(last).toLocaleDateString(lang, { dateStyle: 'medium' }) : t.backup.never}`} />
-      <SettingsRow icon="restore" title={t.backup.restore} onClick={() => input.current.click()} disabled={busy} />
+      <SettingsRow icon="restoreBackup" title={t.backup.restore} onClick={() => input.current.click()} disabled={busy} />
       <p className={`set-note backup-state ${state?.error ? 'error' : ''}`} role="status">{state?.text}</p>
       <input ref={input} type="file" accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream" hidden
         onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; restore(file) }} />
