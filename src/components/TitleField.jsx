@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useLongPress } from '../longPress.js'
 import { openLink, splitLinks } from '../links.js'
 import { typedLabel } from './LabelTyping.js'
+import { directionOf } from '../direction.js'
 
 // Where a letter of a text field is on the screen, measured on a copy of the field.
 function letterBox(field, index) {
@@ -69,7 +70,7 @@ export default function TitleField({ value, onChange, placeholder, readOnly, aut
   }
   return (
     <textarea ref={field} className="editor-title" rows={1} enterKeyHint="next" value={value} onKeyDown={toText}
-      onChange={change} placeholder={placeholder} dir="auto"
+      onChange={change} placeholder={placeholder} dir={directionOf(value) || document.documentElement.dir}
       readOnly={readOnly} autoFocus={autoFocus || editing} onFocus={() => setEditing(true)} onBlur={() => { setEditing(false); onLabelTyped(null) }} />
   )
 }

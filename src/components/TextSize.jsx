@@ -18,7 +18,7 @@ export default function TextSize({ title, sample, lang, value, onChange, t }) {
     return () => el.removeEventListener('change', letGo)
   }, [])
   return (
-    <div className="set-block">
+    <div className="set-block text-size">
       <div className="size-head">
         <span>{title}</span>
         {value !== normal && <button className="text-btn" onClick={() => onChange(normal)}>{t.normalSize}</button>}

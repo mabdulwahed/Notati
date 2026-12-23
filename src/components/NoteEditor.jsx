@@ -15,6 +15,8 @@ import { keepVersion } from '../db.js'
 import LabelChip from './LabelChip.jsx'
 import { useBack } from '../back.js'
 import { editorShown } from '../slide.js'
+import { directionOf } from '../direction.js'
+import { setStartDirection } from './LineDirection.js'
 import { shownLinks } from '../previews.js'
 import { LinkCards } from './LinkCards.jsx'
 
@@ -110,7 +112,10 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     typed.apply(name)
     addLabel(label ?? await onCreateLabel(name))
   }
+  // An empty note goes on in the language of its title, or of the interface.
+  const startDirection = directionOf(draft.title) || (lang === 'ar' ? 'rtl' : 'ltr')
   const editor = useNoteEditor({
+    startDirection,
     value: note.body, placeholder: t.body, readOnly, t, words,
     onChange: (body, text) => set({ body, text }),
     onFiles: (files) => attachRef.current(files),
@@ -118,6 +123,8 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
     onLabelTyped: setTyped, labelNames: () => labelNames.current,
     hasAttachment: (id) => draftRef.current.attachments.some((a) => a.id === id),
   })
+
+  useEffect(() => { if (editor) setStartDirection(editor, startDirection) }, [editor, startDirection])
 
   // Brings back an earlier text. The one it replaces goes into the history first.
   const restoreVersion = async (version) => {
@@ -164,7 +171,7 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
   const keepFocus = (e) => e.preventDefault() // the keyboard stays open while the bar changes
 
   return (
-    <div className={pane ? 'editor-pane' : 'modal-backdrop'} onMouseDown={(e) => !pane && e.target === e.currentTarget && close()}>
+    <div className={pane ? 'editor-pane' : 'modal-backdrop'} data-color={draft.color} onMouseDown={(e) => !pane && e.target === e.currentTarget && close()}>
       <div ref={box} className={`editor ${dragging ? 'dragging' : ''}`} role={pane ? 'region' : 'dialog'} aria-modal={pane ? undefined : true} aria-label={draft.title || t.newNote}
         onDragOver={(e) => { if (!readOnly && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
@@ -194,7 +201,6 @@ export default function NoteEditor({ note, labels, folders, t, lang, onClose, on
             <TitleField value={draft.title} onChange={(title) => set({ title })} placeholder={t.title} readOnly={readOnly} autoFocus={isNew} onLabelTyped={setTyped} />
           </div>
           <div className="editor-meta">
-            {draft.color !== 'default' && <span className={`color-dot dot-${draft.color}`} role="img" aria-label={t.colors[draft.color]} />}
             <button type="button" onClick={openSheet('folder')} aria-haspopup="dialog" disabled={readOnly} title={t.moveTo}>
               <Icon name={folder ? 'folder' : 'inbox'} size={18} /> <bdi>{folder ? folder.name : t.inbox}</bdi>
             </button>

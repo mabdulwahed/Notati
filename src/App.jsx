@@ -32,7 +32,7 @@ import { version } from '../package.json'
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 const stored = (key, fallback) => localStorage.getItem(`notati.${key}`) ?? fallback
-const HOME = { type: 'all' }
+const HOME = { type: 'inbox' }
 const hasOpenTask = (n) => n.body.includes('data-checked="false"')
 // Sections open and close inside the text, which is not an edit of the note.
 const unfolded = (html) => html.replace(/(<details[^>]*?) open=""/g, '$1')
@@ -54,7 +54,7 @@ export default function App() {
   const [searchFocus, setSearchFocus] = useState(false)
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
   const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'medium')) // how much of each note the list shows
-  const [grid, setGrid] = useState(() => stored('layout') === 'grid') // the notes side by side instead of one under the other
+  const [layouts, setLayouts] = useState(() => JSON.parse(stored('layouts', '{}'))) // 'grid' or 'list' for each folder, label or page that was switched
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
@@ -133,10 +133,10 @@ export default function App() {
     localStorage.setItem('notati.lang', lang)
     localStorage.setItem('notati.theme', theme)
     localStorage.setItem('notati.sort', sort)
-    localStorage.setItem('notati.layout', grid ? 'grid' : 'list')
+    localStorage.setItem('notati.layouts', JSON.stringify(layouts))
     localStorage.setItem('notati.preview', preview)
     setBarsTheme(theme)
-  }, [lang, theme, sort, grid, preview, t.appName])
+  }, [lang, theme, sort, layouts, preview, t.appName])
 
   useEffect(() => {
     applyLook(look, theme === 'dark')
@@ -573,9 +573,11 @@ export default function App() {
   )
   const viewMenu = <ViewMenu sort={sort} setSort={setSort} t={t} />
   const onShelf = !searchOpen && view.type === 'shelf'
+  const layoutKey = searchOpen ? 'search' : view.folderId || view.labelId || view.type
+  const grid = (layouts[layoutKey] ?? stored('layout')) === 'grid' // 'layout' was the one choice for all in 0.3.0
   const layoutLabel = grid ? t.listView : t.gridView
   const layoutButton = (
-    <button className="icon-btn" onClick={() => setGrid(!grid)} disabled={onShelf} title={layoutLabel} aria-label={layoutLabel}><Icon name={grid ? 'listView' : 'gridView'} /></button>
+    <button className="icon-btn" onClick={() => setLayouts({ ...layouts, [layoutKey]: grid ? 'list' : 'grid' })} disabled={onShelf} title={layoutLabel} aria-label={layoutLabel}><Icon name={grid ? 'listView' : 'gridView'} /></button>
   )
   const itemMenu = openFolder ? { label: t.editFolder, item: { kind: 'folder', id: openFolder.id } }
     : openLabel ? { label: t.editLabel, item: { kind: 'label', id: openLabel.id } } : null
@@ -585,8 +587,8 @@ export default function App() {
       <div className="scrim" onClick={() => setDrawerOpen(false)} />
       <nav className="drawer" aria-label={t.menu}>
         <div className="drawer-scroll">
-          <NavItem icon="note" label={t.allNotes} count={counts.all} active={view.type === 'all'} onClick={() => go(HOME)} />
-          <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go({ type: 'inbox' })} />
+          <NavItem icon="inbox" label={t.inbox} count={counts.inbox} active={view.type === 'inbox'} onClick={() => go(HOME)} />
+          <NavItem icon="note" label={t.allNotes} count={counts.all} active={view.type === 'all'} onClick={() => go({ type: 'all' })} />
           <NavItem icon="zap" label={t.quick} count={counts.quick} active={view.type === 'quick'} onClick={() => go({ type: 'quick' })} />
           <NavItem icon="taskList" label={t.todo} count={counts.todo} active={view.type === 'todo'} onClick={() => go({ type: 'todo' })} />
           <NavItem icon="shelf" label={t.shelf} active={view.type === 'shelf'} onClick={() => go({ type: 'shelf' })} />
@@ -735,7 +737,7 @@ export default function App() {
       {dialog === 'reorder' && <ReorderDialog folders={folders} onReorder={reorderFolders} onClose={() => setDialog(null)} t={t} />}
       {sharing && (
         <ShareSheet key={sharing.id} note={notes.find((n) => n.id === sharing.id)} previews={links.previews} folders={folders} t={t}
-          onCreateFolder={(name) => createFolder(name, { parentId: null })} onSave={(id) => openShared(sharing, id)} />
+          onCreateFolder={(name, extra) => createFolder(name, { parentId: null, ...extra })} onSave={(id) => openShared(sharing, id)} />
       )}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} look={look} setLook={setLook} lang={lang} setLang={setLang}
