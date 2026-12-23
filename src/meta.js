@@ -1,17 +1,10 @@
 import { isNative } from './native.js'
 
-// Choices for folder icons and label colours.
-export const FOLDER_ICONS = [
-  'folder', 'briefcase', 'home', 'star', 'heart', 'book', 'school', 'wallet',
-  'plane', 'health', 'code', 'music', 'camera', 'cart', 'bulb', 'person', 'gift', 'car',
-]
-
 export const LABEL_COLORS = {
   gray: '#7d8582', red: '#e5484d', orange: '#d9660f', yellow: '#a67c00', green: '#30a46c',
   teal: '#0f8f88', blue: '#3e7bfa', purple: '#8e4ec6', pink: '#d6409f', brown: '#a0714f',
 }
 
-export const folderIcon = (f) => f?.icon || 'folder'
 export const labelColor = (l) => LABEL_COLORS[l?.color] || LABEL_COLORS.gray
 
 // Folder themes: an accent and a page tint, applied while the folder is open.
@@ -27,17 +20,15 @@ export const FOLDER_THEMES = {
 }
 export const folderTheme = (f) => (f?.theme && FOLDER_THEMES[f.theme]) || null
 
-// The look of the whole app on this device: a colour from the themes above, how round things are, and how cards are drawn.
+// The look of the whole app on this device: a colour from the themes above, and how round things are.
 export const CORNERS = ['round', 'soft', 'square']
-export const CARDS = ['filled', 'outlined', 'raised']
-const DEFAULT_LOOK = { color: 'default', corners: 'round', cards: 'filled' }
+const DEFAULT_LOOK = { color: 'default', corners: 'round' }
 
 export function loadLook() {
   const saved = { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem('notati.look') || '{}') }
   return {
     color: saved.color in FOLDER_THEMES ? saved.color : DEFAULT_LOOK.color,
     corners: CORNERS.includes(saved.corners) ? saved.corners : DEFAULT_LOOK.corners,
-    cards: CARDS.includes(saved.cards) ? saved.cards : DEFAULT_LOOK.cards,
   }
 }
 
@@ -57,7 +48,6 @@ export function applyLook(look, dark) {
   }
   root.classList.toggle('themed', !!FOLDER_THEMES[look.color])
   root.dataset.corners = look.corners
-  root.dataset.cards = look.cards
 }
 
 // Fonts from Google Fonts, plus the phone's own font in the Android app. Text uses the English font first, so Arabic letters fall through to the Arabic font.
@@ -111,14 +101,6 @@ export function applyFonts(ar, en) {
   if (!families.length) link.remove()
   else if (link.href !== href) link.href = href
   document.documentElement.style.setProperty('--font', [en, ar].map((f) => (f === SYSTEM ? 'system-ui' : `'${f}'`)).join(', ') + ', system-ui, sans-serif')
-}
-
-// Version 0.2.0 moved everyone to its list of rows with short previews. Go back to the usual view, once.
-export function leaveRows() {
-  if (!localStorage.getItem('notati.rows')) return
-  localStorage.removeItem('notati.rows')
-  localStorage.setItem('notati.layout', 'grid')
-  if (localStorage.getItem('notati.preview') === 'short') localStorage.setItem('notati.preview', 'medium')
 }
 
 export const PREVIEWS = ['title', 'short', 'medium', 'full']

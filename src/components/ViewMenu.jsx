@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useBack } from '../back.js'
 
-// One button above the notes for how the list looks. It shows the first group's choice and opens all of them.
-// `groups` are { label, options, value, onChange }.
-export default function ViewMenu({ icon, label, groups }) {
+// One button above the notes for how the list looks. It opens every group.
+// `groups` are { label, options, value, onChange }. With `iconOnly` it is a round button in the bottom bar.
+export default function ViewMenu({ icon, label, groups, iconOnly }) {
   const [open, setOpen] = useState(false)
   const root = useRef()
   useBack(open, () => setOpen(false))
@@ -18,9 +18,9 @@ export default function ViewMenu({ icon, label, groups }) {
 
   return (
     <div className="sort-wrap" ref={root}>
-      <button className="sort-btn" title={label} aria-label={`${label}: ${current}`} aria-expanded={open}
+      <button className={iconOnly ? 'icon-btn' : 'sort-btn'} title={label} aria-label={`${label}: ${current}`} aria-expanded={open}
         onClick={() => setOpen((o) => !o)}>
-        <Icon name={icon} size={18} /> {current}
+        <Icon name={icon} size={iconOnly ? 24 : 20} />
       </button>
       {open && (
         <div className="popover sort-menu" role="menu" onMouseLeave={() => setOpen(false)}>

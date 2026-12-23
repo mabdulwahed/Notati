@@ -18,18 +18,6 @@ function Content({ link, preview }) {
   )
 }
 
-// Along the bottom of a note in the list: its first link, and how many more there are. While notes are being selected,
-// a tap selects the note as it does elsewhere on it.
-export function LinkStrip({ links, previews, selecting }) {
-  const [link] = links
-  return (
-    <button type="button" className="link-strip" onClick={(e) => { if (!selecting) { e.stopPropagation(); openLink(link.url) } }}>
-      <Content link={link} preview={previews.get(link.key)} />
-      <span className="link-end"><Icon name="openLink" size={18} />{links.length > 1 && <bdi dir="ltr">+{links.length - 1}</bdi>}</span>
-    </button>
-  )
-}
-
 // Under the text of an open note.
 export function LinkCards({ links, previews, t, onHide }) {
   const [menu, setMenu] = useState(null) // the link whose menu is open

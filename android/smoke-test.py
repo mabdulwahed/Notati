@@ -7,7 +7,8 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-APP = 'io.github.mabdulwahed.notati'
+APP = 'io.github.mabdulwahed.notati.notebooks'
+ACTIVITY = f'{APP}/io.github.mabdulwahed.notati.MainActivity'  # the code keeps the package of the first app
 OUT = 'smoke-test'
 NOTE = 'smoketest'
 
@@ -69,7 +70,7 @@ def back():
 
 
 def launch(seconds=60):
-    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.MainActivity')
+    adb('shell', 'am', 'start', '-W', '-n', ACTIVITY)
     wait_for('ملاحظة جديدة', seconds=seconds)
 
 
@@ -150,7 +151,7 @@ def run(apk):
             if not running:
                 adb('shell', 'am', 'force-stop', APP)
             adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
-                '--es', 'android.intent.extra.TEXT', text, '-n', f'{APP}/.MainActivity')
+                '--es', 'android.intent.extra.TEXT', text, '-n', ACTIVITY)
             wait_for('إغلاق', seconds=30)  # it opens in the editor
             wait_for(text)
 
@@ -166,7 +167,7 @@ def run(apk):
 
     def share_link():
         adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
-            '--es', 'android.intent.extra.TEXT', link, '-n', f'{APP}/.MainActivity')
+            '--es', 'android.intent.extra.TEXT', link, '-n', ACTIVITY)
         wait_for('إغلاق', seconds=30)
         wait_for(link)
 
@@ -187,7 +188,7 @@ def run(apk):
 
     def share_page():
         adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain',
-            '--es', 'android.intent.extra.TEXT', page, '--es', 'android.intent.extra.SUBJECT', 'withcard', '-n', f'{APP}/.MainActivity')
+            '--es', 'android.intent.extra.TEXT', page, '--es', 'android.intent.extra.SUBJECT', 'withcard', '-n', ACTIVITY)
         wait_for('withcard', seconds=30)
         wait_for('GitHub - ', seconds=30)
 

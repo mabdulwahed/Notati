@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useBack } from '../back.js'
-import { FOLDER_ICONS, LABEL_COLORS, FOLDER_THEMES, folderIcon, labelColor, folderTheme } from '../meta.js'
+import { COVERS, Cover, folderCover } from '../covers.jsx'
+import { LABEL_COLORS, FOLDER_THEMES, labelColor } from '../meta.js'
 
 // Everything that can be done to a folder or label. With no `item` it creates one, inside `parentId` for subfolders.
 export default function ItemDialog({ kind, item, parentId = null, items, t, onClose, onCreate, onUpdate, onDelete }) {
-  const [step, setStep] = useState(item ? 'menu' : 'create') // 'menu' | 'create' | 'subfolder' | 'rename' | 'icon' | 'theme' | 'color'
+  const [step, setStep] = useState(item ? 'menu' : 'create') // 'menu' | 'create' | 'subfolder' | 'rename' | 'cover' | 'theme' | 'color'
   const openedAt = useRef(Date.now())
   const isFolder = kind === 'folder'
   useBack(!!item && step !== 'menu', () => setStep('menu'))
@@ -17,7 +18,7 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
 
   const newTitle = isFolder ? t.newFolder : t.createLabel
   const title = { menu: item?.name, create: parentId ? t.addSubfolder : newTitle, subfolder: t.addSubfolder,
-    rename: t.rename, icon: t.changeIcon, theme: t.changeTheme, color: t.changeColor }[step]
+    rename: t.rename, cover: t.changeCover, theme: t.changeTheme, color: t.changeColor }[step]
   const Row = ({ icon, label, onClick, danger }) => (
     <button className={`menu-row ${danger ? 'danger' : ''}`} onClick={onClick}><Icon name={icon} size={20} /> {label}</button>
   )
@@ -28,8 +29,8 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
       <div className="dialog item-dialog" role="dialog" aria-modal="true" aria-label={title}>
         <h2>
           {item && (
-            <span className="item-mark" style={{ color: isFolder ? folderTheme(item)?.accent : labelColor(item) }}>
-              <Icon name={isFolder ? folderIcon(item) : 'label'} size={20} />
+            <span className="item-mark" style={isFolder ? undefined : { color: labelColor(item) }}>
+              {isFolder ? <Cover name={folderCover(item)} width={24} /> : <Icon name="label" size={20} />}
             </span>
           )}
           <bdi>{title}</bdi>
@@ -38,7 +39,7 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
         {step === 'menu' && (
           <>
             <Row icon="edit" label={t.rename} onClick={() => setStep('rename')} />
-            {isFolder && <Row icon="star" label={t.changeIcon} onClick={() => setStep('icon')} />}
+            {isFolder && <Row icon="image" label={t.changeCover} onClick={() => setStep('cover')} />}
             {isFolder && <Row icon="paint" label={t.changeTheme} onClick={() => setStep('theme')} />}
             {isFolder && <Row icon="folderPlus" label={t.addSubfolder} onClick={() => setStep('subfolder')} />}
             {!isFolder && <Row icon="palette" label={t.changeColor} onClick={() => setStep('color')} />}
@@ -61,12 +62,15 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
             taken={(n) => taken(n, item.parentId ?? null, item.id)} onSubmit={(name) => (name === item.name ? onClose() : update({ name }))} />
         )}
 
-        {step === 'icon' && (
-          <div className="icon-grid" role="radiogroup" aria-label={title}>
-            {FOLDER_ICONS.map((ic) => (
-              <button key={ic} role="radio" aria-checked={folderIcon(item) === ic} className={folderIcon(item) === ic ? 'selected' : ''}
-                onClick={() => update({ icon: ic })} aria-label={ic}><Icon name={ic} size={20} /></button>
-            ))}
+        {step === 'cover' && (
+          <div className="cover-grid" role="radiogroup" aria-label={title}>
+            {COVERS.map((c) => {
+              const on = folderCover(item) === c
+              return (
+                <button key={c} role="radio" aria-checked={on} aria-label={t.coverNames[c]} title={t.coverNames[c]} className={on ? 'selected' : ''}
+                  onClick={() => update({ cover: c })}><Cover name={c} width={60} /></button>
+              )
+            })}
           </div>
         )}
         {step === 'theme' && (

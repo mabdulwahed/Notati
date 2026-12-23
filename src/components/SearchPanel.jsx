@@ -1,5 +1,6 @@
 import Icon from './Icon.jsx'
-import { folderIcon, labelColor } from '../meta.js'
+import { labelColor } from '../meta.js'
+import { Cover, folderCover } from '../covers.jsx'
 import { flattenTree, folderPath } from '../folders.js'
 
 const SCOPES = ['all', 'text', 'label', 'folder', 'attachment']
@@ -11,7 +12,7 @@ export default function SearchPanel({ t, scope, setScope, filters, setFilters, l
   const any = Object.values(filters).some(Boolean)
   const byId = Object.fromEntries(folders.map((f) => [f.id, f]))
   const folderOptions = [{ id: 'inbox', name: t.inbox, icon: 'inbox' },
-    ...flattenTree(folders).map(({ folder: f }) => ({ ...f, name: folderPath(f, byId) }))]
+    ...flattenTree(folders).map(({ folder: f }) => ({ id: f.id, cover: folderCover(f), name: folderPath(f, byId) }))]
 
   return (
     <section className="search-panel" aria-label={t.search}>
@@ -51,7 +52,7 @@ export default function SearchPanel({ t, scope, setScope, filters, setFilters, l
         {folderOptions.map((f) => (
           <button key={f.id} className={`filter-chip ${filters.folderId === f.id ? 'on' : ''}`} aria-pressed={filters.folderId === f.id}
             onClick={() => toggle('folderId', f.id)} dir="auto">
-            <Icon name={f.icon || folderIcon(f)} size={16} /> {f.name}
+            {f.cover ? <Cover name={f.cover} width={16} /> : <Icon name={f.icon} size={16} />} {f.name}
           </button>
         ))}
       </div>
