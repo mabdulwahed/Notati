@@ -113,7 +113,7 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
                       localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
                     }} />
                   </label>
-                  <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={async () => { if (await confirmDialog(t.sync.signOutConfirm, { danger: true, okLabel: t.sync.signOut })) sync.signOut() }} />
+                  <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={async () => { if (await confirmDialog(t.sync.signOutConfirm, { danger: true, icon: 'signOut', okLabel: t.sync.signOut })) sync.signOut() }} />
                 </>
               ) : (
                 <div className="set-block">

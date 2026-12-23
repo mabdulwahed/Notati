@@ -17,14 +17,14 @@ export function subscribeDialogs(fn) {
   return () => { if (listener === fn) listener = null }
 }
 
-export function confirmDialog(message, { danger = false, okLabel, cancelLabel } = {}) {
+export function confirmDialog(message, { danger = false, okLabel, cancelLabel, title, icon } = {}) {
   return new Promise((resolve) => {
-    emit({ kind: 'confirm', message, danger, okLabel, cancelLabel, resolve })
+    emit({ kind: 'confirm', message, danger, okLabel, cancelLabel, title, icon: icon || (danger ? 'trash' : undefined), resolve })
   })
 }
 
-export function alertDialog(message, { okLabel } = {}) {
+export function alertDialog(message, { okLabel, title, icon } = {}) {
   return new Promise((resolve) => {
-    emit({ kind: 'alert', message, okLabel, resolve })
+    emit({ kind: 'alert', message, okLabel, title, icon, resolve })
   })
 }
