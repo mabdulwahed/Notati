@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import Sheet from './Sheet.jsx'
 import Icon from './Icon.jsx'
 import { labelColor } from '../meta.js'
 import { normalize } from '../search.js'
 
-export default function LabelPicker({ labels, selected, onChange, onCreate, t }) {
+export default function LabelPicker({ labels, selected, onChange, onCreate, onClose, t }) {
   const [filter, setFilter] = useState('')
   const f = filter.trim()
   const shown = labels.filter((l) => normalize(l.name).includes(normalize(f)))
@@ -17,22 +18,22 @@ export default function LabelPicker({ labels, selected, onChange, onCreate, t })
   }
 
   return (
-    <div className="label-picker" onClick={(e) => e.stopPropagation()}>
-      <div className="label-picker-title">{t.addLabel}</div>
-      <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t.labelName} dir="auto"
+    <Sheet title={t.labels} onClose={onClose}>
+      <input className="name-input" autoFocus={!labels.length || matchMedia('(hover: hover)').matches}  value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t.findLabel} aria-label={t.findLabel} dir="auto"
         onKeyDown={(e) => { if (e.key === 'Enter' && f && !exact) create() }} />
       <div className="label-picker-list">
         {shown.map((l) => (
           <label key={l.id} className="check-row">
             <input type="checkbox" checked={selected.includes(l.id)} onChange={() => toggle(l.id)} />
             <span className="dot" style={{ background: labelColor(l) }} />
-            <span dir="auto">{l.name}</span>
+            <span className="picker-name"><bdi>{l.name}</bdi></span>
           </label>
         ))}
       </div>
       {f && !exact && (
-        <button className="create-label" onClick={create}><Icon name="plus" size={18} /> <span dir="auto">“{f}”</span></button>
+        <button className="create-label" onClick={create}><Icon name="plus" size={18} /> <span>{t.createLabel}: <bdi>{f}</bdi></span></button>
       )}
-    </div>
+      <div className="dialog-foot"><button type="button" className="text-btn" onClick={onClose}>{t.done}</button></div>
+    </Sheet>
   )
 }

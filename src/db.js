@@ -164,13 +164,3 @@ export function newNote(partial = {}) {
 }
 
 export const TRASH_DAYS = 30
-
-const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-
-// Alpha 0.1 stored plain text in body. Convert those notes to HTML once.
-export function migrateNote(n) {
-  if (n.text !== undefined) return null
-  const text = n.body || ''
-  const body = text ? text.split('\n').map((line) => `<p>${escapeHtml(line)}</p>`).join('') : ''
-  return { folderId: null, ...n, body, text }
-}

@@ -38,22 +38,6 @@ export function noteLinks(note) {
 // The same page with http and https, or with and without a place in it, needs one preview.
 export const linkKey = (url) => { const u = new URL(url); u.protocol = 'https:'; u.hash = ''; return u.href }
 
-// A note's HTML without the places where only the address of `key` is written, for a card that shows it as a preview.
-export function withoutLink(html, key) {
-  const { body } = new DOMParser().parseFromString(html, 'text/html')
-  const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
-  const found = []
-  while (texts.nextNode()) if (!texts.currentNode.parentElement.closest('pre, code')) found.push(texts.currentNode)
-  for (const node of found) {
-    const parts = splitLinks(node.data)
-    if (!parts.some((p) => p.url && linkKey(p.url) === key)) continue
-    const block = node.parentElement.closest('p, li, h1, h2, blockquote')
-    node.data = parts.filter((p) => !p.url || linkKey(p.url) !== key).map((p) => p.text).join('')
-    if (block && !block.textContent.trim() && !block.querySelector('[data-attachment]')) block.remove()
-  }
-  return body.innerHTML
-}
-
 // The text in pieces: { text } or { text, url }.
 export function splitLinks(text) {
   const parts = []

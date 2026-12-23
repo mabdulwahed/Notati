@@ -3,10 +3,8 @@ import { CLIENT_ID, SCOPES } from './config.js'
 
 let msalPromise
 
-function redirectUri() {
-  // Same page the app is served from: https://mabdulwahed.github.io/Notati/ or http://localhost:5173/
-  return location.origin + location.pathname
-}
+// Same page the app is served from: https://mabdulwahed.github.io/Notati/ or http://localhost:5173/
+const redirectUri = () => location.origin + location.pathname
 
 function getMsal() {
   if (!msalPromise) {

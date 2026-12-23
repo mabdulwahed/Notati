@@ -121,7 +121,7 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
               <span>{t.interfaceLang}</span>
               <Segmented label={t.interfaceLang} value={lang} onChange={setLang} options={[['ar', 'العربية'], ['en', 'English']]} />
             </div>
-            <SettingsRow icon="paint" title={t.appTheme} hint={[t.themes[look.color], t.cornerNames[look.corners], t.cardNames[look.cards]].join(' · ')} onClick={() => setChoice('look')} aria-haspopup="dialog" />
+            <SettingsRow icon="paint" title={t.appTheme} hint={[t.themes[look.color], t.cornerNames[look.corners]].join(' · ')} onClick={() => setChoice('look')} aria-haspopup="dialog" />
             <SettingsRow icon="preview" title={t.previewSize} hint={t.previews[preview]} onClick={() => setChoice('preview')} aria-haspopup="dialog" />
             <SettingsRow icon="textFormat" title={t.arabicFont} hint={fontName(fonts.ar)} onClick={() => setChoice('ar')} aria-haspopup="dialog" />
             <SettingsRow icon="textFormat" title={t.englishFont} hint={fontName(fonts.en)} onClick={() => setChoice('en')} aria-haspopup="dialog" />
