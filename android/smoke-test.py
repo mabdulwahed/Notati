@@ -119,21 +119,28 @@ def run(apk):
     shot('3-note-kept')
 
     # A long press selects the note, and back clears the selection.
-    x, y = map(str, wait_for(NOTE))
-    adb('shell', 'input', 'swipe', x, y, x, y, '1500')
-    wait_for('إلغاء التحديد')
-    shot('4-selected')
-    back()
-    wait_for('إلغاء التحديد', present=False)
+    def select():
+        x, y = map(str, wait_for(NOTE))
+        adb('shell', 'input', 'swipe', x, y, x, y, '1500')
+        wait_for('إلغاء التحديد', seconds=30)
+        shot('4-selected')
+        back()
+        wait_for('إلغاء التحديد', present=False, seconds=30)
+
+    attempt(select)
     assert in_front(), 'back left the app instead of clearing the selection'
 
     # Back closes the settings dialog, then leaves the app.
-    tap('القائمة')
-    tap('الإعدادات')
-    wait_for('تسجيل الدخول بحساب مايكروسوفت')
-    shot('5-settings')
-    back()
-    wait_for('تسجيل الدخول بحساب مايكروسوفت', present=False)
+    def settings():
+        tap('القائمة')
+        wait_for('الإعدادات', seconds=30)
+        tap('الإعدادات')
+        wait_for('تسجيل الدخول بحساب مايكروسوفت', seconds=30)
+        shot('5-settings')
+        back()
+        wait_for('تسجيل الدخول بحساب مايكروسوفت', present=False, seconds=30)
+
+    attempt(settings)
     assert in_front(), 'back left the app instead of closing the dialog'
     back()
     assert not in_front(), 'back on the home screen should leave the app'

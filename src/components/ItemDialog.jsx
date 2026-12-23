@@ -113,7 +113,7 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
   )
 }
 
-function NameForm({ t, initial = '', placeholder, action, taken, onSubmit, onCancel }) {
+export function NameForm({ t, initial = '', placeholder, action, taken, onSubmit, onCancel }) {
   const [name, setName] = useState(initial)
   const value = name.trim()
   const exists = !!value && taken(value)
