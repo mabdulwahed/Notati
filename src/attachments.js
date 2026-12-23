@@ -29,6 +29,13 @@ const getFileBlob = (att, which) => ensureLocal(graph, att, which).catch((e) => 
 // The full file, only if it is already on this device.
 const localBlob = async (att) => (await db.get('files', att.id))?.blob || null
 
+// The best picture of an attachment short of downloading the full file: that file where it is here, or a large preview from OneDrive.
+async function sharpBlob(att) {
+  const blob = await localBlob(att)
+  if (!blob) return getFileBlob(att, 'preview')
+  return att.type === 'image' ? blob : null
+}
+
 const MB = 1024 * 1024
 export const KEEP_SIZES = [5, 10, 25, 50, 100] // MB
 // The size up to which files opened from OneDrive stay on this phone, in MB. Apart from the Wi-Fi limit for uploads.
@@ -93,7 +100,7 @@ export async function freeKeptDownloads() {
 }
 
 // Object URL for an attachment's thumbnail or full file, revoked on unmount.
-// `which` is 'thumb', 'blob' or 'local' (the full file, never downloaded).
+// `which` is 'thumb', 'blob' or 'sharp' (the best picture that needs no download of the full file).
 // state: 'loading' while fetching, 'missing' when it can't be had (not uploaded yet, or offline), 'noSpace' when it does not fit.
 // `done` is the number of bytes fetched so far, for large files on Android.
 export function useFileUrl(att, which = 'thumb', enabled = true) {
@@ -105,7 +112,7 @@ export function useFileUrl(att, which = 'thumb', enabled = true) {
     let u
     setRes({ url: null, state: 'loading' })
     const load = async () => {
-      if (which !== 'blob' || !(await isTemporary(att))) return which === 'local' ? localBlob(att) : getFileBlob(att, which)
+      if (which !== 'blob' || !(await isTemporary(att))) return which === 'sharp' ? sharpBlob(att) : getFileBlob(att, which)
       const uri = await getTempFile(att, (done) => { if (alive) setRes({ url: null, state: 'loading', done }) })
       if (alive) setRes({ url: uriForPage(uri), state: 'ready' })
     }
@@ -151,7 +158,7 @@ export async function storageUse() {
     notes: notes.length,
     noteBytes: new Blob([JSON.stringify([notes, labels, folders, versions])]).size,
     files: files.filter((f) => f.blob).length,
-    fileBytes: files.reduce((sum, f) => sum + (f.blob?.size || 0) + (f.thumb?.size || 0), 0),
+    fileBytes: files.reduce((sum, f) => sum + (f.blob?.size || 0) + (f.thumb?.size || 0) + (f.preview?.size || 0), 0),
   }
 }
 

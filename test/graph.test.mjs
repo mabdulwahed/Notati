@@ -20,6 +20,8 @@ const fetchMock = async (url, opts = {}) => {
   if (url === 'https://up.example/gone') return json(404, {})
   if (url === 'https://up.example/s1') return opts.headers['Content-Range'].endsWith('-9/10') ? json(201, { id: 'big1' }) : json(202, { nextExpectedRanges: ['5-'] })
   if (url.endsWith('/items/v1/thumbnails?select=medium')) return json(200, { value: [{ medium: { url: 'https://th.example/v1' } }] })
+  if (url.endsWith('/items/v1/thumbnails?select=c1600x1600,large')) return json(200, { value: [{ large: { url: 'https://th.example/v1-large' } }] })
+  if (url === 'https://th.example/v1-large') return new Response(new Blob(['large jpg']), { status: 200 })
   if (url === 'https://th.example/v1') return new Response(new Blob(['jpg']), { status: 200 })
   throw new Error('unexpected ' + url)
 }
@@ -56,4 +58,5 @@ assert.equal(seen[0]['Content-Range'], 'bytes 0-4/10')
 assert.equal(seen[1]['Content-Range'], 'bytes 5-9/10')
 assert.ok(!seen[0].Authorization) // upload URLs are pre-authenticated
 assert.equal(await (await g.thumbnail('v1')).text(), 'jpg')
+assert.equal(await (await g.thumbnail('v1', true)).text(), 'large jpg') // where there is no larger size
 console.log('graph client: all checks passed')

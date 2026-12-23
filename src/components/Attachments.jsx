@@ -11,14 +11,16 @@ const open = (att, t, onProgress) => openFile(att, onProgress).catch((e) => {
   alert(e.code === 'NO_SPACE' ? t.fileNoSpace : e.code === 'FAILED' ? t.fileOffline : e instanceof NotHereError ? (att.uploaded ? t.fileOffline : t.fileElsewhere) : t.openFailed)
 })
 
-// `sharp` shows the full image where it is already on this device, and never downloads it just for that.
-function Thumb({ att, className = '', sharp = false }) {
+// `sharp` is for a picture as wide as the note: the small one shows until the best one is here, both in the same place.
+export function Thumb({ att, className = '', sharp = false }) {
   const thumb = useFileUrl(att, 'thumb')
-  const full = useFileUrl(att, 'local', sharp && att.type === 'image')
-  const { url, state } = full.url ? full : thumb
+  const best = useFileUrl(att, 'sharp', sharp)
+  const { url, state } = best.url ? best : thumb
+  const [shape, setShape] = useState()
+  const measure = ({ target: img }) => setShape({ '--ratio': img.naturalWidth / img.naturalHeight, ...(best.url && { '--most': `${img.naturalWidth * 2}px` }) })
   return (
-    <div className={`thumb ${className} ${state}`}>
-      {url ? <img src={url} alt={att.name} loading="lazy" />
+    <div className={`thumb ${className} ${state}`} style={shape}>
+      {url ? <img src={url} alt={att.name} loading="lazy" onLoad={sharp ? measure : undefined} />
         : <Icon name={state === 'missing' && !att.uploaded ? 'cloudOff' : att.type === 'video' ? 'play' : 'image'} />}
       {att.type === 'video' && url && <span className="play-badge"><Icon name="play" size={18} /></span>}
     </div>

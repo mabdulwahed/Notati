@@ -99,9 +99,11 @@ export function createGraph(getToken, fetchImpl = (...a) => fetch(...a)) {
     },
 
     // OneDrive makes thumbnails for photos and videos; other files have none (null).
-    async thumbnail(itemId) {
-      const r = await call('GET', `/me/drive/items/${itemId}/thumbnails?select=medium`)
-      const url = r.value?.[0]?.medium?.url
+    // `sharp` asks for one that fills a phone's screen, and takes the standard large one where there is no such size.
+    async thumbnail(itemId, sharp = false) {
+      const sizes = sharp ? ['c1600x1600', 'large'] : ['medium']
+      const r = await call('GET', `/me/drive/items/${itemId}/thumbnails?select=${sizes}`)
+      const url = sizes.map((size) => r.value?.[0]?.[size]?.url).find(Boolean)
       if (!url) return null
       const res = await fetchImpl(url)
       return res.ok ? res.blob() : null

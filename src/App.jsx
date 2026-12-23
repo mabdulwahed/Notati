@@ -13,7 +13,7 @@ import Sheet from './components/Sheet.jsx'
 import { useWide } from './media.js'
 import ViewMenu from './components/ViewMenu.jsx'
 import ReorderDialog from './components/ReorderDialog.jsx'
-import ShareFolderDialog from './components/ShareFolderDialog.jsx'
+import ShareSheet from './components/ShareSheet.jsx'
 import SettingsDialog from './components/SettingsDialog.jsx'
 import { flattenTree, childrenMap, ancestors } from './folders.js'
 import { TYPING, useSync } from './sync/useSync.js'
@@ -54,6 +54,7 @@ export default function App() {
   const [searchFocus, setSearchFocus] = useState(false)
   const [sort, setSort] = useState(() => stored('sort', 'updated'))
   const [preview, setPreview] = useState(() => (PREVIEWS.includes(stored('preview')) ? stored('preview') : 'medium')) // how much of each note the list shows
+  const [grid, setGrid] = useState(() => stored('layout') === 'grid') // the notes side by side instead of one under the other
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(stored('collapsed', '[]')))) // folder ids and 'sec:folders' / 'sec:labels'
   const toggleCollapsed = (key) => setCollapsed((prev) => {
     const next = new Set(prev)
@@ -132,9 +133,10 @@ export default function App() {
     localStorage.setItem('notati.lang', lang)
     localStorage.setItem('notati.theme', theme)
     localStorage.setItem('notati.sort', sort)
+    localStorage.setItem('notati.layout', grid ? 'grid' : 'list')
     localStorage.setItem('notati.preview', preview)
     setBarsTheme(theme)
-  }, [lang, theme, sort, preview, t.appName])
+  }, [lang, theme, sort, grid, preview, t.appName])
 
   useEffect(() => {
     applyLook(look, theme === 'dark')
@@ -570,6 +572,11 @@ export default function App() {
     <button className="add-btn" onClick={newNote} disabled={!canAdd} aria-label={t.newNote} title={t.newNote}><Icon name="plus" /></button>
   )
   const viewMenu = <ViewMenu sort={sort} setSort={setSort} t={t} />
+  const onShelf = !searchOpen && view.type === 'shelf'
+  const layoutLabel = grid ? t.listView : t.gridView
+  const layoutButton = (
+    <button className="icon-btn" onClick={() => setGrid(!grid)} disabled={onShelf} title={layoutLabel} aria-label={layoutLabel}><Icon name={grid ? 'listView' : 'gridView'} /></button>
+  )
   const itemMenu = openFolder ? { label: t.editFolder, item: { kind: 'folder', id: openFolder.id } }
     : openLabel ? { label: t.editLabel, item: { kind: 'label', id: openLabel.id } } : null
 
@@ -645,6 +652,7 @@ export default function App() {
                 <button className="icon-btn" onClick={() => setDialog(itemMenu.item)} title={itemMenu.label} aria-label={itemMenu.label}><Icon name="more" /></button>
               )}
               {wide && canAdd && view.type !== 'shelf' && viewMenu}
+              {wide && view.type !== 'shelf' && layoutButton}
               {view.type === 'shelf' && folders.length > 1 && (
                 <button className="icon-btn" onClick={() => setDialog('reorder')} title={t.reorderFolders} aria-label={t.reorderFolders}><Icon name="drag" /></button>
               )}
@@ -691,7 +699,7 @@ export default function App() {
             <div className="empty"><Icon name={emptyState[0]} size={48} /><p>{emptyState[1]}</p></div>
           )}
           {visible.length > 0 && (
-            <div className="note-list">
+            <div className={`note-list ${grid ? 'grid' : ''}`}>
               {visible.map((n) => <NoteCard key={n.id} note={n} selected={selecting && selectedIds.has(n.id)} current={wide && editing?.id === n.id} {...cardProps} />)}
             </div>
           )}
@@ -703,6 +711,7 @@ export default function App() {
           <button className="icon-btn" onClick={() => setDrawerOpen(true)} title={t.menu} aria-label={t.menu}><Icon name="menu" /></button>
           <button className="icon-btn" onClick={() => setSearchFocus(true)} title={t.search} aria-label={t.search}><Icon name="search" /></button>
           {viewMenu}
+          {layoutButton}
           <button className="icon-btn" onClick={() => setDialog('more')} title={t.moreOptions} aria-label={t.moreOptions} aria-haspopup="dialog"><Icon name="more" /></button>
           {addButton}
         </div>
@@ -724,7 +733,10 @@ export default function App() {
         ]} />
       )}
       {dialog === 'reorder' && <ReorderDialog folders={folders} onReorder={reorderFolders} onClose={() => setDialog(null)} t={t} />}
-      {sharing && <ShareFolderDialog key={sharing.id} folders={folders} t={t} onChoose={(id) => openShared(sharing, id)} />}
+      {sharing && (
+        <ShareSheet key={sharing.id} note={notes.find((n) => n.id === sharing.id)} previews={links.previews} folders={folders} t={t}
+          onCreateFolder={(name) => createFolder(name, { parentId: null })} onSave={(id) => openShared(sharing, id)} />
+      )}
       {dialog === 'settings' && (
         <SettingsDialog t={t} theme={theme} setTheme={setTheme} look={look} setLook={setLook} lang={lang} setLang={setLang}
           fonts={fonts} setFonts={setFonts} textSize={textSize} setTextSize={setTextSize} preview={preview} setPreview={setPreview} sync={sync}

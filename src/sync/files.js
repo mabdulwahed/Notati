@@ -105,7 +105,7 @@ export async function dropUnusedLocalFiles(attachmentIds) {
   await db.removeMany('files', attachmentIds.filter((id) => !used.has(id)))
 }
 
-// Bring an attachment's thumbnail or full file onto this device. Returns the blob, or null if unavailable.
+// Bring an attachment's thumbnail ('thumb'), sharp preview ('preview') or full file ('blob') onto this device. Returns the blob, or null if unavailable.
 const inflight = new Map()
 export function ensureLocal(graph, att, which) {
   const key = `${att.id}:${which}`
@@ -114,7 +114,7 @@ export function ensureLocal(graph, att, which) {
       const rec = await db.get('files', att.id)
       if (rec?.[which]) return rec[which]
       if (!att.uploaded || !att.driveItemId) return null
-      let blob = which === 'thumb' ? await graph.thumbnail(att.driveItemId) : await graph.download(att.driveItemId)
+      let blob = which === 'blob' ? await graph.download(att.driveItemId) : await graph.thumbnail(att.driveItemId, which === 'preview')
       if (!blob) return null
       if (which === 'blob' && blob.type !== att.mime) blob = new Blob([blob], { type: att.mime })
       await db.update('files', att.id, (cur) => ({ ...(cur || { id: att.id, blob: null, thumb: null }), [which]: blob }))
