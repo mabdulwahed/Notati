@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useBack } from '../back.js'
 import Sheet from './Sheet.jsx'
@@ -8,7 +8,6 @@ import { LABEL_COLORS, FOLDER_THEMES, labelColor } from '../meta.js'
 // Everything that can be done to a folder or label. With no `item` it creates one, inside `parentId` for subfolders.
 export default function ItemDialog({ kind, item, parentId = null, items, t, onClose, onCreate, onUpdate, onDelete }) {
   const [step, setStep] = useState(item ? 'menu' : 'create') // 'menu' | 'create' | 'subfolder' | 'rename' | 'cover' | 'theme' | 'color'
-  const pictureInput = useRef()
   const isFolder = kind === 'folder'
   useBack(!!item && step !== 'menu', () => setStep('menu'))
 
@@ -20,14 +19,6 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
   const newTitle = isFolder ? t.newFolder : t.createLabel
   const title = { menu: item?.name, create: parentId ? t.addSubfolder : newTitle, subfolder: t.addSubfolder,
     rename: t.rename, cover: t.changeCover, theme: t.changeTheme, color: t.changeColor }[step]
-  const pickPicture = async (input) => {
-    const [file] = input.files
-    input.value = ''
-    if (!file) return
-    const coverImage = await pictureCover(file).catch((e) => console.warn('reading the cover failed', e))
-    if (coverImage) update({ cover: 'image', coverImage })
-    else alert(t.coverFailed)
-  }
   const Row = ({ icon, label, onClick, danger }) => (
     <button className={`menu-row ${danger ? 'danger' : ''}`} onClick={onClick}><Icon name={icon} /> {label}</button>
   )
@@ -52,26 +43,20 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
         </>
       )}
 
-      {step === 'create' && (
-        <NameForm t={t} placeholder={isFolder ? t.createFolder : t.labelName} action={t.create} onCancel={onClose}
-          taken={(n) => taken(n, parentId)} onSubmit={(name) => { onCreate(name, isFolder ? { parentId } : {}); onClose() }} />
-      )}
+      {step === 'create' && (isFolder
+        ? <NewFolderForm t={t} taken={(n) => taken(n, parentId)} onSubmit={(name, extra) => { onCreate(name, { parentId, ...extra }); onClose() }} />
+        : <NewLabelForm t={t} taken={(n) => taken(n)} onSubmit={(name, extra) => { onCreate(name, extra); onClose() }} />)}
       {step === 'subfolder' && (
-        <NameForm t={t} placeholder={t.subfolderName} action={t.create} onCancel={() => setStep('menu')}
-          taken={(n) => taken(n, item.id)} onSubmit={(name) => { onCreate(name, { parentId: item.id }); onClose() }} />
+        <NewFolderForm t={t} label={t.subfolderName} taken={(n) => taken(n, item.id)} onSubmit={(name, extra) => { onCreate(name, { parentId: item.id, ...extra }); onClose() }} />
       )}
       {step === 'rename' && (
-        <NameForm t={t} initial={item.name} placeholder={t.rename} action={t.save} onCancel={() => setStep('menu')}
+        <NameForm t={t} initial={item.name} label={isFolder ? t.folderName : t.labelName} action={t.save}
           taken={(n) => taken(n, item.parentId ?? null, item.id)} onSubmit={(name) => (name === item.name ? onClose() : update({ name }))} />
       )}
 
       {step === 'cover' && (
         <div className="cover-grid" role="radiogroup" aria-label={title}>
-          <button type="button" className="cover-pick" onClick={() => pictureInput.current.click()}>
-            <span className="cover new" style={{ '--w': '60px' }}><Icon name="image" /></span>
-            {t.coverPicture}
-          </button>
-          <input ref={pictureInput} type="file" accept="image/*" hidden onChange={(e) => pickPicture(e.target)} />
+          <PictureCover t={t} onPick={(coverImage) => update({ cover: 'image', coverImage })}>{t.coverPicture}</PictureCover>
           {COVERS.map((c) => {
             const on = folderCover(item) === c
             return (
@@ -96,36 +81,91 @@ export default function ItemDialog({ kind, item, parentId = null, items, t, onCl
           })}
         </div>
       )}
-      {step === 'color' && (
-        <div className="label-colors" role="radiogroup" aria-label={title}>
-          {Object.entries(LABEL_COLORS).map(([c, hex]) => {
-            const on = (item.color || 'gray') === c
-            return (
-              <button key={c} role="radio" aria-checked={on} title={t.labelColors[c]} aria-label={t.labelColors[c]}
-                className={on ? 'selected' : ''} style={{ background: hex }} onClick={() => update({ color: c })}>
-                {on && <Icon name="check" size={18} />}
-              </button>
-            )
-          })}
-        </div>
-      )}
+      {step === 'color' && <LabelColors t={t} value={item.color || 'gray'} onChange={(color) => update({ color })} />}
     </Sheet>
   )
 }
 
-export function NameForm({ t, initial = '', placeholder, action, taken, onSubmit, onCancel }) {
+// The name of something new, or a new name. `children` is what else can be chosen with it.
+export function NameForm({ t, initial = '', label, action, taken, onSubmit, children }) {
   const [name, setName] = useState(initial)
+  const id = useId()
   const value = name.trim()
   const exists = !!value && taken(value)
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (value && !exists) onSubmit(value) }}>
-      <input className="name-input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder}
-        aria-label={placeholder} aria-invalid={exists} dir="auto" />
-      {exists && <p className="name-error">{t.nameTaken}</p>}
-      <div className="dialog-foot">
-        <button type="button" className="text-btn" onClick={onCancel}>{t.cancel}</button>
-        <button type="submit" className="text-btn" disabled={!value || exists}>{action}</button>
+    <form className="create-form" onSubmit={(e) => { e.preventDefault(); if (value && !exists) onSubmit(value) }}>
+      <div className="name-field">
+        <label htmlFor={id}>{label}</label>
+        <input id={id} className="name-input" autoFocus autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder=" " aria-invalid={exists} dir="auto" />
       </div>
+      {exists && <p className="name-error" role="alert">{t.nameTaken}</p>}
+      {children}
+      <button type="submit" className="filled-btn" disabled={!value || exists}>{action}</button>
     </form>
+  )
+}
+
+const keepKeyboard = (e) => e.preventDefault()
+
+// A new folder with its cover. One is already chosen, and it stays first in the row.
+export function NewFolderForm({ t, label = t.folderName, taken, onSubmit }) {
+  const [first] = useState(() => COVERS[Math.floor(Math.random() * COVERS.length)])
+  const [look, setLook] = useState({ cover: first })
+  return (
+    <NameForm t={t} label={label} action={t.create} taken={taken} onSubmit={(name) => onSubmit(name, look)}>
+      <p className="pick-title">{t.cover}</p>
+      <div className="cover-row" role="radiogroup" aria-label={t.cover}>
+        <PictureCover t={t} picked={look.coverImage} onPick={(coverImage) => setLook({ cover: 'image', coverImage })} />
+        {[first, ...COVERS.filter((c) => c !== first)].map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={look.cover === c} aria-label={t.coverNames[c]} title={t.coverNames[c]}
+            className={look.cover === c ? 'selected' : ''} onMouseDown={keepKeyboard} onClick={() => setLook({ cover: c })}><Cover name={c} width={60} /></button>
+        ))}
+      </div>
+    </NameForm>
+  )
+}
+
+function NewLabelForm({ t, taken, onSubmit }) {
+  const [color, setColor] = useState('gray')
+  return (
+    <NameForm t={t} label={t.labelName} action={t.create} taken={taken} onSubmit={(name) => onSubmit(name, { color })}>
+      <p className="pick-title">{t.color}</p>
+      <LabelColors t={t} value={color} onChange={setColor} />
+    </NameForm>
+  )
+}
+
+function LabelColors({ t, value, onChange }) {
+  return (
+    <div className="label-colors" role="radiogroup" aria-label={t.color}>
+      {Object.entries(LABEL_COLORS).map(([c, hex]) => (
+        <button key={c} type="button" role="radio" aria-checked={value === c} title={t.labelColors[c]} aria-label={t.labelColors[c]}
+          className={value === c ? 'selected' : ''} style={{ background: hex }} onMouseDown={keepKeyboard} onClick={() => onChange(c)}>
+          {value === c && <Icon name="check" size={18} />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// A photo from the device as a cover. `picked` is the one chosen before the folder is made.
+function PictureCover({ t, picked, onPick, children }) {
+  const input = useRef()
+  const pick = async (field) => {
+    const [file] = field.files
+    field.value = ''
+    if (!file) return
+    const image = await pictureCover(file).catch((e) => console.warn('reading the cover failed', e))
+    if (image) onPick(image)
+    else alert(t.coverFailed)
+  }
+  return (
+    <>
+      <button type="button" className={`cover-pick ${picked ? 'selected' : ''}`} aria-label={t.coverPicture} title={t.coverPicture} onClick={() => input.current.click()}>
+        {picked ? <Cover name={picked} width={60} /> : <span className="cover new" style={{ '--w': '60px' }}><Icon name="image" /></span>}
+        {children}
+      </button>
+      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target)} />
+    </>
   )
 }

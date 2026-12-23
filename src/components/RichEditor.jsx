@@ -10,6 +10,7 @@ import Icon from './Icon.jsx'
 import { LinkTaps } from './LinkTaps.js'
 import { DoneLast } from './DoneLast.js'
 import { LabelTyping } from './LabelTyping.js'
+import { LineDirection } from './LineDirection.js'
 import { FoundWords } from './FoundWords.js'
 import { toUrl } from '../links.js'
 import { AttachmentNode } from './InlineAttachment.jsx'
@@ -30,7 +31,7 @@ const SectionTitle = DetailsSummary.extend({
   }),
 })
 
-const extensions = ({ placeholder, hasAttachment, t, words, onLabelTyped, labelNames }) => [
+const extensions = ({ placeholder, hasAttachment, t, words, onLabelTyped, labelNames, startDirection }) => [
   StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: 'https' } }),
   TaskList,
   TaskItem.configure({ nested: true }),
@@ -48,6 +49,7 @@ const extensions = ({ placeholder, hasAttachment, t, words, onLabelTyped, labelN
   AttachmentNode.configure({ canPaste: hasAttachment }),
   LinkTaps,
   DoneLast,
+  LineDirection.configure({ start: startDirection }),
   FoundWords.configure({ words }),
   LabelTyping.configure({ onTyped: onLabelTyped, names: labelNames }),
 ]

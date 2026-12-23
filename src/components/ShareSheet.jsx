@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import Sheet from './Sheet.jsx'
 import { Thumb } from './Attachments.jsx'
-import { NameForm } from './ItemDialog.jsx'
+import { NewFolderForm } from './ItemDialog.jsx'
 import { folderOptions } from './FolderPicker.jsx'
 import { shownLinks } from '../previews.js'
 import { useBack } from '../back.js'
@@ -14,8 +14,8 @@ export default function ShareSheet({ note, previews, folders, t, onCreateFolder,
   const done = useRef(false)
   const save = (id) => { if (!done.current) { done.current = true; onSave(id) } }
   useBack(naming, () => setNaming(false))
-  const create = async (name) => {
-    const folder = await onCreateFolder(name)
+  const create = async (name, look) => {
+    const folder = await onCreateFolder(name, look)
     setFolderId(folder.id)
     setNaming(false)
   }
@@ -24,7 +24,7 @@ export default function ShareSheet({ note, previews, folders, t, onCreateFolder,
   return (
     <Sheet title={naming ? t.newFolder : t.saveTo} onClose={() => save(null)}>
       {naming ? (
-        <NameForm t={t} placeholder={t.createFolder} action={t.create} taken={taken} onSubmit={create} onCancel={() => setNaming(false)} />
+        <NewFolderForm t={t} taken={taken} onSubmit={create} />
       ) : (
         <div className="share-sheet">
           {note && <Shared note={note} previews={previews} />}

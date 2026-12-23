@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as db from './db.js'
-import { cancelTempFile, isNative, openBlobInApp, openUriInApp, tempFile, uriForPage } from './native.js'
+import { cacheFolderSize, cancelTempFile, clearCacheFolder, isNative, openBlobInApp, openUriInApp, tempFile, uriForPage } from './native.js'
 import { graph } from './sync/remote.js'
 import { ensureLocal } from './sync/files.js'
 import { makeThumb } from './thumbs.js'
@@ -97,6 +97,33 @@ export async function freeKeptDownloads() {
     }
   }
   await db.setMeta('freedAbove', limit)
+}
+
+// What this device keeps only to save a second download: copies of files and pictures that OneDrive has. Files added here are not
+// among them. Without `signedIn` they could not be fetched again, so only the copies made for other apps count.
+async function cachedCopies(signedIn) {
+  if (!signedIn) return []
+  const files = new Map((await db.getAll('files')).map((f) => [f.id, f]))
+  return (await db.getAll('notes')).flatMap((n) => n.attachments || []).filter((a) => a.uploaded && a.driveItemId && files.has(a.id)).map((att) => {
+    const rec = files.get(att.id)
+    const added = rec.blob instanceof File
+    return { att, blob: added ? null : rec.blob, small: (added ? [rec.preview] : [rec.preview, rec.thumb]).filter(Boolean), added }
+  }).filter((c) => c.blob || c.small.length)
+}
+
+export async function cacheUse(signedIn) {
+  const copies = await cachedCopies(signedIn)
+  return copies.reduce((sum, c) => sum + [c.blob, ...c.small].reduce((n, b) => n + (b?.size || 0), 0), await cacheFolderSize())
+}
+
+// Fails without a connection, and leaves a full file whose copy in OneDrive is gone or different.
+export async function clearCache(signedIn) {
+  await clearCacheFolder()
+  for (const { att, blob, added } of await cachedCopies(signedIn)) {
+    const item = await graph.item(att.driveItemId).catch((e) => { if (e.status === 404) return null; throw e })
+    if (!item || (blob && item.size !== blob.size)) continue
+    await db.update('files', att.id, (cur) => cur && { ...cur, preview: null, ...(added ? {} : { thumb: null, blob: cur.blob instanceof File ? cur.blob : null }) })
+  }
 }
 
 // Object URL for an attachment's thumbnail or full file, revoked on unmount.

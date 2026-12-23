@@ -75,12 +75,11 @@ export default function NoteCard({ note, labelById, folderById, t, lang, showFol
   return (
     <div className="note-row">
       {onSwipe && <span className="swipe-hint" aria-hidden="true"><Icon name={note.archived ? 'unarchive' : 'archive'} /></span>}
-      <article ref={row} data-note={note.id} className={`note-card ${selected ? 'selected' : ''} ${current ? 'current' : ''}`} {...together(press, swipe)} tabIndex={0}
+      <article ref={row} data-note={note.id} data-color={note.color} className={`note-card ${selected ? 'selected' : ''} ${current ? 'current' : ''}`} {...together(press, swipe)} tabIndex={0}
         aria-current={current || undefined} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && press.onClick()}>
         {selected && <span className="select-mark" role="img" aria-label={t.isSelected}><Icon name="check" size={18} /></span>}
         <div className="row-text">
           <h3>
-            {note.color !== 'default' && <span className={`color-dot dot-${note.color}`} role="img" aria-label={t.colors[note.color]} />}
             <bdi>{(title && <Marked text={title} words={words} />) || note.attachments[0]?.name || link?.url || '…'}</bdi>
             {note.pinned && <span className="row-pin" role="img" aria-label={t.pinned}><Icon name="pin" size={18} /></span>}
           </h3>

@@ -74,6 +74,18 @@ export async function tempFile({ id, name, size }, getUrl, onProgress) {
 export const cancelTempFile = (id) => TempFiles.cancel({ id })
 export const uriForPage = (uri) => Capacitor.convertFileSrc(uri)
 
+// The files in the app's cache folder that were copied there to be opened. A page in a browser has none.
+const CACHED = ['onedrive', OPENED] // the first belongs to TempFiles.java
+async function folderSize(path) {
+  const { files } = await Filesystem.readdir({ path, directory: Directory.Cache }).catch(() => ({ files: [] })) // not made yet
+  const sizes = await Promise.all(files.map((f) => (f.type === 'directory' ? folderSize(`${path}/${f.name}`) : f.size)))
+  return sizes.reduce((sum, n) => sum + n, 0)
+}
+export const cacheFolderSize = async () => (isNative ? (await Promise.all(CACHED.map(folderSize))).reduce((a, b) => a + b) : 0)
+export const clearCacheFolder = async () => {
+  if (isNative) for (const path of CACHED) await Filesystem.rmdir({ path, directory: Directory.Cache, recursive: true }).catch(() => {}) // not made yet
+}
+
 // Saves a file outside the app: Android asks where, a browser downloads it. Returns false when the person cancels.
 export async function saveFile(blob, name) {
   if (isNative) {

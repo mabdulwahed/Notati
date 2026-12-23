@@ -9,7 +9,7 @@ import ThemeDialog from './ThemeDialog.jsx'
 import { AR_FONTS, EN_FONTS, PREVIEWS, SYSTEM } from '../meta.js'
 import BackupSection from './BackupSection.jsx'
 import { lastSyncText } from './SyncButton.jsx'
-import { storageUse, formatSize, freeKeptDownloads, keepUpTo, setKeepUpTo, KEEP_SIZES } from '../attachments.js'
+import { cacheUse, clearCache, storageUse, formatSize, freeKeptDownloads, keepUpTo, setKeepUpTo, KEEP_SIZES } from '../attachments.js'
 import { isNative } from '../native.js'
 import { wifiOnly } from '../sync/files.js'
 
@@ -53,8 +53,18 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
   const [wifi, setWifi] = useState(wifiOnly)
   const [use, setUse] = useState(null)
   const [keep, setKeep] = useState(keepUpTo)
-  const measure = () => storageUse().then(setUse).catch((e) => console.error('storage size failed', e))
-  useEffect(() => { measure() }, [sync.lastSync])
+  const [cache, setCache] = useState(null) // bytes
+  const [cleaning, setCleaning] = useState(null) // 'busy' | 'failed'
+  const signedIn = !!sync.account
+  const measure = () => Promise.all([storageUse().then(setUse), cacheUse(signedIn).then(setCache)]).catch((e) => console.error('storage size failed', e))
+  const clean = async () => {
+    if (!confirm(t.cacheConfirm)) return
+    setCleaning('busy')
+    const failed = await clearCache(signedIn).catch((e) => { console.warn('clearing the cache failed', e); return true })
+    setCleaning(failed ? 'failed' : null)
+    measure()
+  }
+  useEffect(() => { measure() }, [sync.lastSync, signedIn])
   const megabytes = (mb) => formatSize(mb * 1024 * 1024, lang)
   const changeKeep = async (mb) => {
     setKeepUpTo(mb)
@@ -86,59 +96,74 @@ export default function SettingsDialog({ t, theme, setTheme, look, setLook, lang
         <div className="settings-scroll">
           <section>
             <h3>{t.sync.title}</h3>
-            {sync.account ? (
-              <>
-                <div className="set-row">
-                  <span className="avatar">{(sync.account.name || sync.account.username || '?').trim()[0]}</span>
-                  <span className="set-text"><span dir="auto">{sync.account.name}</span><small><bdi>{sync.account.username}</bdi></small></span>
+            <div className="set-card">
+              {sync.account ? (
+                <>
+                  <div className="set-row">
+                    <span className="avatar">{(sync.account.name || sync.account.username || '?').trim()[0]}</span>
+                    <span className="set-text"><span dir="auto">{sync.account.name}</span><small><bdi>{sync.account.username}</bdi></small></span>
+                  </div>
+                  <SettingsRow icon="refresh" title={t.sync.syncNow} onClick={sync.syncNow} disabled={sync.status === 'syncing'}
+                    hint={[sync.upload ? `${t.sync.uploading} ${sync.upload.name} · ${sync.upload.pct}%` : syncState, sync.waiting && t.sync.waiting(sync.waiting)].filter(Boolean).join(' · ')} />
+                  <label className="set-row switch-row">
+                    <Icon name="wifi" />
+                    <span className="set-text"><span>{t.sync.wifiOnly}</span><small>{t.sync.wifiOnlyHint}</small></span>
+                    <input type="checkbox" role="switch" checked={wifi} onChange={(e) => {
+                      localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
+                    }} />
+                  </label>
+                  <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={() => confirm(t.sync.signOutConfirm) && sync.signOut()} />
+                </>
+              ) : (
+                <div className="set-block">
+                  <p>{t.sync.intro}</p>
+                  <button className="filled-btn" onClick={sync.signIn}><Icon name="microsoft" size={18} /> {t.sync.signIn}</button>
+                  {sync.error && <p className="account-error">{sync.error}</p>}
                 </div>
-                <SettingsRow icon="refresh" title={t.sync.syncNow} onClick={sync.syncNow} disabled={sync.status === 'syncing'}
-                  hint={[sync.upload ? `${t.sync.uploading} ${sync.upload.name} · ${sync.upload.pct}%` : syncState, sync.waiting && t.sync.waiting(sync.waiting)].filter(Boolean).join(' · ')} />
-                <label className="set-row switch-row">
-                  <Icon name="wifi" />
-                  <span className="set-text"><span>{t.sync.wifiOnly}</span><small>{t.sync.wifiOnlyHint}</small></span>
-                  <input type="checkbox" role="switch" checked={wifi} onChange={(e) => {
-                    localStorage.setItem('notati.wifiOnly', e.target.checked ? '1' : '0'); setWifi(e.target.checked)
-                  }} />
-                </label>
-                <SettingsRow icon="signOut" title={t.sync.signOut} danger onClick={() => confirm(t.sync.signOutConfirm) && sync.signOut()} />
-              </>
-            ) : (
-              <div className="set-block">
-                <p>{t.sync.intro}</p>
-                <button className="filled-btn" onClick={sync.signIn}><Icon name="microsoft" size={18} /> {t.sync.signIn}</button>
-                {sync.error && <p className="account-error">{sync.error}</p>}
-              </div>
-            )}
+              )}
+            </div>
           </section>
 
           <section>
             <h3>{t.appearance}</h3>
-            <div className="set-block">
-              <span>{t.theme}</span>
-              <Segmented label={t.theme} value={theme} onChange={setTheme} options={[['light', t.lightMode, 'sun'], ['dark', t.darkMode, 'moon']]} />
-            </div>
-            <div className="set-block">
-              <span>{t.interfaceLang}</span>
-              <Segmented label={t.interfaceLang} value={lang} onChange={setLang} options={[['ar', 'العربية'], ['en', 'English']]} />
+            <div className="set-card">
+              <div className="set-block">
+                <span>{t.theme}</span>
+                <Segmented label={t.theme} value={theme} onChange={setTheme} options={[['light', t.lightMode, 'sun'], ['dark', t.darkMode, 'moon']]} />
             </div>
             <SettingsRow icon="paint" title={t.appTheme} hint={[t.themes[look.color], t.cornerNames[look.corners]].join(' · ')} onClick={() => setChoice('look')} aria-haspopup="dialog" />
             <SettingsRow icon="preview" title={t.previewSize} hint={t.previews[preview]} onClick={() => setChoice('preview')} aria-haspopup="dialog" />
+            </div>
+          </section>
+
+          <section>
+            <h3>{t.languageAndFonts}</h3>
+            <div className="set-card">
+              <div className="set-block">
+                <span>{t.interfaceLang}</span>
+                <Segmented label={t.interfaceLang} value={lang} onChange={setLang} options={[['ar', 'العربية'], ['en', 'English']]} />
+            </div>
             <SettingsRow icon="textFormat" title={t.arabicFont} hint={fontName(fonts.ar)} onClick={() => setChoice('ar')} aria-haspopup="dialog" />
             <TextSize title={t.arabicSize} lang="ar" sample="هكذا تظهر ملاحظاتك" value={textSize.ar} onChange={(ar) => setTextSize({ ...textSize, ar })} t={t} />
             <SettingsRow icon="textFormat" title={t.englishFont} hint={fontName(fonts.en)} onClick={() => setChoice('en')} aria-haspopup="dialog" />
             <TextSize title={t.englishSize} lang="en" sample="Your notes look like this" value={textSize.en} onChange={(en) => setTextSize({ ...textSize, en })} t={t} />
-            <p className="set-note">{t.deviceSettings}</p>
+            </div>
+            <p className="set-note outside">{t.deviceSettings}</p>
           </section>
 
           <section>
             <h3>{t.storage}</h3>
-            <SettingsRow icon="note" title={t.storageNotes(use?.notes ?? 0)} value={size((u) => u.noteBytes)} />
-            <SettingsRow icon="attach" title={t.storageFiles(use?.files ?? 0)} value={size((u) => u.fileBytes)} />
-            <SettingsRow icon="storage" title={t.storageTotal} value={size((u) => u.noteBytes + u.fileBytes)} />
-            {isNative && (
-              <SettingsRow icon="download" title={t.keepUpTo} hint={t.keepUpToHint(megabytes(keep))} onClick={() => setChoice('keep')} aria-haspopup="dialog" />
-            )}
+            <div className="set-card">
+              <SettingsRow icon="note" title={t.storageNotes(use?.notes ?? 0)} value={size((u) => u.noteBytes)} />
+              <SettingsRow icon="attach" title={t.storageFiles(use?.files ?? 0)} value={size((u) => u.fileBytes)} />
+              <SettingsRow icon="storage" title={t.storageTotal} value={size((u) => u.noteBytes + u.fileBytes)} />
+              {isNative && (
+                <SettingsRow icon="download" title={t.keepUpTo} hint={t.keepUpToHint(megabytes(keep))} onClick={() => setChoice('keep')} aria-haspopup="dialog" />
+              )}
+              <SettingsRow icon="clean" title={t.cache} hint={cleaning === 'failed' ? t.cacheFailed : t.cacheHint} value={cache === null ? '…' : formatSize(cache, lang)}>
+                <button className="text-btn" onClick={clean} disabled={!cache || cleaning === 'busy'}>{cleaning === 'busy' ? t.cacheClearing : t.cacheClear}</button>
+              </SettingsRow>
+            </div>
           </section>
 
           <BackupSection t={t} lang={lang} onRestored={onRestored} />
