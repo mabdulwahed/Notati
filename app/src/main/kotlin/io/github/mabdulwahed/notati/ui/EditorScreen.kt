@@ -47,6 +47,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -147,8 +149,9 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             setOnClickListener { body.requestFocus(); body.setSelection(body.doc.text.length); if (!readOnly) keyboard(true) }
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(title, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Labels(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Files() } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
@@ -171,16 +174,22 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     /** Asks for the sheet where the note's labels are chosen. */
     var onLabels: () -> Unit = {}
 
+    /** The note's labels, and a button to add one, under its title. */
     @Composable
     private fun Labels() {
         val c = LocalColors.current
         val mine = app.current(id)?.labels.orEmpty()
         val labels = store.labels.filter { it.id in mine }
-        if (labels.isEmpty()) return
+        if (labels.isEmpty() && readOnly) return
+        val add = stringResource(R.string.add_label)
+        // The row takes the touch, as the labels are smaller than a finger.
         FlowRow(
-            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.heightIn(min = 48.dp),
+            Modifier.clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.then(if (readOnly) Modifier else Modifier.semantics { contentDescription = add }).heightIn(min = 48.dp),
             Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterVertically,
-        ) { for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f)) }
+        ) {
+            for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f))
+            if (!readOnly) Chip(R.drawable.ic_plus, stringResource(R.string.a_label), c.text, c.muted.copy(alpha = .14f))
+        }
     }
 
     @Composable
@@ -304,9 +313,9 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     if (fresh) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
-    var labels by remember { mutableStateOf(false) }
-    SideEffect { open.onLabels = { open.save(); open.keyboard(false); labels = true } }
     var panel by remember { mutableStateOf(Panel.NONE) }
+    var labels by remember { mutableStateOf(false) }
+    SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
@@ -367,10 +376,9 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 val s = open.state
                 val body = open.body
                 GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
-                // Italic is in the panel only: eight buttons do not fit a narrow phone.
-                GlyphButton(R.drawable.ic_tag, stringResource(R.string.add_label), on = note.labels.isNotEmpty()) { panel = Panel.NONE; open.onLabels() }
                 GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
                 GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
+                GlyphButton(R.drawable.ic_italic, stringResource(R.string.italic), on = Style.ITALIC in s.styles, tint = c.text) { body.start(); body.toggle(Style.ITALIC) }
                 GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
                 GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
                 GlyphButton(R.drawable.ic_type, stringResource(R.string.format), on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }

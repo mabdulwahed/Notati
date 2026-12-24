@@ -20,6 +20,7 @@
     <string name="last_edit">آخر تعديل: %1$s</string>
     <string name="counts">الكلمات: %1$s • الأحرف: %2$s</string>
     <string name="picture_in_note">صورة في الملاحظة</string>
+    <string name="a_label">وسم</string>
     <string name="add_label">إضافة وسم</string>
     <string name="labels_recent">آخر ما استعملته</string>
     <string name="labels_other">بقية الوسوم</string>
