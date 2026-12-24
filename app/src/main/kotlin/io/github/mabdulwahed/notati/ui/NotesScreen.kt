@@ -70,7 +70,7 @@ fun NotesScreen(app: AppState, place: Place) {
         Column {
             if (chosen.isNotEmpty()) SelectionBar(app, chosen, place == Place.Trash) { selected = emptySet() }
             else Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BackButton(path.lastOrNull()?.name ?: stringResource(R.string.folders), Modifier.weight(1f)) { app.back(Screen.Notes(place)) }
+                BackButton(path.lastOrNull()?.name ?: stringResource(R.string.app_name), Modifier.weight(1f)) { app.back(Screen.Notes(place)) }
                 if (place is Place.InFolder) GlyphButton(R.drawable.ic_folder_plus, stringResource(R.string.new_subfolder)) { newFolder = true }
                 GlyphButton(if (grid) R.drawable.ic_list else R.drawable.ic_layout_grid, stringResource(if (grid) R.string.list_view else R.string.grid_view)) { app.prefs.toggleGrid(place.key) }
                 SortButton(app.prefs)
@@ -143,7 +143,7 @@ private fun PathLine(app: AppState, path: List<Folder>, name: String) {
             Text(text, Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(4.dp, 6.dp), c.muted, fontSize = 14.sp)
             Glyph(R.drawable.ic_chevron_left, null, c.muted, 14.dp)
         }
-        part(stringResource(R.string.folders)) { app.home() }
+        part(stringResource(R.string.app_name)) { app.home() }
         for (f in path) part(f.name) { app.open(Screen.Notes(Place.InFolder(f.id))) }
         Text(name, Modifier.padding(4.dp, 6.dp), c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }

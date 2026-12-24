@@ -62,7 +62,6 @@
     <string name="size_kb">%1$s ك.ب</string>
     <string name="size_mb">%1$s م.ب</string>
     <!-- The folders screen -->
-    <string name="folders">المجلدات</string>
     <string name="my_folders">مجلداتي</string>
     <string name="labels">الوسوم</string>
     <string name="all_notes">كل الملاحظات</string>

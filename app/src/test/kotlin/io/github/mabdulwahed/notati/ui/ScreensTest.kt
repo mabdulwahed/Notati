@@ -149,7 +149,7 @@ class ScreensTest {
         assertTrue("only a new note is opened for writing", !editor()!!.hasFocus() && rule.onAllNodesWithText("تم").fetchSemanticsNodes().isEmpty())
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
 
-        rule.onNodeWithText("المجلدات", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("نوتاتي", useUnmergedTree = true).performClick()
         row("كل الملاحظات").performClick()
         row(sample.title).performClick(); rule.waitForIdle()
         val open = editor()!!
@@ -276,7 +276,7 @@ class ScreensTest {
         rule.waitForIdle()
         button("حذف").performClick(); rule.waitForIdle()
         assertTrue(app.store.note("tasks")!!.trashed)
-        rule.onNodeWithText("المجلدات").performClick()
+        rule.onNodeWithText("نوتاتي").performClick()
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("المحذوفة مؤخراً"))
         shot("home-end")
         row("المحذوفة مؤخراً").performClick(); shot("trash")

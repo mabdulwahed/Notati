@@ -327,7 +327,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place
-            BackButton(place?.let { app.nameOf(it) } ?: stringResource(if (behind == Screen.Search) R.string.search_results else R.string.folders), Modifier.weight(1f), ::leave)
+            BackButton(place?.let { app.nameOf(it) } ?: stringResource(if (behind == Screen.Search) R.string.search_results else R.string.app_name), Modifier.weight(1f), ::leave)
             if (note.trashed) {
                 GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(listOf(note)); leave() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }

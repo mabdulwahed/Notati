@@ -60,7 +60,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(R.drawable.ic_ellipsis, stringResource(R.string.more)) { more = true }
                 GlyphButton(if (c.dark) R.drawable.ic_sun else R.drawable.ic_moon, stringResource(if (c.dark) R.string.light_mode else R.string.dark_mode)) { app.prefs.chooseDark(!c.dark) }
-                Text(if (scrolled) stringResource(R.string.folders) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text(if (scrolled) stringResource(R.string.app_name) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 Row(
                     Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { newFolder = true }.padding(horizontal = 10.dp),
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
@@ -70,7 +70,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
                 }
             }
             LazyColumn(Modifier.weight(1f), scroll, PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)) {
-                item(key = "title") { Text(stringResource(R.string.folders), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                item(key = "title") { Text(stringResource(R.string.app_name), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
                 item(key = "search") { SearchButton { app.open(Screen.Search) } }
                 places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open)
 
