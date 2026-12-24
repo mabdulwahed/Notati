@@ -621,6 +621,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             cancel.recycle()
             return true
         }
+        if (byPen(event)) android.util.Log.i("NotatiPen", "action ${event.actionMasked} at ${event.x},${event.y} penOn $penOn focus $isFocused keyboard ${rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())}")
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 held = false; downX = event.x; downY = event.y

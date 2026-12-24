@@ -717,6 +717,36 @@ class ScreensTest {
         shot("25 not synced")
     }
 
+    @Test fun `pictures leave the phone on a press, and come back when their note is opened`() {
+        val cloud = io.github.mabdulwahed.notati.sync.FakeDrive()
+        app.drive = { cloud }
+        val note = pictured()
+        val picture = note.attachments.first { it.isPicture }
+        app.getSharedPreferences("auth", 0).edit().putString("refresh", "r").putString("access", "a").putLong("until", Long.MAX_VALUE).putString("id", "me").putString("email", "name@example.com").commit()
+        app.prefs.chooseWifiOnly(false)
+        start()
+        app.sync.sync()
+        until("sending") { app.store.note(note.id)!!.attachments.first { it.id == picture.id }.uploaded && app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        val size = app.store.fileOf(picture).length()
+        button("الإعدادات").performClick(); rule.waitForIdle()
+        until("measuring") { rule.onAllNodesWithText("تفريغ المساحة").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("إزالة غير المستخدم").performScrollTo().performClick(); rule.waitForIdle(); shot("free-sizes")
+        rule.onNodeWithText("أكبر من 25 م.ب").performClick(); rule.waitForIdle(); assertEquals(25, app.prefs.keepUnder)
+        rule.onNodeWithText("تفريغ المساحة").performScrollTo(); shot("free")
+        rule.onNodeWithText("تفريغ المساحة").performClick(); rule.waitForIdle(); shot("free-confirm")
+        rule.onNodeWithText("إزالة من الهاتف").performClick()
+        until("removing") { !app.store.fileOf(picture).exists() && !app.sync.freeing }
+        assertTrue("there is a small one to show", app.store.shownFile(picture).exists())
+        app.sync.sync(); until("syncing") { app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        assertTrue("it stays away", !app.store.fileOf(picture).exists())
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        OpenNote.cache.evictAll() // other tests have the same picture
+        openMeetings(); rule.onNodeWithText(note.title).performClick()
+        until("coming back") { app.store.fileOf(picture).length() == size }
+        until("it is whole") { !app.store.isFreed(picture) }
+        shot("free-back")
+    }
+
     private fun drawView(v: View = activity.window.decorView): DrawView? = v as? DrawView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { drawView(g.getChildAt(it)) } }
     private fun sketchLine(vararg at: Pair<Float, Float>) = rule.waitForIdle().also { rule.runOnUiThread {
         val v = drawView()!!

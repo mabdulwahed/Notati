@@ -5,9 +5,13 @@ import kotlinx.serialization.json.*
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.time.Instant
 
 /** A file in the app's folder. `eTag` changes with every change of it. */
 data class Item(val id: String, val name: String = "", val eTag: String = "", val isFile: Boolean = true, val deleted: Boolean = false)
+
+/** A folder with nothing in it, and when it was last changed. */
+class EmptyFolder(val id: String, val name: String, val changed: Instant)
 
 class DriveError(val status: Int, message: String) : IOException(message)
 
@@ -23,7 +27,11 @@ interface Drive {
     /** `session` keeps the address of a long upload, so that it goes on where it stopped. */
     fun upload(path: String, file: File, mime: String, session: Session, onProgress: (Float) -> Unit): Item
     fun download(id: String, to: File)
+    /** How many bytes a file has there, or null if it is not there. */
+    fun sizeOf(id: String): Long?
     fun remove(id: String)
+    /** The empty ones of the folders in the folder at this path. */
+    fun emptyFolders(path: String): List<EmptyFolder>
     interface Session { var url: String? }
 }
 
@@ -104,7 +112,23 @@ class OneDrive(private val account: Account, private val base: String = "https:/
         } finally { part.delete() }
     }
 
+    override fun sizeOf(id: String) = try { call("GET", "/me/drive/items/$id") { json(it) }.takeIf { "deleted" !in it }?.get("size")?.jsonPrimitive?.longOrNull } catch (e: DriveError) { if (e.status == 404) null else throw e }
+
     override fun remove(id: String) { try { call("DELETE", "/me/drive/items/$id") {} } catch (e: DriveError) { if (e.status != 404) throw e } }
+
+    override fun emptyFolders(path: String): List<EmptyFolder> {
+        val out = ArrayList<EmptyFolder>()
+        var url: String? = "${at(path)}:/children?\$select=id,name,folder,lastModifiedDateTime&\$top=200"
+        while (url != null) {
+            val page = try { call("GET", url, read = ::json) } catch (e: DriveError) { if (e.status == 404) return out else throw e }
+            for (it in page.getValue("value").jsonArray.map { it.jsonObject }) {
+                if (it["folder"]?.jsonObject?.get("childCount")?.jsonPrimitive?.intOrNull != 0) continue
+                out += EmptyFolder(it.text("id")!!, it.text("name").orEmpty(), Instant.parse(it.text("lastModifiedDateTime") ?: continue))
+            }
+            url = page.text("@odata.nextLink")
+        }
+        return out
+    }
 
     private companion object {
         const val SMALL = 4L * 1024 * 1024

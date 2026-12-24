@@ -85,8 +85,9 @@ fun NotesScreen(app: AppState, place: Place) {
                         Text(stringResource(R.string.trash_hint), Modifier.weight(1f), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
                         if (notes.isNotEmpty()) TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.trash_clear), color = c.red, fontSize = 16.sp) }
                     } else SearchButton { app.open(Screen.Search) }
-                    for (f in inside) PlaceRow(folderIcon(f.icon), f.name, counts[f.id] ?: 0, f === inside.first(), f === inside.last(), onLong = { menu = f }) { if (chosen.isEmpty()) app.open(Screen.Notes(Place.InFolder(f.id))) }
-                    if (inside.isNotEmpty()) Spacer(Modifier.height(18.dp))
+                    if (inside.isNotEmpty()) FlowRow(Modifier.padding(bottom = 18.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                        for (f in inside) FolderButton(f, counts[f.id] ?: 0, { menu = f }) { if (chosen.isEmpty()) app.open(Screen.Notes(Place.InFolder(f.id))) }
+                    }
                 }
             }
             val card: @Composable (Note, Shape, Boolean, Modifier) -> Unit = { note, shape, small, modifier ->
@@ -130,6 +131,24 @@ fun NotesScreen(app: AppState, place: Place) {
     menu?.let { FolderSheet(app, it) { menu = null } }
     if (newFolder) NewFolderSheet(app, (place as Place.InFolder).id) { newFolder = false }
     if (clearing) Confirm(stringResource(R.string.trash_clear_confirm), null, stringResource(R.string.delete_forever), { clearing = false }) { store.deleteForever(notes) }
+}
+
+/** A folder in a folder. It has a frame and no card, so that it is not taken for a note. */
+@Composable
+private fun FolderButton(folder: Folder, count: Int, onLong: () -> Unit, onClick: () -> Unit) {
+    val c = LocalColors.current
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.clip(shape).border(1.dp, c.accent.copy(alpha = .45f), shape)
+            .combinedClickable(role = Role.Button, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong() }, onClick = onClick)
+            .heightIn(min = 48.dp).padding(horizontal = 14.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Glyph(folderIcon(folder.icon), null, c.accent, 20.dp)
+        Text(folder.name, Modifier.weight(1f, fill = false), c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("$count", color = c.muted, fontSize = 15.sp)
+    }
 }
 
 /**
@@ -316,7 +335,7 @@ fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
     val c = LocalColors.current
     val first = pictures.first()
     val picture by produceState(thumbnails[first.id], first.id, app.store.fetched) {
-        if (value == null) value = withContext(reading) { readPicture(app.store.fileOf(first), 480) }?.also { thumbnails.put(first.id, it) }
+        if (value == null) value = withContext(reading) { readPicture(app.store.shownFile(first), 480) }?.also { thumbnails.put(first.id, it) }
     }
     Box(modifier.background(c.field), Alignment.Center) {
         val shown = picture

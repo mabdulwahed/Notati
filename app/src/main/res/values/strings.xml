@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The name under the icon, which the phone shows whatever the app's language is -->
-    <string name="app_name" translatable="false">نوتاتي</string>
+    <string name="app_name" translatable="false">Notati</string>
     <string name="app_title">نوتاتي</string>
     <string name="notes">الملاحظات</string>
     <string name="new_note">ملاحظة جديدة</string>
@@ -241,6 +241,19 @@
     <string name="no_files">لا توجد مرفقات في ملاحظاتك</string>
     <string name="no_attachments">لا توجد</string>
     <string name="clear_previews">مسح معاينات الروابط</string>
+    <string name="size_none">لا شيء</string>
+    <string name="free_old">إزالة غير المستخدم</string>
+    <string name="free_over">أكبر من %1$s م.ب</string>
+    <string name="free_never">لا تُزال</string>
+    <string name="free_what">الملفات الكبيرة التي لم تُفتح منذ 30 يوماً تُزال من الهاتف وتبقى في OneDrive، وتُنزّل عند فتحها.</string>
+    <string name="free_now">تفريغ المساحة</string>
+    <string name="freeing">جارٍ تفريغ المساحة…</string>
+    <string name="free_confirm">إزالة المرفقات المرفوعة من الهاتف؟</string>
+    <string name="free_confirm_what">تبقى كلها في OneDrive، وتُنزّل عند فتحها. إن حذفتها من OneDrive فلن تبقى منها نسخة، ولا تشملها النسخة الاحتياطية وهي خارج الهاتف.</string>
+    <string name="free_do">إزالة من الهاتف</string>
+    <string name="freed">أُفرغ من الهاتف %1$s</string>
+    <string name="free_nothing">لم يُزل شيء، إذ لم يتأكد وجود الملفات كاملة في OneDrive</string>
+    <string name="free_failed">تعذر الاتصال بـ OneDrive، وقد لا تكون المساحة أُفرغت كلها</string>
     <string name="backup">النسخ الاحتياطي</string>
     <string name="about">حول التطبيق</string>
     <string name="version">الإصدار</string>

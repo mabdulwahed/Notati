@@ -53,7 +53,7 @@ fun Context.start(intent: Intent) = try { startActivity(intent) } catch (e: Acti
 /** Does `work` with the file, which may have to come from OneDrive first. */
 fun Context.withFile(store: Store, att: Attachment, work: (File) -> Unit) {
     val file = store.fileOf(att)
-    if (file.exists()) return work(file)
+    if (file.exists()) { store.used(att); return work(file) }
     val sync = (applicationContext as App).sync
     if (!sync.has(att)) return toast(R.string.file_missing)
     toast(R.string.file_coming)

@@ -49,9 +49,13 @@ class FakeDrive : Drive {
         if (eTag != null && old?.eTag != eTag) throw DriveError(412, "changed")
         return put(path, json.toString().toByteArray())
     }
-    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); calls += "upload $path"; return put(path, file.readBytes()) }
+    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
     override fun download(id: String, to: File) { to.parentFile!!.mkdirs(); to.writeBytes((files[id] ?: throw DriveError(404, "")).bytes) }
-    override fun remove(id: String) { check(); if (files.remove(id) != null) gone[id] = ++count }
+    override fun sizeOf(id: String): Long? { check(); return files[id]?.bytes?.size?.toLong() }
+    override fun remove(id: String) { check(); if (id.startsWith("folder/")) { folders -= id.substringAfter('/'); return }; if (files.remove(id) != null) gone[id] = ++count }
+    /** Folders that were made, with their time. A real drive keeps them when their files go. */
+    val folders = LinkedHashMap<String, java.time.Instant>()
+    override fun emptyFolders(path: String) = folders.filter { (name) -> files.values.none { it.path.startsWith("$path/$name/") } }.map { EmptyFolder("folder/${it.key}", it.key, it.value) }
     fun wipe() { files.keys.toList().forEach(::remove) }
 }
 
@@ -87,6 +91,48 @@ class EngineTest {
     }
     private val a = newKey()
     private val b = newKey()
+
+    @Test fun `the empty folder of a deleted note goes, and that of another phone's upload stays`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "first"); one.attach(a, "a.pdf"); one.write(b, "second"); one.attach(b, "b.pdf")
+        val long = java.time.Instant.now().minusSeconds(2 * 24 * 60 * 60)
+        drive.folders["left"] = long; drive.folders["uploading"] = java.time.Instant.now()
+        one.sync(); two.sync()
+        assertEquals("one that was left goes in time", setOf(a, b, "uploading"), drive.folders.keys)
+        one.store.deleteForever(listOf(one.store.note(a)!!)); one.sync()
+        assertEquals(setOf(b, "uploading"), drive.folders.keys)
+        assertEquals(1, drive.files.values.count { it.path.startsWith("attachments/") })
+    }
+
+    @Test fun `files leave the phone only when OneDrive has all of them, and come back when wanted`() {
+        val one = Phone("one")
+        one.write(a, "files")
+        val (small, large, cut, new) = listOf(one.attach(a, "small.pdf"), one.attach(a, "large.pdf", 5000), one.attach(a, "cut.pdf", 5000), one.attach(a, "new.pdf", 5000))
+        fun now(att: Attachment) = one.store.note(a)!!.attachments.first { it.id == att.id }
+        fun here(att: Attachment) = one.store.fileOf(att).exists()
+        val month = 30L * 24 * 60 * 60 * 1000
+        val at = System.currentTimeMillis() - month
+        assertEquals("not sent yet", 0L, wait { one.engine.free(one.engine.removable(one.store.notes)) })
+        one.sync()
+        for (att in listOf(small, large, cut)) one.store.fileOf(att).setLastModified(at - 1000)
+        val id = now(cut).driveItemId!!
+        drive.files[id] = drive.files.getValue(id).let { FakeDrive.Held(it.path, it.bytes.copyOf(100), it.eTag, it.at) }
+        assertEquals(5000L, wait { one.engine.freeOld(1000, at) })
+        assertEquals(listOf(true, false, true, true), listOf(small, large, cut, new).map(::here))
+        one.sync()
+        assertFalse("syncing does not bring it back", here(large))
+        assertFalse(one.news())
+        assertEquals("nothing is gone from OneDrive", 4, drive.files.values.count { it.path.startsWith("attachments/") })
+        wait { one.engine.fetch(now(large)) }
+        assertTrue(here(large)); assertEquals(5000L, one.store.fileOf(large).length()); assertFalse(one.store.isFreed(large))
+
+        drive.offline = true
+        assertThrows(IOException::class.java) { wait { one.engine.free(one.engine.removable(one.store.notes)) } }
+        assertTrue(here(small))
+        drive.offline = false
+        assertEquals(10010L, wait { one.engine.free(one.engine.removable(one.store.notes)) })
+        assertEquals(listOf(false, false, true, false), listOf(small, large, cut, new).map(::here))
+    }
 
     @Test fun `notes, folders and labels reach another phone, and edits and deletions follow`() {
         val one = Phone("one"); val two = Phone("two")

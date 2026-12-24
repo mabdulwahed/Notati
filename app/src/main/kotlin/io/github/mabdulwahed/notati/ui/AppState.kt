@@ -65,6 +65,11 @@ class Prefs(private val store: SharedPreferences) {
         private set
     fun chooseWifiOnly(on: Boolean) { wifiOnly = on; store.edit { putBoolean("wifiOnly", on) } }
 
+    /** Files of more megabytes leave the phone when they were not opened for a month and OneDrive has them. 0 keeps all. */
+    var keepUnder by mutableIntStateOf(store.getInt("keepUnder", 10))
+        private set
+    fun chooseKeepUnder(size: Int) { keepUnder = size; store.edit { putInt("keepUnder", size) } }
+
     // ---- The drawing page: which colour and width each tool had last ----
     var penColor by mutableIntStateOf(store.getInt("penColor", 0))
         private set

@@ -129,6 +129,9 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     /** The cards that links have in the text, by the keys of their pages. */
     private val previews = HashMap<String, LinkPreview>()
 
+    /** Small copies, until the pictures come from OneDrive. */
+    private val small = HashMap<String, Bitmap>()
+
     val title = EditText(context)
     val body = NoteEditText(context, colors.editor, look)
     val view = ScrollView(context)
@@ -346,14 +349,21 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private fun picture(id: String): Bitmap? {
         cache[id]?.let { return it }
         val att = attachments.find { it.id == id } ?: return null
-        if (!loading.add(id)) return null // being read, or not readable
-        scope.launch {
-            val bitmap = withContext(Dispatchers.IO) { readPicture(store.fileOf(att), context.resources.displayMetrics.widthPixels) } ?: return@launch
-            cache.put(id, bitmap)
-            loading.remove(id)
-            body.pictureReady(id)
+        if (loading.add(id)) scope.launch { // otherwise it is being read, or not readable
+            val file = store.fileOf(att)
+            val (whole, bitmap) = withContext(Dispatchers.IO) {
+                if (file.exists()) store.used(att)
+                file.exists() to readPicture(store.shownFile(att), context.resources.displayMetrics.widthPixels)
+            }
+            if (bitmap != null) {
+                if (whole) { cache.put(id, bitmap); small -= id; loading.remove(id) } else small[id] = bitmap
+                body.pictureReady(id)
+            }
+            // Its coming is heard by `lookAgain`.
+            val sync = (context.applicationContext as App).sync
+            if (!whole && store.isFreed(att) && sync.has(att)) sync.bring(att) {}
         }
-        return null
+        return small[id]
     }
 
     /** An empty file for the camera app to write a picture to. */
@@ -429,7 +439,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private fun unfolded(html: String) = html.replace(Regex("(<details[^>]*) open=\"\""), "$1")
     private var saved = 0
 
-    companion object { private val cache = object : LruCache<String, Bitmap>(64 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 } }
+    companion object { internal val cache = object : LruCache<String, Bitmap>(64 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 } }
 }
 
 /** `behind` is the page the note was opened from. */
@@ -497,13 +507,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var drawn by remember { mutableStateOf<Attachment?>(null) }
     var kept by remember { mutableStateOf(emptyList<Stroke>()) }
     fun draw(att: Attachment?) {
+        android.util.Log.i("NotatiPen", "draw ${att?.id} open ${sketch != null}")
         if (sketch != null) return
         panel = Panel.NONE
         open.save(); open.rest()
         if (att == null) { drawn = null; kept = emptyList(); sketch = Sketch(kept); return }
         context.withFile(app.store, att) { file -> scope.launch {
-            val strokes = withContext(Dispatchers.IO) { readDrawing(file) } ?: return@launch context.openFile(app.store, att)
-            drawn = att; kept = strokes; sketch = Sketch(strokes)
+            val strokes = withContext(Dispatchers.IO) { readDrawing(file).also { android.util.Log.i("NotatiPen", "strokes ${it?.size} of ${file.length()}") } } ?: return@launch context.openFile(app.store, att)
+            android.util.Log.i("NotatiPen", "read ${strokes.size}"); drawn = att; kept = strokes; sketch = Sketch(strokes)
         } }
     }
     val now by rememberUpdatedState(open)

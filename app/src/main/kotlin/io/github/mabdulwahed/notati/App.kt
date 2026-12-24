@@ -46,7 +46,7 @@ class App : Application() {
     internal var drive: (Account) -> Drive = { OneDrive(it) }
     val sync by lazy {
         val account = Account(getSharedPreferences("auth", MODE_PRIVATE))
-        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }) {
+        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }, { prefs.keepUnder.takeIf { it > 0 }?.let { it * 1024L * 1024 } }) {
             Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }) { title ->
                 inAppLanguage(prefs.english).getString(R.string.conflict_copy, title).trim()
             }
