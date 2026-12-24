@@ -402,6 +402,9 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         if (show) keyboard.showSoftInput(if (title.hasFocus()) title else body, 0) else keyboard.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
+    /** The last line can be scrolled out from under the button that brings the tools back. */
+    fun makeRoomBelow(more: Boolean) = view.getChildAt(0).run { setPadding(paddingLeft, paddingTop, paddingRight, ((if (more) 80 else 24) * density).toInt()) }
+
     fun rest() { keyboard(false); (view.getChildAt(0)).requestFocus() }
 
     /** Starts writing in a new note. */
@@ -578,8 +581,13 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     @SuppressLint("ClickableViewAccessibility")
                     val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
                     open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
+                    open.makeRoomBelow(app.prefs.toolsAway)
                 })
             }
+            if (app.prefs.toolsAway && !note.trashed) GlyphButton(
+                R.drawable.ic_type, stringResource(R.string.tools_back), Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f)),
+                tint = c.text, glyph = 22.dp,
+            ) { app.prefs.putToolsAway(false) }
         }
         if (!note.trashed) {
             if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
@@ -589,20 +597,26 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
             )
-            HorizontalDivider(color = c.line)
-            if (recorder.noteId == id) { RecordingBar(recorder, open::endRecording); HorizontalDivider(color = c.line) }
-            Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
-                val s = open.state
-                val body = open.body
-                val fit = Modifier.weight(1f, fill = false) // narrower than usual where eight do not fit
-                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), fit, on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
-                GlyphButton(R.drawable.ic_signature, stringResource(R.string.draw), fit, tint = c.text) { draw(null) }
-                GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), fit, on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
-                GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), fit, on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
-                GlyphButton(R.drawable.ic_italic, stringResource(R.string.italic), fit, on = Style.ITALIC in s.styles, tint = c.text) { body.start(); body.toggle(Style.ITALIC) }
-                GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), fit, on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
-                GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), fit, on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
-                GlyphButton(R.drawable.ic_type, stringResource(R.string.format), fit, on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }
+            if (recorder.noteId == id) { HorizontalDivider(color = c.line); RecordingBar(recorder, open::endRecording) }
+            if (app.prefs.toolsAway) Spacer(Modifier.navigationBarsPadding())
+            else {
+                HorizontalDivider(color = c.line)
+                Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(horizontal = 4.dp), Arrangement.SpaceAround) {
+                    val s = open.state
+                    val body = open.body
+                    @Composable
+                    fun RowScope.Tool(icon: Int, name: Int, on: Boolean = false, tint: Color = c.text, onClick: () -> Unit) =
+                        GlyphButton(icon, stringResource(name), Modifier.weight(1f, fill = false), on, tint = tint, glyph = 22.dp, onClick = onClick)
+                    Tool(R.drawable.ic_paperclip, R.string.attach, panel == Panel.ATTACH, c.accent) { toggle(Panel.ATTACH) }
+                    Tool(R.drawable.ic_signature, R.string.draw) { draw(null) }
+                    Tool(R.drawable.ic_list_checks, R.string.tasks, s.list == ListKind.TASKS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
+                    Tool(R.drawable.ic_bold, R.string.bold, Style.BOLD in s.styles) { body.start(); body.toggle(Style.BOLD) }
+                    Tool(R.drawable.ic_italic, R.string.italic, Style.ITALIC in s.styles) { body.start(); body.toggle(Style.ITALIC) }
+                    Tool(R.drawable.ic_heading, R.string.heading, s.heading > 0) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
+                    Tool(R.drawable.ic_list, R.string.bullets, s.list == ListKind.BULLETS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
+                    Tool(R.drawable.ic_type, R.string.format, panel == Panel.FORMAT) { body.start(); toggle(Panel.FORMAT) }
+                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); app.prefs.putToolsAway(true) }
+                }
             }
         }
     }

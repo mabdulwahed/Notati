@@ -73,6 +73,8 @@
     <string name="code">Code</string>
     <string name="link">Link</string>
     <string name="link_address">Link address</string>
+    <string name="tools_away">Hide the tools</string>
+    <string name="tools_back">Show the tools</string>
     <string name="link_remove">Remove link</string>
     <string name="link_open">Open link</string>
     <string name="link_copy">Copy link</string>

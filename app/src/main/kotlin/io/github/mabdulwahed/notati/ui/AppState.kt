@@ -65,6 +65,11 @@ class Prefs(private val store: SharedPreferences) {
         private set
     fun chooseWifiOnly(on: Boolean) { wifiOnly = on; store.edit { putBoolean("wifiOnly", on) } }
 
+    /** Whether the tools above the keyboard are put away. They are until they are asked for, as they take from the page. */
+    var toolsAway by mutableStateOf(store.getBoolean("toolsAway", true))
+        private set
+    fun putToolsAway(away: Boolean) { toolsAway = away; store.edit { putBoolean("toolsAway", away) } }
+
     /** Files of more megabytes leave the phone when they were not opened for a month and OneDrive has them. 0 keeps all. */
     var keepUnder by mutableIntStateOf(store.getInt("keepUnder", 10))
         private set

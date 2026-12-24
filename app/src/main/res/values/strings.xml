@@ -75,6 +75,8 @@
     <string name="code">كود</string>
     <string name="link">رابط</string>
     <string name="link_address">عنوان الرابط</string>
+    <string name="tools_away">إخفاء شريط الأدوات</string>
+    <string name="tools_back">إظهار شريط الأدوات</string>
     <string name="link_remove">إزالة الرابط</string>
     <string name="link_open">فتح الرابط</string>
     <string name="link_copy">نسخ الرابط</string>

@@ -106,6 +106,7 @@ def run(apk):
     key('ENTER')
     tap('smokefolder')
     tap('ملاحظة جديدة')
+    tap('إظهار شريط الأدوات')  # it stays from here on
     time.sleep(2)
     write('smoketest')
     key('ENTER')

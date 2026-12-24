@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -58,6 +59,7 @@ class ScreensTest {
     private val pages = HashMap<String, Loaded>()
 
     @Before fun load() {
+        app.prefs.putToolsAway(false)
         // It keeps the folders of the first test that shares a file, and each test has folders of its own.
         androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
         app.loadPage = { url, _ -> pages[url] ?: throw IOException("offline") }
@@ -154,6 +156,20 @@ class ScreensTest {
         val until = System.currentTimeMillis() + 5000
         while (file.exists() && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
         assertTrue("its file is gone", !file.exists())
+    }
+
+    @Test fun `the tools of a note are away until they are asked for, and stay as they were left`() {
+        app.getSharedPreferences("app", 0).edit().remove("toolsAway").commit()
+        fun away() = Prefs(app.getSharedPreferences("app", 0)).toolsAway
+        assertTrue(away()); app.prefs.putToolsAway(true)
+        val note = pictured(); start(); openMeetings(); rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
+        shot("tools-away")
+        rule.onAllNodesWithContentDescription("إرفاق").assertCountEquals(0)
+        button("إظهار شريط الأدوات").assertHeightIsAtLeast(48.dp).performClick(); rule.waitForIdle(); shot("tools")
+        assertTrue(!away())
+        button("إرفاق").assertHeightIsAtLeast(48.dp)
+        button("إخفاء شريط الأدوات").performClick(); rule.waitForIdle()
+        assertTrue(away())
     }
 
     @Test fun `a link shows the picture, title and site of its page`() {
