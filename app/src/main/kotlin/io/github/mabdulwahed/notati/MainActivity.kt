@@ -130,7 +130,11 @@ private fun Screens(application: App) {
         // A page that was left starts from its top when it is opened again.
         LaunchedEffect(app.stack) {
             val open = app.stack.indices.map { pageKey(app.stack.take(it + 1)) }.toSet()
-            for (key in shown - open) { pages.removeState(key); shown -= key }
+            for (key in shown - open) {
+                // Once for the page on its way out, which must not keep its state, and once for what was kept when the app went to the background.
+                repeat(2) { pages.removeState(key) }
+                shown -= key
+            }
         }
         SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (app.stack.last() is Screen.Editor) 56.dp else 84.dp)) { Snackbar(it, Modifier.padding(horizontal = 6.dp), shape = RoundedCornerShape(14.dp), actionColor = Color(0xfff2b71f)) }
     }

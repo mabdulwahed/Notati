@@ -729,4 +729,17 @@ class ScreensTest {
         rule.runOnUiThread { app.prefs.choosePenOpens(false) }; rule.waitForIdle()
         pen(false); assertNull(drawView())
     }
+
+    @Test fun `a page starts from its top when it is opened again`() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
+        button("الإعدادات").performClick()
+        rule.onNodeWithText("رخص الخطوط").performScrollTo(); rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").assertIsNotDisplayed()
+        // Another app is opened meanwhile, and all pages are kept for coming back.
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        rule.runOnUiThread { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(activity, android.os.Bundle()) }
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED); rule.waitForIdle()
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").assertIsDisplayed()
+    }
 }
