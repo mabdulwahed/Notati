@@ -49,7 +49,7 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
             BackButton(stringResource(R.string.app_title)) { app.back(Screen.Settings) }
         }
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.settings), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.settings), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
 
             AccountCard(app)
 

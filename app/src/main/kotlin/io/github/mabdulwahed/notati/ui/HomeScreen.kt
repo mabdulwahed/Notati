@@ -71,7 +71,7 @@ fun HomeScreen(app: AppState) {
                 }
             }
             LazyColumn(Modifier.weight(1f), scroll, PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)) {
-                item(key = "title") { Text(stringResource(R.string.app_title), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                item(key = "title") { Text(stringResource(R.string.app_title), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
                 item(key = "search") { SearchButton { app.open(Screen.Search) } }
                 places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open)
 

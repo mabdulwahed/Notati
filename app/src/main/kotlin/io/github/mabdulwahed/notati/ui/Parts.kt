@@ -137,6 +137,9 @@ fun onwards() = if (LocalLayoutDirection.current == LayoutDirection.Rtl) R.drawa
 fun backwards() = if (LocalLayoutDirection.current == LayoutDirection.Rtl) R.drawable.ic_chevron_right else R.drawable.ic_chevron_left
 
 /** `short` is for lists: the time today, then yesterday, the day of the week, and the date. */
+/** "25 December". */
+fun dayText(context: Context, day: LocalDate): String = day.format(DateTimeFormatter.ofPattern("d MMMM", if (context.resources.getBoolean(R.bool.rtl)) arabic else Locale.ENGLISH))
+
 fun dateText(context: Context, iso: String, short: Boolean): String {
     val at = runCatching { Instant.parse(iso) }.getOrNull()?.atZone(ZoneId.systemDefault()) ?: return ""
     val locale = if (context.resources.getBoolean(R.bool.rtl)) arabic else Locale.ENGLISH

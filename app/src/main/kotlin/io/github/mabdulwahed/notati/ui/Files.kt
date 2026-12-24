@@ -117,7 +117,7 @@ fun FilesScreen(app: AppState) {
             BackButton(stringResource(R.string.settings)) { app.back(Screen.Files) }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(18.dp, 0.dp, 18.dp, 48.dp)) {
-            item(key = "title") { Text(stringResource(R.string.attachment), Modifier.padding(top = 4.dp, bottom = 12.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+            item(key = "title") { Text(stringResource(R.string.attachment), Modifier.padding(top = 4.dp, bottom = 12.dp).semantics { heading() }, c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             itemsIndexed(all, { _, it -> it.key }) { i, it ->
                 Column(
                     Modifier.animateItem().fillMaxWidth().clip(cardShape(i == 0, i == all.lastIndex)).background(c.card)

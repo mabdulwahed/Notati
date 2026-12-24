@@ -129,7 +129,7 @@ private class Reader(val inText: (String) -> Boolean) {
                 styles += entry
                 open.addLast(t.name to { styles.removeAt(styles.lastIndexOf(entry)) })
             }
-            t.name == "p" -> { end(); begin(Line(align = align)); open.addLast(t.name to ::end) }
+            t.name == "p" -> { end(); begin(Line(align = align, linkAsText = a["data-link"] == "text")); open.addLast(t.name to ::end) }
             t.name.length == 2 && t.name[0] == 'h' && t.name[1] in '1'..'6' -> {
                 end(); begin(Line(Kind.HEADING, level = t.name[1] - '0', align = align)); open.addLast(t.name to ::end)
             }
@@ -238,6 +238,7 @@ fun Doc.write(): Written {
                 val tag = when (line.kind) { Kind.HEADING -> "h${line.level}"; Kind.CODE -> "pre"; Kind.SUMMARY -> "summary"; else -> "p" }
                 html.append("<$tag dir=\"auto\"")
                 if (line.align != null) html.append(" style=\"text-align: ${line.align};\"")
+                if (line.linkAsText && (i..last).any { loneLink(it) != null }) html.append(" data-link=\"text\"")
                 html.append('>')
                 if (line.kind == Kind.CODE) {
                     html.append(if (line.language != null) "<code class=\"language-${escapeAttribute(line.language)}\">" else "<code>")

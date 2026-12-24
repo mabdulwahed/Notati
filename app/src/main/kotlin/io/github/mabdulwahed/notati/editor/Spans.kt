@@ -4,9 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.LeadingMarginSpan
@@ -46,6 +50,8 @@ data class Look(
     val pictureVersion: Int,
     val firstOfCode: Boolean,
     val lastOfCode: Boolean,
+    /** Whether a link's card takes the place of the line. */
+    val card: Boolean,
 )
 
 const val MARKER_WIDTH = 32
@@ -82,7 +88,7 @@ class LineSpan(val look: Look, private val colors: EditorColors, private val dp:
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
         if (!look.folded) {
             // Room between the rows, above and below the letters alike. A picture has its own.
-            if (look.picture != null || look.kind == Kind.RULE) return
+            if (look.picture != null || look.card || look.kind == Kind.RULE) return
             // Letters that go on from the row before come with what was made of its height, not with their own.
             if (start == 0 || text[start - 1] == '\n') { above = null; below = null }
             above?.let { (own, made) -> if (fm.ascent == made) fm.ascent = own }
@@ -111,7 +117,7 @@ class LineSpan(val look: Look, private val colors: EditorColors, private val dp:
             val at = x + dir * (bar + 5) * dp
             c.drawRect(at - 1.5f * dp, top.toFloat(), at + 1.5f * dp, bottom.toFloat(), p)
         }
-        if (first) look.marker?.let { drawMarker(c, p, it, x + dir * (look.indent - MARKER_WIDTH / 2f - 3) * dp, dir, baseline) }
+        if (first) look.marker?.let { drawMarker(c, p, it, x + dir * (look.indent - MARKER_WIDTH / 2f - 3) * dp, dir, if (look.card) (top + bottom) / 2 + (p.textSize * .32f).toInt() else baseline) }
         p.color = color; p.style = style; p.strokeWidth = width
     }
 
@@ -199,6 +205,69 @@ class SiteSpan(val site: String, private val room: Int) : ReplacementSpan() {
     override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
         if (p.color != 0) c.drawText(shown(p), x, y.toFloat(), p) // no colour in a closed section
     }
+}
+
+/** What the page a link leads to says about itself. */
+data class LinkPreview(val title: String, val picture: Bitmap?)
+
+/** The card of a page in place of its address: the picture at the side where the interface starts, then the title and the site. */
+class CardSpan(
+    private val site: String, val preview: LinkPreview?, private val globe: Drawable, val width: Int, private val rtl: Boolean,
+    private val titlePaint: TextPaint, private val sitePaint: TextPaint, private val colors: EditorColors, private val dp: Float,
+) : ReplacementSpan() {
+    private val side = minOf(92 * dp, width * .3f)
+    private val room = maxOf(1, (width - side - 28 * dp).toInt())
+    private val title = preview?.title?.takeIf { it.isNotEmpty() }?.let {
+        StaticLayout.Builder.obtain(it, 0, it.length, titlePaint, room).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END)
+            .setTextDirection(if (rtl) TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR).setIncludePad(false).build()
+    }
+    /** The same with and without a title, so that the text below does not move when the title arrives. */
+    val height = maxOf(92 * dp, 2 * titlePaint.fontSpacing + sitePaint.fontSpacing + 24 * dp).toInt()
+    private val gap = (6 * dp).toInt()
+
+    override fun getSize(p: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        fm?.apply { ascent = -height - gap; top = ascent; descent = gap; bottom = gap }
+        return width
+    }
+
+    override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val box = RectF(x, (y - height).toFloat(), x + width, y.toFloat())
+        val pictureBox = if (rtl) RectF(box.right - side, box.top, box.right, box.bottom) else RectF(box.left, box.top, box.left + side, box.bottom)
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(box, CORNER * dp, CORNER * dp, Path.Direction.CW) })
+        paint.color = colors.code
+        c.drawRect(box, paint)
+        val bitmap = preview?.picture
+        if (bitmap != null) {
+            // The middle of the picture, as much of it as fills its place.
+            val scale = maxOf(pictureBox.width() / bitmap.width, pictureBox.height() / bitmap.height)
+            val (w, h) = pictureBox.width() / scale to pictureBox.height() / scale
+            val (l, t) = (bitmap.width - w) / 2 to (bitmap.height - h) / 2
+            c.drawBitmap(bitmap, Rect(l.toInt(), t.toInt(), (l + w).toInt(), (t + h).toInt()), pictureBox, paint)
+        } else {
+            c.drawRect(pictureBox, paint)
+            val half = (13 * dp).toInt()
+            val (cx, cy) = pictureBox.centerX().toInt() to pictureBox.centerY().toInt()
+            globe.setBounds(cx - half, cy - half, cx + half, cy + half)
+            globe.draw(c)
+        }
+        c.restore()
+        val left = if (rtl) box.left + 14 * dp else pictureBox.right + 14 * dp
+        val siteHeight = sitePaint.fontSpacing
+        val space = if (title == null) 0f else 4 * dp
+        var at = box.centerY() - ((title?.height ?: 0) + space + siteHeight) / 2
+        if (title != null) { c.save(); c.translate(left, at); title.draw(c); c.restore(); at += title.height + space }
+        // The site is on the side its title starts from.
+        val shown = TextUtils.ellipsize(site, sitePaint, room.toFloat(), TextUtils.TruncateAt.END).toString()
+        val right = if (title != null) title.getParagraphDirection(0) < 0 else rtl
+        c.drawText(shown, if (right) left + room - sitePaint.measureText(shown) else left, at - sitePaint.fontMetrics.ascent, sitePaint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = dp; paint.color = colors.line
+        box.inset(dp / 2, dp / 2)
+        c.drawRoundRect(box, CORNER * dp, CORNER * dp, paint)
+    }
+
+    companion object { const val CORNER = 14f }
 }
 
 /** A picture or a rule in place of its letter. */

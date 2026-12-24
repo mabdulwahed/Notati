@@ -80,7 +80,7 @@ class ShareActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val state = remember { AppState(this, app.store, app.prefs, app.previews, app.sync, scope, listOf(Screen.Home)) }
             NotatiTheme(app.prefs.dark ?: isSystemInDarkTheme(), app.prefs.text) {
-                if (app.store.loaded) ShareSheet(state, shared, saving, { if (!saving) finish() }) { title, folder -> save(state, shared, title, folder) }
+                if (app.store.loaded) ShareSheet(state, shared, { titleFor(shared, referrer) }, saving, { if (!saving) finish() }) { title, folder -> save(state, shared, title, folder) }
             }
         }
     }
@@ -108,9 +108,10 @@ class ShareActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ShareSheet(app: AppState, shared: Shared, saving: Boolean, onClose: () -> Unit, onSave: (String, String?) -> Unit) {
+private fun ShareSheet(app: AppState, shared: Shared, titled: () -> String, saving: Boolean, onClose: () -> Unit, onSave: (String, String?) -> Unit) {
     val c = LocalColors.current
     var title by remember { mutableStateOf(shared.title) }
+    LaunchedEffect(Unit) { val better = withContext(Dispatchers.IO) { titled() }; if (title == shared.title) title = better } // unless something was written already
     var folder by remember { mutableStateOf<String?>(null) }
     Sheet(stringResource(R.string.save_to), onClose) {
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, textDirection = byContent()))

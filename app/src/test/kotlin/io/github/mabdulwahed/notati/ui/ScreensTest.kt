@@ -173,8 +173,22 @@ class ScreensTest {
         rule.onAllNodesWithText("taid", substring = true).assertCountEquals(0)
         button("عرض شبكي").performClick(); rule.waitForIdle(); Thread.sleep(500); shot("links-grid")
         rule.onNodeWithText("مقال للقراءة").performClick(); rule.waitForIdle(); Thread.sleep(300)
-        shot("link-note")
-        rule.onNodeWithText("other.example.org").assertExists()
+        val body = editor()!!
+        rule.waitUntil(5000) { body.previewOf(url)?.picture != null }
+        rule.waitForIdle(); shot("link-note")
+        fun hold(line: Int) { body.onHoldLink(body.doc.cardOf(line) ?: body.doc.loneLink(line)!!); rule.waitForIdle() }
+        hold(1); shot("link-menu")
+        rule.onNodeWithText("نسخ الرابط").performClick(); rule.waitForIdle()
+        assertEquals(url, app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text)
+        hold(1)
+        rule.onNodeWithText("عرض كنص بدل البطاقة").performClick(); rule.waitForIdle(); Thread.sleep(300); shot("link-text")
+        assertNull(body.doc.cardOf(1))
+        hold(1)
+        rule.onNodeWithText("عرض كبطاقة").performClick(); rule.waitForIdle()
+        assertEquals(url, body.doc.cardOf(1)?.href)
+        hold(2)
+        rule.onNodeWithText("حذف الرابط").performClick(); rule.waitForIdle()
+        assertEquals("أول سطر\n$url", body.doc.text)
     }
 
     private fun share(intent: Intent) { ActivityScenario.launch<ShareActivity>(intent.setClass(app, ShareActivity::class.java)).onActivity { shared = it }; rule.waitForIdle() }
@@ -198,6 +212,30 @@ class ScreensTest {
         assertEquals("Example page" to "meet", note.title to note.folderId)
         assertTrue(note.body, sameHtml("""<p>سطر أول</p><p><a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a></p>""", note.body))
         assertEquals("حُفظت في «اجتماعات»", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `a shared file gives its name and app to the note`() {
+        val uri = Uri.parse("content://com.whatsapp.provider.media/item/1")
+        class Media : android.content.ContentProvider() {
+            override fun onCreate() = true
+            override fun query(uri: Uri, columns: Array<String>?, where: String?, values: Array<String>?, order: String?) =
+                android.database.MatrixCursor(arrayOf(android.provider.OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf("عقد الإيجار.pdf")) }
+            override fun getType(uri: Uri) = "application/pdf"
+            override fun insert(uri: Uri, values: android.content.ContentValues?) = null
+            override fun delete(uri: Uri, where: String?, values: Array<String>?) = 0
+            override fun update(uri: Uri, values: android.content.ContentValues?, where: String?, args: Array<String>?) = 0
+        }
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("com.whatsapp.provider.media", Media().also { it.onCreate() })
+        shadowOf(app.contentResolver).registerInputStream(uri, ByteArrayInputStream(ByteArray(2000)))
+        shadowOf(app.packageManager).installPackage(android.content.pm.PackageInfo().apply {
+            packageName = "com.whatsapp"
+            applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = "com.whatsapp"; nonLocalizedLabel = "WhatsApp" }
+            providers = arrayOf(android.content.pm.ProviderInfo().apply { packageName = "com.whatsapp"; name = "Media"; authority = "com.whatsapp.provider.media" })
+        })
+        share(Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri))
+        rule.waitUntil(5000) { rule.onAllNodesWithText("عقد الإيجار · WhatsApp").fetchSemanticsNodes().isNotEmpty() }
+        activity(shared); shot("share-named")
+        assertEquals("عقد الإيجار · WhatsApp", saveShare().title)
     }
 
     @Test fun `shared files go to the inbox when no folder is chosen`() {

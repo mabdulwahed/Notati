@@ -74,6 +74,11 @@
     <string name="link">Link</string>
     <string name="link_address">Link address</string>
     <string name="link_remove">Remove link</string>
+    <string name="link_open">Open link</string>
+    <string name="link_copy">Copy link</string>
+    <string name="link_as_text">Show as text, not a card</string>
+    <string name="link_as_card">Show as a card</string>
+    <string name="link_delete">Delete link</string>
     <string name="save">Save</string>
     <string name="undo">Undo</string>
     <string name="redo">Redo</string>

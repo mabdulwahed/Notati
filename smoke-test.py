@@ -268,6 +268,7 @@ def run(apk):
     time.sleep(2)
     shot('14-drawn-alone')
     adb('shell', 'input', 'stylus', 'swipe', '400', '760', '700', '840', '300')
+    print(adb('logcat', '-d', '-s', 'NotatiPen'))
     wait_for('ممحاة')
     tap('تم')
     wait_for('الكلمات: 0')

@@ -10,6 +10,7 @@ import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -78,11 +79,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mabdulwahed.notati.data.Attachment
+import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Note
-import io.github.mabdulwahed.notati.data.linksOf
+import io.github.mabdulwahed.notati.data.Preview
+import io.github.mabdulwahed.notati.data.linkOf
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.editor.EditorState
+import io.github.mabdulwahed.notati.editor.LinkPreview
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.CoroutineScope
@@ -122,6 +126,9 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private val density = context.resources.displayMetrics.density
     private val loading = HashSet<String>()
 
+    /** The cards that links have in the text, by the keys of their pages. */
+    private val previews = HashMap<String, LinkPreview>()
+
     val title = EditText(context)
     val body = NoteEditText(context, colors.editor, look)
     val view = ScrollView(context)
@@ -157,6 +164,8 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
             onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> if (att.isDrawing && !this@OpenNote.readOnly) onDraw(att) else context.openFile(store, att) } }
             drawable = { id -> !this@OpenNote.readOnly && attachments.any { it.id == id && it.isDrawing } }
+            onHoldLink = { this@OpenNote.onHoldLink(it) }
+            previewOf = { href -> linkOf(href)?.let { this@OpenNote.previews[it.key] } }
             onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
             load(parseHtml(note.body, ::inText))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
@@ -177,7 +186,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Links(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Pages(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
@@ -218,14 +227,24 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
     }
 
-    /** The pages the text leads to. */
+    /** Finds out what the pages say whose links are shown as cards. */
     @Composable
-    private fun Links() {
-        val links = remember(doc) { linksOf(doc) }
-        if (links.isEmpty()) return
+    private fun Pages() {
+        val links = remember(doc) { doc.lines.indices.mapNotNull { doc.cardOf(it) }.mapNotNull { linkOf(it.href!!) }.distinctBy { it.key } }
         LaunchedEffect(links) { if (writing) delay(2000); app.previews.want(links) } // an address may still be being typed
-        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) { for (l in links) LinkCard(l, app.previews[l]) { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(l.url))) } }
+        for (link in links) key(link.key) { app.previews[link]?.let { page -> LaunchedEffect(page) { show(link, page) } } }
     }
+
+    private suspend fun show(link: Link, page: Preview) {
+        val picture = page.picture?.let { withContext(Dispatchers.IO) { readPicture(it, 480) } }
+        previews[link.key] = LinkPreview(page.title, picture)
+        body.refresh()
+    }
+
+    /** Asks for the menu of a link. */
+    var onHoldLink: (Mark) -> Unit = {}
+
+    fun shareLink(href: String) = context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, href), null))
 
     @Composable
     private fun Files() {
@@ -437,6 +456,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
     var held by remember { mutableStateOf<Attachment?>(null) }
     SideEffect { open.onHold = { held = it } }
+    var heldLink by remember(open) { mutableStateOf<Mark?>(null) }
+    SideEffect { open.onHoldLink = { heldLink = it }; open.body.heldLink = heldLink }
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
@@ -577,6 +598,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
     held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
+    heldLink?.let { LinkMenu(open, it, note.trashed) { heldLink = null } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false
@@ -701,6 +723,35 @@ private fun RowScope.Piece(on: Boolean, onClick: () -> Unit, enabled: Boolean = 
 @Composable
 private fun RowScope.Tool(icon: Int, name: Int, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
     Piece(on, onClick, enabled) { Glyph(icon, stringResource(name), it, 22.dp) }
+
+@Composable
+private fun LinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val c = LocalColors.current
+    val doc = open.doc
+    val href = link.href!!
+    // What the menu was opened for may have changed under it.
+    val line = if (link.end <= doc.text.length) doc.lineAt(link.start) else return
+    val bare = link in doc.bareLinks
+    val divider = @Composable { HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+    Sheet(siteOf(href).ifEmpty { href }, onClose) {
+        CardColumn {
+            MenuRow(R.drawable.ic_globe, stringResource(R.string.link_open)) { onClose(); open.body.onOpenLink(href) }
+            divider()
+            MenuRow(R.drawable.ic_copy, stringResource(R.string.link_copy)) { onClose(); context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, href)) }
+            divider()
+            MenuRow(R.drawable.ic_share, stringResource(R.string.share)) { onClose(); open.shareLink(href) }
+            if (readOnly) return@CardColumn
+            divider()
+            if (doc.loneLink(line) == link) {
+                val card = doc.cardOf(line) == link
+                MenuRow(if (card) R.drawable.ic_type else R.drawable.ic_image, stringResource(if (card) R.string.link_as_text else R.string.link_as_card)) { onClose(); open.body.change { d, _, _ -> d.showLinkAsText(line, card) } }
+                divider()
+            }
+            MenuRow(R.drawable.ic_trash_2, stringResource(if (bare) R.string.link_delete else R.string.link_remove), c.red) { onClose(); open.body.edit { d, a, b -> d.withoutLink(link, a, b) } }
+        }
+    }
+}
 
 @Composable
 private fun LinkSheet(now: String?, onClose: () -> Unit, onSet: (String?) -> Unit) {

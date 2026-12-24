@@ -80,7 +80,7 @@ fun NotesScreen(app: AppState, place: Place) {
             val header: @Composable () -> Unit = {
                 Column {
                     if (path.isNotEmpty()) PathLine(app, path, name)
-                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, style = fromSide())
+                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 26.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, style = fromSide())
                     if (place == Place.Trash) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.trash_hint), Modifier.weight(1f), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
                         if (notes.isNotEmpty()) TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.trash_clear), color = c.red, fontSize = 16.sp) }

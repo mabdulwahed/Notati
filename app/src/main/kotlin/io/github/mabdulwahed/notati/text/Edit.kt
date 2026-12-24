@@ -3,7 +3,7 @@ package io.github.mabdulwahed.notati.text
 /** A text after an edit, with the selection it leaves. */
 data class Edited(val doc: Doc, val start: Int, val end: Int = start)
 
-private fun Line.plain() = copy(kind = Kind.PARAGRAPH, level = 0, align = null, language = null, attachment = null, joined = false, hidden = emptyList())
+private fun Line.plain() = copy(kind = Kind.PARAGRAPH, level = 0, align = null, language = null, attachment = null, joined = false, hidden = emptyList(), linkAsText = false)
 
 /** Path without the boxes from `at` on, and what the line keeps when it leaves its innermost list. */
 private fun List<Box>.outOfItem(): List<Box> {
@@ -43,7 +43,7 @@ fun Doc.replace(start: Int, end: Int, insert: String, styles: Set<Style>? = null
     if (after.startsWith(ATOM) && (before + added).substringAfterLast('\n').isNotEmpty()) added += "\n"
 
     val count = added.count { it == '\n' } + 1
-    val first = lines[a]
+    val first = if ((before + added + after).isEmpty()) lines[a].copy(linkAsText = false) else lines[a]
     val next = lines.getOrNull(b + 1)
     val made = mutableListOf<Line>()
     if (count == 1) {
@@ -468,11 +468,22 @@ fun Doc.clearFormat(start: Int, end: Int): Doc {
 
 fun Doc.withoutPicture(id: String): Doc {
     val i = lines.indexOfFirst { it.attachment == id }
-    if (i < 0) return this
+    return if (i < 0) this else withoutLine(i)
+}
+
+/** Takes out what is on a line. The empty line that is left goes too, unless it is the only one or starts a list item. */
+private fun Doc.withoutLine(i: Int): Doc {
     val empty = replace(startOf(i), endOf(i), "").doc
-    // The empty line that is left goes too, unless it is the only one or starts a list item.
-    return if (i == 0 || empty.startsItem(i) || empty.lines.size != lines.size || empty.startOf(i) != empty.endOf(i)) empty
-    else Doc(empty.text.removeRange(empty.startOf(i) - 1, empty.startOf(i)), empty.lines.filterIndexed { n, _ -> n != i }, empty.marks.map { m -> if (m.start >= empty.startOf(i)) m.copy(start = m.start - 1, end = m.end - 1) else m }, empty.tail).tidy()
+    if (lines.size == 1 || empty.startsItem(i) || empty.lines.size != lines.size || empty.startOf(i) != empty.endOf(i)) return empty
+    // The line break before it goes, or for the first line the one after it.
+    val at = maxOf(0, empty.startOf(i) - 1)
+    fun moved(p: Int) = if (p > at) p - 1 else p
+    val rest = empty.lines.mapIndexedNotNull { n, l -> when {
+        n == i -> null
+        n == i + 1 && l.joined && !empty.lines[i].joined -> l.copy(joined = false, linkAsText = empty.lines[i].linkAsText)
+        else -> l
+    } }
+    return Doc(empty.text.removeRange(at, at + 1), rest, empty.marks.map { it.copy(start = moved(it.start), end = moved(it.end)) }.filter { it.start < it.end }, empty.tail).tidy()
 }
 
 /** Puts pictures after the paragraph that holds the cursor, or in its place when it is empty, with a line to go on writing. */
@@ -513,6 +524,26 @@ internal fun Doc.findAddresses(): List<Mark> {
         if ('.' !in host.trim('.') || lines[lineAt(start)].kind == Kind.CODE || links.any { it.start < end && it.end > start }) null
         else Mark(Style.LINK, start, end, url)
     }.toList()
+}
+
+/** Shows the link that is alone on a line as a card, or as a word. */
+fun Doc.showLinkAsText(line: Int, asText: Boolean): Doc {
+    val first = blockOf(line).first
+    return copy(lines = lines.mapIndexed { i, l -> if (i == first) l.copy(linkAsText = asText) else l })
+}
+
+/** Takes a web address out, and the line that had nothing else. A link on other words leaves the words. `a` and `b` are the selection. */
+fun Doc.withoutLink(link: Mark, a: Int, b: Int): Edited {
+    if (link !in bareLinks) return Edited(setStyle(Style.LINK, link.start, link.end, false), a, b)
+    val i = lineAt(link.start)
+    if (loneLink(i) == link) return withoutLine(i).let { doc ->
+        fun moved(p: Int) = (if (p > endOf(i)) p - (text.length - doc.text.length) else minOf(p, startOf(i))).coerceIn(0, doc.text.length)
+        Edited(doc, moved(a), moved(b))
+    }
+    // Of the spaces on its two sides one is enough.
+    val end = if (text.getOrNull(link.end) == ' ' && (link.start == startOf(i) || text[link.start - 1] == ' ')) link.end + 1 else link.end
+    fun moved(p: Int) = if (p >= end) p - (end - link.start) else minOf(p, link.start)
+    return Edited(replace(link.start, end, "").doc, moved(a), moved(b))
 }
 
 fun isAddress(s: String) = ADDRESS.matchesAt(s, 0) && s.none { it.isWhitespace() }
