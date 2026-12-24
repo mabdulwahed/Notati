@@ -13,7 +13,9 @@ import androidx.room.Room
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.NotesDatabase
 import io.github.mabdulwahed.notati.data.Loaded
+import io.github.mabdulwahed.notati.data.PdfTexts
 import io.github.mabdulwahed.notati.data.Previews
+import io.github.mabdulwahed.notati.data.textOf
 import io.github.mabdulwahed.notati.data.download
 import io.github.mabdulwahed.notati.data.Store
 import io.github.mabdulwahed.notati.data.newKey
@@ -39,6 +41,9 @@ class App : Application() {
         }
     }
     val player by lazy { Player(this) }
+    /** Reads the pages of a PDF. Tests put another in its place. */
+    internal var readPdf: (File) -> List<String> = ::textOf
+    val pdfs by lazy { PdfTexts(store, MainScope()) { readPdf(it) } }
     private val network by lazy { PhoneNetwork(this) }
     /** Lets the page of an open note store what was just written in it. */
     var beforeNoteChanges: (String) -> Unit = {}

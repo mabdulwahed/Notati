@@ -45,6 +45,7 @@ import io.github.mabdulwahed.notati.data.restoreBackup
 import io.github.mabdulwahed.notati.data.saveBackup
 import io.github.mabdulwahed.notati.ui.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,11 +95,14 @@ private fun Screens(application: App) {
     val scope = rememberCoroutineScope()
     val store = application.store
     var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
-    val app = remember { AppState(context, store, application.prefs, application.previews, application.sync, scope, kept) }
+    val app = remember { AppState(context, store, application.prefs, application.previews, application.pdfs, application.sync, scope, kept) }
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
     LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }
     val backup = rememberBackup(app)
+
+    // Not while a note is being written, when each moment has notes of its own.
+    LaunchedEffect(store.notes, store.fetched) { delay(3000); app.pdfs.look() }
 
     if (!store.loaded) return Box(Modifier.fillMaxSize().background(c.page))
     BackHandler(app.stack.size > 1) { app.back() }

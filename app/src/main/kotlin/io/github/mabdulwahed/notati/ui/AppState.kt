@@ -154,7 +154,7 @@ sealed interface Screen {
 }
 
 @Stable
-class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val sync: Syncer, private val scope: CoroutineScope, stack: List<Screen>) {
+class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val pdfs: PdfTexts, val sync: Syncer, private val scope: CoroutineScope, stack: List<Screen>) {
     var stack by mutableStateOf(stack)
         private set
     val snackbar = SnackbarHostState()

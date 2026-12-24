@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,7 +38,9 @@ import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.byName
+import io.github.mabdulwahed.notati.data.PdfHit
 import io.github.mabdulwahed.notati.data.normalize
+import io.github.mabdulwahed.notati.data.pdfHit
 import io.github.mabdulwahed.notati.data.searchWords
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,6 +56,9 @@ private class Normalized {
 }
 private val normalized = Normalized()
 
+/** `hit` is where a PDF of the note has the words. */
+private class Found(val note: Note, val hit: PdfHit?)
+
 @Composable
 fun SearchScreen(app: AppState) {
     val c = LocalColors.current
@@ -66,21 +73,29 @@ fun SearchScreen(app: AppState) {
     val searching = words.isNotEmpty() || folder != null || label != null || type != null
     val focus = remember { FocusRequester() }
     val keyboard = LocalFocusManager.current
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { app.pdfs.look() }
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
 
     // Null until the first search is done.
-    val found by produceState<List<Note>?>(null, words, folder, label, type, store.notes, store.folders, store.labels, app.prefs.sort) {
+    val found by produceState<List<Found>?>(null, app.pdfs.pages, words, folder, label, type, store.notes, store.folders, store.labels, app.prefs.sort) {
         val (notes, folders, labels) = Triple(store.notes, store.folders.associateBy { it.id }, store.labels.associateBy { it.id })
         val order = app.prefs.sort.order
         val inbox = normalize(app.inboxName)
+        val texts = app.pdfs.pages
         value = if (!searching) null else withContext(Dispatchers.Default) {
             val names = (folders.values.map { it.id to it.name } + labels.values.map { it.id to it.name }).associate { (id, name) -> id to normalize(name) }
-            notes.filter { n ->
-                !n.trashed && (label == null || label in n.labels) && (folder == null || if (folder == INBOX) n.folderId !in folders else n.folderId == folder) &&
-                    (type == null || n.attachments.any { it.type == type }) && words.all { w ->
-                        w in normalized.of(n) || n.labels.any { w in names[it].orEmpty() } || w in (names[n.folderId] ?: inbox)
-                    }
-            }.sortedWith(order)
+            notes.sortedWith(order).mapNotNull { n ->
+                fun inNote(w: String) = w in normalized.of(n) || n.labels.any { w in names[it].orEmpty() } || w in (names[n.folderId] ?: inbox)
+                val fits = !n.trashed && (label == null || label in n.labels) && (folder == null || if (folder == INBOX) n.folderId !in folders else n.folderId == folder) &&
+                    (type == null || n.attachments.any { it.type == type })
+                val left = words.filterNot(::inNote)
+                val files = n.attachments.mapNotNull { a -> texts[a.id]?.let { a to it } }
+                if (!fits || left.any { w -> files.none { (_, pages) -> pages.any { w in it.plain } } }) return@mapNotNull null
+                // Shown when the note is there because of it, or when it has all the words as well.
+                val hit = files.firstNotNullOfOrNull { (att, pages) -> pages.takeIf { p -> p.any { page -> words.all { it in page.plain } } || left.any { w -> p.any { w in it.plain } } }?.let { pdfHit(att, it, words) } }
+                Found(n, hit.takeIf { words.isNotEmpty() })
+            }
         }
     }
 
@@ -111,8 +126,9 @@ fun SearchScreen(app: AppState) {
             list.isEmpty() -> EmptyText(stringResource(R.string.search_none))
             else -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(18.dp, 0.dp, 18.dp, 24.dp)) {
                 item { GroupTitle(app.countText(list.size)) }
-                items(list, { it.id }) { note ->
-                    NoteCard(app, note, false, RoundedCornerShape(18.dp), false, Modifier.padding(bottom = 10.dp), words = words, showFolder = true) { keyboard.clearFocus(); app.open(Screen.Editor(note.id)) }
+                items(list, { it.note.id }) { found ->
+                    val note = found.note
+                    NoteCard(app, note, false, RoundedCornerShape(18.dp), false, Modifier.padding(bottom = 10.dp), words = words, showFolder = true, below = found.hit?.let { { PdfRow(it, words) { context.openFile(store, it.att) } } }) { keyboard.clearFocus(); app.open(Screen.Editor(note.id)) }
                 }
             }
         }
@@ -133,6 +149,22 @@ fun SearchScreen(app: AppState) {
             }
         }
         null -> Unit
+    }
+}
+
+/** What a PDF says about the words, and on which page. */
+@Composable
+private fun PdfRow(hit: PdfHit, words: List<String>, onClick: () -> Unit) {
+    val c = LocalColors.current
+    Row(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.muted.copy(alpha = .14f)).clickable(onClick = onClick).heightIn(min = 48.dp).padding(12.dp, 8.dp), Arrangement.spacedBy(12.dp)) {
+        Glyph(R.drawable.ic_file_text, null, c.accent, 22.dp)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(hit.att.name, Modifier.weight(1f, fill = false), c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Text(stringResource(R.string.page_number, "${hit.page}"), color = c.muted, fontSize = 15.sp, maxLines = 1)
+            }
+            Text(marked(hit.around, words), Modifier.fillMaxWidth(), c.muted, fontSize = sizeOf(hit.around, 14), maxLines = 3, overflow = TextOverflow.Ellipsis, style = fromSide())
+        }
     }
 }
 

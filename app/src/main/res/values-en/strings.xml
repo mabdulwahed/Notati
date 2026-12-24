@@ -118,6 +118,13 @@
     <string name="change_color">Change color</string>
     <string name="arrange">Arrange folders</string>
     <string name="arrange_hint">Drag the handle to change the order.</string>
+    <string name="versions">Earlier versions</string>
+    <string name="versions_none">No earlier versions yet. The app keeps one each time you come back to edit the note.</string>
+    <string name="versions_what">Tap a version to read all of it. Restoring one does not lose the present text, which is kept as a version too. Versions are on this phone only.</string>
+    <string name="version_restore">Restore this version</string>
+    <string name="version_others">Other versions</string>
+    <string name="version_restored">The version was restored</string>
+    <string name="page_number">Page %1$s</string>
     <string name="note_file">Note</string>
     <string name="pdf_failed">Could not make the PDF</string>
     <string name="move_to">Move</string>
@@ -141,7 +148,7 @@
     </plurals>
     <string name="search">Search notes</string>
     <string name="search_clear">Clear search</string>
-    <string name="search_hint">Search titles, text, labels and attachment names.</string>
+    <string name="search_hint">Search titles, text, labels, attachment names and inside PDFs.</string>
     <string name="search_none">No results</string>
     <string name="folder">Folder</string>
     <string name="label">Label</string>

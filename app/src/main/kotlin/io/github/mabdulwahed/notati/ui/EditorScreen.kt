@@ -180,7 +180,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(18), dp(12), dp(18), dp(24))
+            setPadding(dp(18), 0, dp(18), dp(24))
             // Focus rests here, so opening a note does not bring up the keyboard.
             isFocusableInTouchMode = true
             // A tap on the empty part of the page writes at the end.
@@ -198,13 +198,19 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private fun sizeTitle(s: CharSequence) = title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * (if (rtlOf(s)) look.arabic else look.english) / 100)
     private fun inText(id: String) = attachments.any { it.id == id && it.isPicture }
 
+    /** Asks for what was written here before. */
+    var onVersions: () -> Unit = {}
+
     @Composable
     private fun Meta() {
         val c = LocalColors.current
         val words = remember(doc) { doc.text.replace(ATOM, ' ').split(Regex("\\s+")).count { it.isNotEmpty() } }
         val letters = remember(doc) { doc.text.count { it != '\n' && it != ATOM } }
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.last_edit, dateText(LocalContext.current, app.current(id)?.updatedAt ?: "", false)), color = c.muted, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.versions), role = Role.Button) { onVersions() }.heightIn(min = 48.dp).padding(end = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_history, null, c.accent, 16.dp)
+                Text(stringResource(R.string.last_edit, dateText(LocalContext.current, app.current(id)?.updatedAt ?: "", false)), color = c.muted, fontSize = 13.sp)
+            }
             Text(stringResource(R.string.counts, "$words", "$letters"), color = c.muted, fontSize = 13.sp)
         }
     }
@@ -346,7 +352,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     fun close() { player.pause(); save(); store.deleteFiles(removed) }
 
-    private fun picture(id: String): Bitmap? {
+    internal fun picture(id: String): Bitmap? {
         cache[id]?.let { return it }
         val att = attachments.find { it.id == id } ?: return null
         if (loading.add(id)) scope.launch { // otherwise it is being read, or not readable
@@ -469,6 +475,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var panel by remember { mutableStateOf(Panel.NONE) }
     var labels by remember { mutableStateOf(false) }
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
+    var versions by remember { mutableStateOf(false) }
+    SideEffect { open.onVersions = { panel = Panel.NONE; open.save(); open.keyboard(false); versions = true } }
     var held by remember { mutableStateOf<Attachment?>(null) }
     SideEffect { open.onHold = { held = it } }
     var heldLink by remember(open) { mutableStateOf<Mark?>(null) }
@@ -629,6 +637,12 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         }
     }
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
+    if (versions) VersionsSheet(app, note, open::picture, { versions = false }) { version ->
+        versions = false
+        open.save()
+        app.store.restore(version)
+        context.toast(R.string.version_restored)
+    }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
     held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
     heldLink?.let { LinkMenu(open, it, note.trashed) { heldLink = null } }

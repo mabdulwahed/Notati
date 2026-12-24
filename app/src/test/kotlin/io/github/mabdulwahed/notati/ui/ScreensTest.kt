@@ -523,6 +523,38 @@ class ScreensTest {
         shot("taken")
     }
 
+    @Test fun `an earlier version is read and brought back`() {
+        start(); openMeetings()
+        val note = app.store.note("ask")!!
+        rule.runOnUiThread { app.store.save(note.copy(body = "<p>لا شيء</p>", text = "لا شيء", updatedAt = now())) }
+        row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("آخر تعديل", substring = true).performClick()
+        until("reading the versions") { rule.onAllNodesWithText("متى نبدأ التجربة", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("versions")
+        rule.onNodeWithText("متى نبدأ التجربة", substring = true).performClick(); rule.waitForIdle(); shot("version")
+        rule.onNodeWithText("استعادة هذه النسخة").performClick(); rule.waitForIdle()
+        assertEquals(note.body to note.text, app.store.note("ask")!!.let { it.body to it.text })
+        assertEquals("متى نبدأ التجربة؟ ومن يراجع النتائج؟\n", editor()!!.text.toString())
+        rule.onNodeWithText("آخر تعديل", substring = true).performClick()
+        until("the text it took the place of") { rule.onAllNodesWithText("لا شيء").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun `a word in a PDF finds its note`() {
+        val file = File(app.cacheDir, "x.pdf").apply { writeText("%PDF") }
+        val att = app.store.adopt(file, "العرض الفني.pdf", "application/pdf")
+        app.readPdf = { listOf("الصفحة الأولى", "تفاصيل كثيرة قبل ذلك كله في هذا العرض ثم توريد وتركيب المضخة الغاطسة بقدرة 15 حصاناً مع الضمان") }
+        app.store.save(Note("offer", "العرض الفني · واتساب", "", "", "meet", attachments = listOf(att)))
+        start()
+        rule.onNodeWithText("بحث في الملاحظات").performClick(); rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("مضخه غاطسه")
+        until("finding it") { rule.onAllNodesWithText("صفحة 2").fetchSemanticsNodes().isNotEmpty() }
+        shot("search-pdf")
+        rule.onNodeWithText("العرض الفني · واتساب").assertExists()
+        assertTrue(File(app.store.fileOf(att).parentFile, ".text").exists())
+        rule.onNode(hasSetTextAction()).performTextReplacement("مضخة غواصة"); rule.waitForIdle()
+        until("finding nothing") { rule.onAllNodesWithText("العرض الفني · واتساب").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test fun `a note is laid out on pages`() {
         start()
         val url = "https://example.org/some/page"

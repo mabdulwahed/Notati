@@ -141,6 +141,17 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         return true
     }
 
+    /** What was in the note before, newest first. */
+    fun versions(id: String): Deferred<List<Version>> = write(report = false) { records.versions(id) }
+
+    /** Puts the text of an earlier version in the note. The one it takes the place of is kept among the versions. */
+    fun restore(version: Version) {
+        val old = note(version.noteId) ?: return
+        write { keepVersion(old) }
+        save(old.copy(title = version.title, body = version.body, text = version.text))
+        arrivals[old.id] = (arrivals[old.id] ?: 0) + 1
+    }
+
     // ---- Folders and labels ----
 
     fun save(folder: Folder) = saveFolders(listOf(folder))

@@ -120,6 +120,13 @@
     <string name="change_color">تغيير اللون</string>
     <string name="arrange">ترتيب المجلدات</string>
     <string name="arrange_hint">اسحب من المقبض لتغيير الترتيب.</string>
+    <string name="versions">النسخ السابقة</string>
+    <string name="versions_none">لا توجد نسخ سابقة بعد. يحفظ التطبيق نسخة كلما عدت إلى تعديل الملاحظة.</string>
+    <string name="versions_what">اضغط نسخة لتقرأها كاملة. استعادتها لا تضيّع النص الحالي، فهو يُحفظ مع النسخ. النسخ على هذا الهاتف فقط.</string>
+    <string name="version_restore">استعادة هذه النسخة</string>
+    <string name="version_others">بقية النسخ</string>
+    <string name="version_restored">استُعيدت النسخة</string>
+    <string name="page_number">صفحة %1$s</string>
     <string name="note_file">ملاحظة</string>
     <string name="pdf_failed">تعذر إنشاء ملف PDF</string>
     <string name="move_to">نقل</string>
@@ -147,7 +154,7 @@
     </plurals>
     <string name="search">بحث في الملاحظات</string>
     <string name="search_clear">مسح البحث</string>
-    <string name="search_hint">ابحث في العناوين والنصوص والوسوم وأسماء المرفقات.</string>
+    <string name="search_hint">ابحث في العناوين والنصوص والوسوم وأسماء المرفقات وداخل ملفات PDF.</string>
     <string name="search_none">لا توجد نتائج</string>
     <string name="folder">المجلد</string>
     <string name="label">الوسم</string>

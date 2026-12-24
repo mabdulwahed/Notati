@@ -252,7 +252,7 @@ private const val TASKS_SHOWN = 3
 
 /** What a list shows of a note. `words` are those searched for. */
 @Composable
-fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, below: (@Composable () -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val contents = remember(note, words) { contentsOf(note, words) }
@@ -302,6 +302,7 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
             if (showFolder && note.archived) Chip(R.drawable.ic_archive, stringResource(R.string.archive), c.muted, c.field)
             for (label in labels) Chip(R.drawable.ic_tag, label.name, c.labelText(label.color), labelColor(label.color).copy(alpha = .16f))
         }
+        below?.invoke()
         if (small) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(date, Modifier.weight(1f), c.muted, fontSize = 13.sp)
             FileCount(others)
