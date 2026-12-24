@@ -62,6 +62,15 @@ def tap(text, seconds=40):
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
 
 
+def scroll_to(text):
+    """Moves the page up until the text shows, clear of the bottom edge."""
+    for _ in range(12):
+        if any(text in t and box[3] < 2200 for t, box in screen()):
+            return
+        adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
+        time.sleep(1)
+
+
 def tap_save():
     """The button of the window for shared things, whose title starts with the same word."""
     wait_for('حفظ في نوتاتي')
@@ -157,8 +166,7 @@ def run(apk):
     tap('الإعدادات')
     tap('Inter + IBM Plex Sans Arabic')
     shot('8-font')
-    height = int(re.findall(r'\d+', adb('shell', 'wm', 'size'))[-1])
-    adb('shell', 'input', 'swipe', str(width // 2), str(int(height * .85)), str(width // 2), str(int(height * .2)), '400')
+    scroll_to('حفظ نسخة احتياطية')
     time.sleep(1)
     tap('حفظ نسخة احتياطية')
     time.sleep(3)
@@ -169,6 +177,7 @@ def run(apk):
     tap('حسناً')
     backup()
     adb('push', f'{OUT}/notati-backup.zip', '/sdcard/Download/notati-backup.zip')
+    scroll_to('فتح نسخة احتياطية')
     tap('فتح نسخة احتياطية')
     time.sleep(3)
     shot('10-picker')
@@ -334,11 +343,7 @@ def run(apk):
     # The lock, with the code of the phone in place of a finger
     adb('shell', 'locksettings', 'set-pin', '1234')
     tap('الإعدادات')
-    for _ in range(8):
-        if any('قفل التطبيق' in t for t, _ in screen()):
-            break
-        adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
-        time.sleep(1)
+    scroll_to('قفل التطبيق')
     tap('قفل التطبيق')
     time.sleep(3)
     shot('17-ask')
