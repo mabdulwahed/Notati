@@ -256,4 +256,25 @@
         <item quantity="one">1 large file is waiting for Wi-Fi</item>
         <item quantity="other">%1$s large files are waiting for Wi-Fi</item>
     </plurals>
+
+    <!-- Drawing -->
+    <string name="draw">Draw</string>
+    <string name="drawing">Drawing</string>
+    <string name="drawing_page">Drawing</string>
+    <string name="pen">Pen</string>
+    <string name="highlighter">Highlighter</string>
+    <string name="eraser">Eraser</string>
+    <string name="select_part">Select</string>
+    <string name="thin">Thin</string>
+    <string name="medium">Medium</string>
+    <string name="thick">Thick</string>
+    <string name="finger_draws">Draw with a finger</string>
+    <string name="draw_hint_pen">Draw with the pen and move the page with your finger</string>
+    <string name="draw_hint_finger">Draw with your finger and move the page with two</string>
+    <string name="eraser_hint">Rub over what you want to erase</string>
+    <string name="select_hint">Draw a line around what you want to move or delete</string>
+    <string name="move_hint">Drag the selected part to move it</string>
+    <string name="pen_opens">Open a drawing when the pen is pulled out</string>
+    <string name="pen_opens_what">While a note is open</string>
+    <string name="color_black">Black</string>
 </resources>

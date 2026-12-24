@@ -7,6 +7,8 @@ import java.util.Locale
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -20,6 +22,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
@@ -73,18 +76,24 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.linksOf
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.editor.EditorState
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 
 private enum class Panel { NONE, ATTACH, FORMAT }
 
@@ -146,7 +155,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             onEdit = { this@OpenNote.doc = it; bodyChanged = true; bringBack(); changes++ }
             onState = { this@OpenNote.state = it }
             onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
-            onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> context.openFile(store, att) } }
+            onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> if (att.isDrawing && !this@OpenNote.readOnly) onDraw(att) else context.openFile(store, att) } }
             onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
             load(parseHtml(note.body, ::inText))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
@@ -265,6 +274,28 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         changes++
         // The files are at the end, which can be far below a long text.
         view.postDelayed({ view.smoothScrollTo(0, view.getChildAt(0).height) }, 200)
+    }
+
+    /** Asks for the page to draw on, with a drawing of this note. */
+    var onDraw: (Attachment) -> Unit = {}
+
+    /** Puts a drawing in the text, in the place of the one it was made from. Null if everything in that was rubbed out. */
+    suspend fun putDrawing(old: Attachment?, strokes: List<Stroke>): Attachment? {
+        if (strokes.isEmpty()) { old?.let(::remove); save(); return null }
+        val new = withContext(Dispatchers.IO) {
+            val file = File(context.cacheDir, "drawing.png")
+            savePicture(strokes, file)
+            // It has a new id, as files are never changed once they are stored: OneDrive and undoing rely on that.
+            store.adopt(file, context.getString(R.string.drawing) + ".png", "image/png", mapOf("type" to JsonPrimitive("image"), "drawing" to JsonPrimitive(true)))
+        }
+        val at = attachments.indexOfFirst { it.id == old?.id }
+        attachments = if (at < 0) attachments + new else attachments.toMutableList().also { it[at] = new }
+        if (old != null && at >= 0) removed += old
+        if (doc.lines.any { it.attachment != null && it.attachment == old?.id }) body.edit { d, a, b -> Edited(d.copy(lines = d.lines.map { if (it.attachment == old?.id) it.copy(attachment = new.id) else it }), a, b) }
+        else if (at < 0) body.edit { d, _, end -> d.insertPictures(listOf(new.id), end) }
+        changes++
+        save()
+        return new
     }
 
     /** Asks for the menu of a picture or file. */
@@ -439,11 +470,37 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         application.sync.writing = true
         onDispose { if (application.beforeNoteChanges === store) { application.beforeNoteChanges = {}; application.sync.writing = false } }
     }
+    // The page to draw on, and the picture it was opened from or last stored as.
+    var sketch by remember { mutableStateOf<Sketch?>(null) }
+    var drawn by remember { mutableStateOf<Attachment?>(null) }
+    var kept by remember { mutableStateOf(emptyList<Stroke>()) }
+    fun draw(att: Attachment?) {
+        if (sketch != null) return
+        panel = Panel.NONE
+        open.save(); open.rest()
+        if (att == null) { drawn = null; kept = emptyList(); sketch = Sketch(kept); return }
+        context.withFile(app.store, att) { file -> scope.launch {
+            val strokes = withContext(Dispatchers.IO) { readDrawing(file) } ?: return@launch context.openFile(app.store, att)
+            drawn = att; kept = strokes; sketch = Sketch(strokes)
+        } }
+    }
+    val now by rememberUpdatedState(open)
+    val keeping = remember { Mutex() }
+    var storing by remember { mutableStateOf<Job?>(null) }
+    /** Stores what is on the page, also when the app is left with it open. */
+    fun keepDrawing() {
+        val strokes = sketch?.strokes ?: return
+        storing = scope.launch { keeping.withLock { if (strokes !== kept) { drawn = now.putDrawing(drawn, strokes); kept = strokes } } }
+    }
+    SideEffect { open.onDraw = ::draw }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepDrawing() }
+    if (!note.trashed && app.prefs.penOpens) PenPulled { out -> if (out) draw(null) else if (sketch?.strokes?.isEmpty() == true && drawn == null) sketch = null }
     LaunchedEffect(open, app.store.fetched) { open.lookAgain() }
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { (context.applicationContext as App).player.pause(); open.save() }
     DisposableEffect(open) { onDispose { open.close() } }
     fun leave() {
+        storing?.takeIf { it.isActive }?.let { job -> scope.launch { job.join(); leave() }; return } // a drawing that was just finished
         open.endRecording()
         open.save()
         open.keyboard(false)
@@ -456,7 +513,9 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     }
     BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else leave() }
 
-    Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
+    val sketching = sketch
+    if (sketching != null) DrawPage(sketching, app.prefs) { keepDrawing(); sketch = null }
+    else Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place
             BackButton(place?.let { app.nameOf(it) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
@@ -482,7 +541,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         HorizontalDivider(color = c.line)
         Box(Modifier.weight(1f).clipToBounds()) {
             key(open) {
-                AndroidView({ open.view }, Modifier.fillMaxSize(), update = {
+                AndroidView({ (open.view.parent as? ViewGroup)?.removeView(open.view); open.view }, Modifier.fillMaxSize(), update = {
                     @SuppressLint("ClickableViewAccessibility")
                     val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
                     open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
@@ -502,13 +561,15 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
             Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
                 val s = open.state
                 val body = open.body
-                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
-                GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
-                GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
-                GlyphButton(R.drawable.ic_italic, stringResource(R.string.italic), on = Style.ITALIC in s.styles, tint = c.text) { body.start(); body.toggle(Style.ITALIC) }
-                GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
-                GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
-                GlyphButton(R.drawable.ic_type, stringResource(R.string.format), on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }
+                val fit = Modifier.weight(1f, fill = false) // narrower than usual where eight do not fit
+                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), fit, on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
+                GlyphButton(R.drawable.ic_signature, stringResource(R.string.draw), fit, tint = c.text) { draw(null) }
+                GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), fit, on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
+                GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), fit, on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
+                GlyphButton(R.drawable.ic_italic, stringResource(R.string.italic), fit, on = Style.ITALIC in s.styles, tint = c.text) { body.start(); body.toggle(Style.ITALIC) }
+                GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), fit, on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
+                GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), fit, on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
+                GlyphButton(R.drawable.ic_type, stringResource(R.string.format), fit, on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }
             }
         }
     }
@@ -532,6 +593,20 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
 
 /** A tool pressed before the text was touched works at its end. */
 private fun NoteEditText.start() { if (!hasFocus()) { requestFocus() } }
+
+/** Hears when a Samsung phone's pen is pulled out of it or put back. Samsung does not document this, so another phone, or a later one, may say nothing. */
+@Composable
+private fun PenPulled(onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val now by rememberUpdatedState(onChange)
+    LifecycleResumeEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { if (!isInitialStickyBroadcast && i.hasExtra("penInsert")) now(!i.getBooleanExtra("penInsert", true)) }
+        }
+        context.registerReceiver(receiver, IntentFilter("com.samsung.pen.INSERT"), Context.RECEIVER_EXPORTED)
+        onPauseOrDispose { context.unregisterReceiver(receiver) }
+    }
+}
 
 /** The phone's own camera app, which needs no permission here. It is allowed to write to the one file it is given. */
 private object Camera : TakePicture() {

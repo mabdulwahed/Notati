@@ -19,6 +19,8 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.mabdulwahed.notati.*
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.draw.DrawView
+import io.github.mabdulwahed.notati.draw.readDrawing
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.sameHtml
@@ -675,5 +677,56 @@ class ScreensTest {
         until("the failure") { app.sync.state != io.github.mabdulwahed.notati.sync.SyncState.SYNCING }
         rule.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
         shot("25 not synced")
+    }
+
+    private fun drawView(v: View = activity.window.decorView): DrawView? = v as? DrawView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { drawView(g.getChildAt(it)) } }
+    private fun sketchLine(vararg at: Pair<Float, Float>) = rule.waitForIdle().also { rule.runOnUiThread {
+        val v = drawView()!!
+        fun event(action: Int, p: Pair<Float, Float>, i: Int) = android.view.MotionEvent.obtain(0, 0, action, 1, arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_STYLUS }),
+            arrayOf(android.view.MotionEvent.PointerCoords().apply { x = p.first * v.width / 400; y = p.second * v.width / 400; pressure = .35f + .35f * kotlin.math.sin(i / 6f) }), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0).let { v.onTouchEvent(it) }
+        event(0, at.first(), 0); at.forEachIndexed { i, p -> event(2, p, i) }; event(1, at.last(), 0)
+    } }
+    private fun curve(n: Int, of: (Float) -> Pair<Float, Float>) = Array(n) { of(it / (n - 1f)) }
+
+    @Test fun `a drawing goes into the text, and a tap opens it again`() {
+        start(); openMeetings(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        shot("30 toolbar")
+        button("رسم").performClick(); shot("31 empty drawing")
+        val wave = { t: Float -> 40 + 300 * t to 90 + 30 * kotlin.math.sin(t * 25f) }
+        sketchLine(*curve(120, wave))
+        button("أحمر").performClick(); button("عريض").performClick()
+        sketchLine(*curve(90) { t -> 200 + 70 * kotlin.math.cos(t * 6.4f) to 230 + 50 * kotlin.math.sin(t * 6.4f) })
+        button("قلم تظليل").performClick()
+        sketchLine(*curve(30) { t -> 50 + 280 * t to 95f })
+        shot("32 drawing")
+        button("تحديد").performClick(); sketchLine(110f to 160f, 300f to 160f, 300f to 300f, 110f to 300f); shot("33 selected")
+        rule.onNodeWithText("تم").performClick()
+        val id = app.store.notes.single { it.title == "أسئلة لاجتماع الأحد" }.id
+        fun drawings() = app.store.note(id)!!.attachments.filter { it.isDrawing }
+        until("storing it") { drawings().size == 1 }
+        rule.runOnUiThread { app.prefs.chooseDark(true) }; assertNull(drawView()); shot("34 in the note")
+        val first = drawings().single()
+        assertEquals(3, readDrawing(app.store.fileOf(first))!!.size)
+        assertTrue(first.id in app.store.note(id)!!.body)
+
+        rule.runOnUiThread { editor()!!.onOpenPicture(first.id) }
+        until("opening it") { drawView() != null }
+        shot("35 again")
+        button("ممحاة").performClick(); sketchLine(20f to 90f, 380f to 90f)
+        // Leaving the app stores it as well.
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        until("storing it again") { drawings().singleOrNull()?.id.let { it != null && it != first.id } }
+        assertTrue(drawings().single().id in app.store.note(id)!!.body && first.id !in app.store.note(id)!!.body)
+    }
+
+    @Test fun `pulling the pen out of the phone opens a page to draw on`() {
+        org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build::class.java, "MANUFACTURER", "samsung")
+        fun pen(inside: Boolean) { app.sendBroadcast(Intent("com.samsung.pen.INSERT").putExtra("penInsert", inside)); shadowOf(Looper.getMainLooper()).idle(); rule.waitForIdle() }
+        start(); pen(false); assertNull(drawView())
+        openMeetings(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        pen(false); assertTrue(drawView() != null)
+        pen(true); assertNull("nothing was drawn", drawView())
+        rule.runOnUiThread { app.prefs.choosePenOpens(false) }; rule.waitForIdle()
+        pen(false); assertNull(drawView())
     }
 }

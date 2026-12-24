@@ -272,4 +272,25 @@
         <item quantity="many">%1$s ملفًا كبيرًا ينتظر Wi-Fi</item>
         <item quantity="other">%1$s ملف كبير ينتظر Wi-Fi</item>
     </plurals>
+
+    <!-- Drawing -->
+    <string name="draw">رسم</string>
+    <string name="drawing">رسم</string>
+    <string name="drawing_page">الرسم</string>
+    <string name="pen">قلم</string>
+    <string name="highlighter">قلم تظليل</string>
+    <string name="eraser">ممحاة</string>
+    <string name="select_part">تحديد</string>
+    <string name="thin">رفيع</string>
+    <string name="medium">متوسط</string>
+    <string name="thick">عريض</string>
+    <string name="finger_draws">الرسم بالإصبع</string>
+    <string name="draw_hint_pen">ارسم بالقلم، وحرّك الصفحة بإصبعك</string>
+    <string name="draw_hint_finger">ارسم بإصبعك، وحرّك الصفحة بإصبعين</string>
+    <string name="eraser_hint">مرّر على ما تريد مسحه</string>
+    <string name="select_hint">أحط بخط ما تريد نقله أو حذفه</string>
+    <string name="move_hint">اسحب الجزء المحدد لنقله</string>
+    <string name="pen_opens">فتح صفحة الرسم عند إخراج القلم</string>
+    <string name="pen_opens_what">عندما تكون داخل ملاحظة</string>
+    <string name="color_black">أسود</string>
 </resources>

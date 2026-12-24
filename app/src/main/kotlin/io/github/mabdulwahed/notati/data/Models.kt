@@ -76,6 +76,8 @@ data class Attachment(val json: JsonObject) {
     val mime get() = json.string("mime") ?: "application/octet-stream"
     val size get() = json["size"]?.jsonPrimitive?.longOrNull ?: 0
     val isPicture get() = type == "image"
+    /** Made here, and can be drawn on again. */
+    val isDrawing get() = json.flag("drawing")
     /** Where it is in OneDrive, or null. */
     val driveItemId get() = json.string("driveItemId")?.ifEmpty { null }
     val uploaded get() = json.flag("uploaded")

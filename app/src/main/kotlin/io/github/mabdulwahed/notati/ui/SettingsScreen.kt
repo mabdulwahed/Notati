@@ -3,6 +3,7 @@ package io.github.mabdulwahed.notati.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +85,12 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 SizeRow(stringResource(R.string.english_size), stringResource(R.string.english_sample), look.english, TextDirection.Ltr) { prefs.chooseText(prefs.text.copy(english = it)) }
             }
 
+            // Only Samsung's phones tell when their pen is pulled out.
+            if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+                GroupTitle(stringResource(R.string.drawing_page))
+                CardColumn { SwitchRow(R.drawable.ic_pen_line, stringResource(R.string.pen_opens), stringResource(R.string.pen_opens_what), prefs.penOpens, prefs::choosePenOpens) }
+            }
+
             GroupTitle(stringResource(R.string.backup))
             CardColumn {
                 MenuRow(R.drawable.ic_save, stringResource(R.string.backup_save), onClick = onSaveBackup)
@@ -137,17 +144,7 @@ private fun AccountCard(app: AppState) {
             Line()
             MenuRow(R.drawable.ic_cloud_sync, stringResource(R.string.sync_now), onClick = sync::sync)
             Line()
-            Row(
-                Modifier.fillMaxWidth().toggleable(app.prefs.wifiOnly, role = Role.Switch) { app.prefs.chooseWifiOnly(it); if (!it) sync.sync() }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
-                Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-            ) {
-                Glyph(R.drawable.ic_wifi, null, c.accent, 22.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.wifi_only), color = c.text, fontSize = 17.sp)
-                    Text(stringResource(R.string.wifi_only_what), color = c.muted, fontSize = 14.sp)
-                }
-                Switch(app.prefs.wifiOnly, null, colors = SwitchDefaults.colors(checkedTrackColor = c.fill, checkedThumbColor = c.onFill, uncheckedTrackColor = c.field, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.muted))
-            }
+            SwitchRow(R.drawable.ic_wifi, stringResource(R.string.wifi_only), stringResource(R.string.wifi_only_what), app.prefs.wifiOnly) { app.prefs.chooseWifiOnly(it); if (!it) sync.sync() }
             Line()
             MenuRow(R.drawable.ic_log_out, stringResource(R.string.sign_out), c.red) { leaving = true }
         }
@@ -179,6 +176,19 @@ private fun InfoRow(icon: Int, text: String, value: String, left: Boolean = fals
         Glyph(icon, null, c.accent, 22.dp)
         Text(text, Modifier.weight(1f), c.text, fontSize = 17.sp, maxLines = if (left) 1 else Int.MAX_VALUE, overflow = TextOverflow.MiddleEllipsis, style = if (left) fromSide() else LocalTextStyle.current)
         if (value.isNotEmpty()) Text(value, color = c.muted, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun SwitchRow(icon: Int, text: String, what: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val c = LocalColors.current
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 56.dp).padding(16.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Glyph(icon, null, c.accent, 22.dp)
+        Column(Modifier.weight(1f)) {
+            Text(text, color = c.text, fontSize = 17.sp)
+            Text(what, color = c.muted, fontSize = 14.sp)
+        }
+        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = c.fill, checkedThumbColor = c.onFill, uncheckedTrackColor = c.field, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.muted))
     }
 }
 

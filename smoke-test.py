@@ -243,12 +243,30 @@ def run(apk):
     wait_for('موضع التشغيل')
     shot('14-recording')
 
+    # A drawing, opened as if a pen were pulled out of the phone, and drawn with a finger.
+    adb('shell', 'am', 'broadcast', '-a', 'com.samsung.pen.INSERT', '--ez', 'penInsert', 'false')
+    wait_for('ممحاة')
+    if any('ارسم بالقلم' in t for t, _ in screen()):
+        tap('الرسم بالإصبع')
+    for line in ((200, 700, 850, 900), (850, 700, 200, 900)):
+        adb('shell', 'input', 'swipe', *map(str, line), '400')
+    shot('14-drawing')
+    tap('تم')
+    wait_for('الكلمات')
+    time.sleep(2)
+    shot('14-drawn')
+
     # The page of all files, and the app in English.
     for _ in range(5):
         if any('الإعدادات' in t for t, _ in screen()):
             break
         key('BACK')
     tap('الإعدادات')
+    # Not signed in here, so only that the page offers it, and that Microsoft's page can come back to the app.
+    wait_for('تسجيل الدخول بحساب Microsoft')
+    key('HOME')
+    adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-c', 'android.intent.category.BROWSABLE', '-d', 'msal21cf10f9-cacd-4c41-aad1-da6b54245403://auth?error=access_denied')
+    wait_for('تسجيل الدخول بحساب Microsoft')
     tap('English')
     wait_for('Appearance')
     shot('15-english')

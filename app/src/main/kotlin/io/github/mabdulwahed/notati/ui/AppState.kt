@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.draw.Tool
 import io.github.mabdulwahed.notati.sync.Syncer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -63,6 +64,31 @@ class Prefs(private val store: SharedPreferences) {
     var wifiOnly by mutableStateOf(store.getBoolean("wifiOnly", true))
         private set
     fun chooseWifiOnly(on: Boolean) { wifiOnly = on; store.edit { putBoolean("wifiOnly", on) } }
+
+    // ---- The drawing page: which colour and width each tool had last ----
+    var penColor by mutableIntStateOf(store.getInt("penColor", 0))
+        private set
+    var markerColor by mutableIntStateOf(store.getInt("markerColor", 0))
+        private set
+    var penWidth by mutableIntStateOf(store.getInt("penWidth", 1))
+        private set
+    var markerWidth by mutableIntStateOf(store.getInt("markerWidth", 1))
+        private set
+    var eraserWidth by mutableIntStateOf(store.getInt("eraserWidth", 1))
+        private set
+    /** Null until it is chosen: it depends on whether the phone has a pen. */
+    var fingerDraws by mutableStateOf(if (store.contains("fingerDraws")) store.getBoolean("fingerDraws", false) else null)
+        private set
+    /** Pulling the pen out of the phone opens a page to draw on. */
+    var penOpens by mutableStateOf(store.getBoolean("penOpens", true))
+        private set
+    fun chooseInk(marker: Boolean, i: Int) { if (marker) markerColor = i else penColor = i; store.edit { putInt(if (marker) "markerColor" else "penColor", i) } }
+    fun chooseWidth(tool: Tool, i: Int) {
+        val key = when (tool) { Tool.HIGHLIGHTER -> { markerWidth = i; "markerWidth" } Tool.ERASER -> { eraserWidth = i; "eraserWidth" } else -> { penWidth = i; "penWidth" } }
+        store.edit { putInt(key, i) }
+    }
+    fun chooseFinger(on: Boolean) { fingerDraws = on; store.edit { putBoolean("fingerDraws", on) } }
+    fun choosePenOpens(on: Boolean) { penOpens = on; store.edit { putBoolean("penOpens", on) } }
 
     fun nameInbox(name: String) { inboxName = name; store.edit { putString("inboxName", name) } }
     fun chooseInboxIcon(icon: String) { inboxIcon = icon; store.edit { putString("inboxIcon", icon) } }
