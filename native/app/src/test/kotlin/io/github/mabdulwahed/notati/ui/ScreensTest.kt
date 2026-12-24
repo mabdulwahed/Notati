@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.*
@@ -24,7 +25,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.Shadows.shadowOf
 import java.io.File
+import java.time.Duration
 
 /** Goes through the screens, and leaves pictures of them in build/screens. */
 @RunWith(RobolectricTestRunner::class)
@@ -93,6 +96,19 @@ class ScreensTest {
         shot("new")
         rule.onNodeWithText("الملاحظات").performClick()
         assertEquals(before, app.store.notes.size)
+    }
+
+    @Test fun `a note that is only looked at does not keep the phone busy`() {
+        start()
+        rule.onNodeWithContentDescription("ملاحظة جديدة").performClick()
+        rule.waitForIdle()
+        val body = editor()!!
+        rule.runOnUiThread { body.requestFocus() }
+        rule.waitForIdle()
+        var layouts = 0
+        rule.runOnUiThread { body.viewTreeObserver.addOnGlobalLayoutListener { layouts++ } }
+        repeat(30) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)) }
+        assertTrue("$layouts layouts in 3 seconds", layouts < 3)
     }
 
     @Test @Config(qualifiers = "ar-w400dp-h840dp-night-xhdpi")

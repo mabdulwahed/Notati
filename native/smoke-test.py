@@ -24,7 +24,11 @@ def shot(name):
 
 def screen():
     """The elements on screen as (text and description, bounds) pairs."""
-    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
+    # A dump that fails leaves the file of the one before it, which shows another page.
+    adb('shell', 'rm', '-f', '/sdcard/ui.xml')
+    said = subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/ui.xml'], capture_output=True, text=True)
+    if 'ERROR' in said.stdout + said.stderr:
+        print('uiautomator:', (said.stdout + said.stderr).strip(), flush=True)
     try:
         root = ET.fromstring(adb('exec-out', 'cat', '/sdcard/ui.xml', check=False))
     except ET.ParseError:
@@ -89,16 +93,26 @@ def run(apk):
     key('BACK')
 
     # A note with a title and tasks.
+    # An old uiautomator can't look at a page with a blinking cursor. There the keyboard stays away (see the workflow), so the tools
+    # do not move, and the note is looked at after going out of it and in again.
+    old = int(adb('shell', 'getprop', 'ro.build.version.sdk')) < 30
     tap('ملاحظة جديدة')
+    tasks = wait_for('قائمة مهام')
     tap('العنوان')
     write('smoketest')
     key('ENTER')
-    tap('قائمة مهام')
+    if not old:
+        tasks = wait_for('قائمة مهام')
+    tap_at((tasks[0] + tasks[2]) / 2, (tasks[1] + tasks[3]) / 2)
     write('one')
     key('ENTER')
     write('two')
     key('ENTER', 'DEL')  # an empty task becomes a plain line
     write('after')
+    if old:
+        shot('3-writing')
+        key('BACK')
+        tap('smoketest')
     x1, y1, x2, y2 = wait_for('one\ntwo\nafter')
     shot('3-tasks')
     density = int(re.findall(r'\d+', adb('shell', 'wm', 'density'))[-1]) / 160
@@ -106,9 +120,9 @@ def run(apk):
     wait_for('two\none\nafter')  # a finished task goes last
     shot('4-done')
     tap('التنسيق')
-    wait_for('عنوان كبير')
+    if not old:
+        wait_for('عنوان كبير')
     shot('5-format')
-    tap('إغلاق')
 
     # It is saved when the app goes to the background, though the note is still open.
     key('HOME')
@@ -129,7 +143,9 @@ def run(apk):
     if not any('notati-backup.zip' in t for t, _ in screen()):
         tap('Show roots')
         tap('Downloads')
-    tap('notati-backup.zip')
+        wait_for('notati-backup.zip')
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.startswith('notati-backup.zip'))  # not the button that previews it
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
     wait_for('تطابق نص الملاحظات كلها')
     shot('8-backup')
     tap('حسناً')
