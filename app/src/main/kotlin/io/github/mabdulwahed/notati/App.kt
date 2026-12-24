@@ -5,6 +5,7 @@ import android.content.Intent
 import io.github.mabdulwahed.notati.data.Microphone
 import io.github.mabdulwahed.notati.data.Player
 import io.github.mabdulwahed.notati.data.Recorder
+import io.github.mabdulwahed.notati.data.SAMPLE_ID
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
@@ -18,8 +19,11 @@ import io.github.mabdulwahed.notati.data.Store
 import io.github.mabdulwahed.notati.data.newKey
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.write
+import io.github.mabdulwahed.notati.sync.*
 import io.github.mabdulwahed.notati.ui.Prefs
+import io.github.mabdulwahed.notati.ui.inAppLanguage
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import java.io.File
 
 class App : Application() {
@@ -35,11 +39,27 @@ class App : Application() {
         }
     }
     val player by lazy { Player(this) }
+    private val network by lazy { PhoneNetwork(this) }
+    /** Lets the page of an open note store what was just written in it. */
+    var beforeNoteChanges: (String) -> Unit = {}
+    /** The app's folder in the cloud. Tests put another in its place. */
+    internal var drive: (Account) -> Drive = { OneDrive(it) }
+    val sync by lazy {
+        val account = Account(getSharedPreferences("auth", MODE_PRIVATE))
+        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }) {
+            Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }) { title ->
+                inAppLanguage(prefs.english).getString(R.string.conflict_copy, title).trim()
+            }
+        }
+    }
+    /** While the app is in view: now, every few minutes, and when the network is back. */
+    suspend fun syncInView() = network.watch(sync::connected) { while (true) { sync.sync(); delay(5 * 60_000) } }
+
     val store by lazy {
         val deviceId = settings.getString("deviceId", null) ?: newKey().also { settings.edit { putString("deviceId", it) } }
         val main = Handler(Looper.getMainLooper())
         Store(Room.databaseBuilder(this, NotesDatabase::class.java, "notati.db").build(), filesDir, deviceId) { main.post(it) }
-            .also { it.load { listOf(parseHtml(SAMPLE).write().let { (html, text) -> Note(title = SAMPLE_TITLE, body = html, text = text, deviceId = deviceId) }) } }
+            .also { it.load { listOf(parseHtml(SAMPLE).write().let { (html, text) -> Note(SAMPLE_ID, title = SAMPLE_TITLE, body = html, text = text, deviceId = deviceId) }) } }
     }
 }
 

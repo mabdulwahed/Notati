@@ -8,6 +8,7 @@ import kotlinx.serialization.json.*
 import java.time.Instant
 import java.util.UUID
 
+const val SAMPLE_ID = "00000000-0000-4000-8000-000000000001"
 fun newKey() = UUID.randomUUID().toString()
 fun now() = Instant.now().toString()
 
@@ -38,6 +39,8 @@ data class Note(
     val extra: JsonObject = JsonObject(emptyMap()),
 ) {
     val isEmpty get() = title.isBlank() && text.isBlank() && attachments.isEmpty()
+    /** The note every new phone starts with. It is not worth sending until it is changed. */
+    val isUntouchedSample get() = id == SAMPLE_ID && updatedAt == createdAt && !trashed
     val hasOpenTask get() = "data-checked=\"false\"" in body
 
     fun toJson() = buildJsonObject {
@@ -73,6 +76,12 @@ data class Attachment(val json: JsonObject) {
     val mime get() = json.string("mime") ?: "application/octet-stream"
     val size get() = json["size"]?.jsonPrimitive?.longOrNull ?: 0
     val isPicture get() = type == "image"
+    /** Where it is in OneDrive, or null. */
+    val driveItemId get() = json.string("driveItemId")?.ifEmpty { null }
+    val uploaded get() = json.flag("uploaded")
+    /** Waits for Wi-Fi, if that is chosen. */
+    val isLarge get() = type == "video" || size > 10 * 1024 * 1024
+    fun placed(itemId: String?) = Attachment(JsonObject(json + mapOf("uploaded" to JsonPrimitive(itemId != null), "driveItemId" to JsonPrimitive(itemId.orEmpty()))))
     val isSound get() = mime.startsWith("audio/")
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -31,6 +32,7 @@ import io.github.mabdulwahed.notati.data.Folder
 import io.github.mabdulwahed.notati.data.Label
 import io.github.mabdulwahed.notati.data.byName
 import io.github.mabdulwahed.notati.data.flatten
+import io.github.mabdulwahed.notati.sync.SyncState
 
 /** The folders, the labels, and the places that gather notes from all of them. */
 @Composable
@@ -58,7 +60,7 @@ fun HomeScreen(app: AppState) {
         Column {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(R.drawable.ic_ellipsis, stringResource(R.string.settings)) { app.open(Screen.Settings) }
-                GlyphButton(if (c.dark) R.drawable.ic_sun else R.drawable.ic_moon, stringResource(if (c.dark) R.string.light_mode else R.string.dark_mode)) { app.prefs.chooseDark(!c.dark) }
+                CloudButton(app)
                 Text(if (scrolled) stringResource(R.string.app_title) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 Row(
                     Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { newFolder = true }.padding(horizontal = 10.dp),
@@ -105,7 +107,7 @@ fun HomeScreen(app: AppState) {
 
                 item(key = "gap") { Spacer(Modifier.height(18.dp)) }
                 places(listOf(Triple(Place.Archive, R.drawable.ic_archive, R.string.archive), Triple(Place.Trash, R.drawable.ic_trash_2, R.string.trash)), counts, ::open)
-                item(key = "local") { Text(stringResource(R.string.local_only), Modifier.padding(8.dp, 18.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp) }
+                if (app.sync.state == SyncState.SIGNED_OUT) item(key = "local") { Text(stringResource(R.string.local_only), Modifier.padding(8.dp, 18.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp) }
             }
         }
         NewNoteButton(Modifier.align(Alignment.BottomEnd)) { app.newNote(null) }
@@ -116,6 +118,31 @@ fun HomeScreen(app: AppState) {
     if (inboxSheet) InboxSheet(app) { inboxSheet = false }
     folderSheet?.let { FolderSheet(app, it) { folderSheet = null } }
     labelSheet?.let { LabelSheet(app, it) { labelSheet = null } }
+}
+
+/** Shows how syncing stands, and syncs. */
+@Composable
+private fun CloudButton(app: AppState) {
+    val c = LocalColors.current
+    val context = LocalContext.current
+    val sync = app.sync
+    // What went wrong is said only to who asked.
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(sync.state) {
+        if (!asked || sync.state == SyncState.SYNCING) return@LaunchedEffect
+        asked = false
+        app.say(syncText(context, sync, app.prefs.wifiOnly))
+    }
+    val (icon, name) = when (sync.state) {
+        SyncState.SIGNED_OUT -> if (sync.expired) R.drawable.ic_cloud_alert to R.string.sign_in_again else R.drawable.ic_cloud to R.string.sync_is_off
+        SyncState.SYNCED -> R.drawable.ic_cloud_check to R.string.synced
+        SyncState.SYNCING -> R.drawable.ic_cloud_sync to R.string.syncing
+        SyncState.OFFLINE -> R.drawable.ic_cloud_off to R.string.sync_offline
+        SyncState.FAILED -> R.drawable.ic_cloud_alert to R.string.sync_failed
+    }
+    GlyphButton(icon, stringResource(name), tint = if (icon == R.drawable.ic_cloud_alert) c.red else if (icon == R.drawable.ic_cloud_off) c.muted else c.accent) {
+        if (sync.state == SyncState.SIGNED_OUT) app.open(Screen.Settings) else if (sync.state != SyncState.SYNCING) { asked = true; sync.sync() }
+    }
 }
 
 @Composable

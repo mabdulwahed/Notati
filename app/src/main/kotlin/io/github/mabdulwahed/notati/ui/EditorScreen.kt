@@ -247,9 +247,8 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     private fun play(att: Attachment) {
         if (recorder.noteId != null) return context.toast(R.string.recording) // it would be recorded too
-        if (!store.fileOf(att).exists()) return context.toast(R.string.file_missing)
         // Another app may play what the phone can't by itself.
-        if (!player.toggle(att.id, store.fileOf(att))) context.openFile(store, att)
+        context.withFile(store, att) { if (!player.toggle(att.id, it)) context.openFile(store, att) }
     }
 
     fun record() {
@@ -261,7 +260,12 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     fun endRecording() { if (recorder.noteId == id && !recorder.finish()) context.toast(R.string.record_empty) }
 
-    fun add(att: Attachment) { attachments = attachments + att; changes++ }
+    fun add(att: Attachment) {
+        attachments = attachments + att
+        changes++
+        // The files are at the end, which can be far below a long text.
+        view.postDelayed({ view.smoothScrollTo(0, view.getChildAt(0).height) }, 200)
+    }
 
     /** Asks for the menu of a picture or file. */
     var onHold: (Attachment) -> Unit = {}
@@ -283,7 +287,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         if (removed.isEmpty()) return
         val placed = doc.lines.mapNotNull { it.attachment }
         val back = removed.filter { it.id in placed }
-        if (back.isNotEmpty()) { removed -= back.toSet(); attachments = attachments + back }
+        if (back.isNotEmpty()) { removed -= back.toSet(); attachments = attachments + back.map { it.placed(null) } } // it may be gone from OneDrive
     }
 
     fun close() { player.pause(); save(); store.deleteFiles(removed) }
@@ -345,10 +349,20 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         keyboard(true)
     }
 
+    /** Pictures that were not here may be now. */
+    fun lookAgain() {
+        for (att in attachments) if (att.isPicture && cache[att.id] == null && loading.remove(att.id)) body.pictureReady(att.id)
+    }
+
+    private val arrival = store.arrivals[id]
+
     fun save() {
-        if (changes == saved) return
+        // Once the note was replaced from OneDrive, what is here is of the one before it, and was stored before that.
+        if (changes == saved || store.arrivals[id] != arrival) return
         saved = changes
         val before = app.current(id) ?: return
+        // Where a file is in OneDrive becomes known while the note is open.
+        attachments = attachments.map { a -> before.attachments.find { it.id == a.id } ?: a }
         var after = before.copy(title = title.text.toString(), attachments = attachments)
         var edited = after != before
         if (bodyChanged) {
@@ -378,9 +392,10 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val fresh = rememberSaveable { app.fresh?.id == id && app.store.note(id) == null }
     // In other colours the views are made again, from what was written until then.
     val last = remember { arrayOfNulls<OpenNote>(1) }
-    val open = remember(c, app.prefs.text) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
+    val open = remember(c, app.prefs.text, app.store.arrivals[id]) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
     // After a while in the background, an empty new note is gone.
-    LaunchedEffect(open == null) { if (open == null) app.back(me) }
+    val gone = open == null || note == null
+    LaunchedEffect(gone) { if (gone) app.back(me) }
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))
     if (fresh) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
@@ -417,6 +432,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         onDispose { if (recorder.intoOpenNote === into) recorder.intoOpenNote = null }
     }
 
+    DisposableEffect(open) {
+        val application = context.applicationContext as App
+        val store = { changed: String -> if (changed == id) open.save() }
+        application.beforeNoteChanges = store
+        application.sync.writing = true
+        onDispose { if (application.beforeNoteChanges === store) { application.beforeNoteChanges = {}; application.sync.writing = false } }
+    }
+    LaunchedEffect(open, app.store.fetched) { open.lookAgain() }
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { (context.applicationContext as App).player.pause(); open.save() }
     DisposableEffect(open) { onDispose { open.close() } }
@@ -458,11 +481,13 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         }
         HorizontalDivider(color = c.line)
         Box(Modifier.weight(1f).clipToBounds()) {
-            AndroidView({ open.view }, Modifier.fillMaxSize(), update = {
-                @SuppressLint("ClickableViewAccessibility")
-                val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
-                open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
-            })
+            key(open) {
+                AndroidView({ open.view }, Modifier.fillMaxSize(), update = {
+                    @SuppressLint("ClickableViewAccessibility")
+                    val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
+                    open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
+                })
+            }
         }
         if (!note.trashed) {
             if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }

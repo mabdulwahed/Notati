@@ -95,12 +95,10 @@
     <string name="new_folder">مجلد جديد</string>
     <string name="new_subfolder">مجلد فرعي جديد</string>
     <string name="new_label">وسم جديد</string>
-    <string name="dark_mode">الوضع الداكن</string>
-    <string name="light_mode">الوضع الفاتح</string>
     <string name="settings">الإعدادات</string>
     <string name="fold">طي المجلد</string>
     <string name="unfold">فتح المجلد</string>
-    <string name="local_only">ملاحظاتك محفوظة على هذا الهاتف فقط، دون مزامنة. احفظ نسخة احتياطية من الإعدادات.</string>
+    <string name="local_only">ملاحظاتك محفوظة على هذا الهاتف فقط. اضغط السحابة لمزامنتها مع OneDrive.</string>
     <string name="save_failed">لم يُحفظ آخر تعديل. تأكد من وجود مساحة على الهاتف.</string>
 
     <!-- Folders and labels -->
@@ -242,4 +240,36 @@
     <string name="about">حول التطبيق</string>
     <string name="version">الإصدار</string>
     <string name="font_licences">رخص الخطوط</string>
+
+    <!-- Sync -->
+    <string name="account">الحساب والمزامنة</string>
+    <string name="sign_in">تسجيل الدخول بحساب Microsoft</string>
+    <string name="sign_in_failed">تعذر تسجيل الدخول</string>
+    <string name="sign_in_again">سجّل الدخول من جديد</string>
+    <string name="sync_what">تُحفظ ملاحظاتك ومرفقاتها في مجلد خاص بنوتاتي في OneDrive، ولا يصل التطبيق إلى بقية ملفاتك هناك.</string>
+    <string name="sync_expired">انتهت صلاحية الدخول. سجّل الدخول من جديد لتستمر المزامنة، وملاحظاتك محفوظة على الهاتف.</string>
+    <string name="sync_now">زامن الآن</string>
+    <string name="sync_is_off">المزامنة متوقفة</string>
+    <string name="synced">تمت المزامنة</string>
+    <string name="syncing">تجري المزامنة…</string>
+    <string name="sync_offline">لا يوجد اتصال. ستُزامن ملاحظاتك عند عودته.</string>
+    <string name="sync_failed">تعذرت المزامنة</string>
+    <string name="sync_sending">يُرفع %1$s</string>
+    <string name="sync_last">آخر مزامنة: %1$s</string>
+    <string name="wifi_only">الملفات الكبيرة عبر Wi-Fi فقط</string>
+    <string name="wifi_only_what">الفيديو وما زاد على 10 م.ب</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="sign_out_confirm">هل تريد تسجيل الخروج؟</string>
+    <string name="sign_out_what">تتوقف المزامنة، وتبقى ملاحظاتك على الهاتف وفي OneDrive.</string>
+    <string name="conflict_copy">%1$s (نسخة متعارضة)</string>
+    <string name="file_coming">يُنزّل الملف من OneDrive…</string>
+    <string name="file_not_brought">تعذر تنزيل الملف. تأكد من الاتصال.</string>
+    <plurals name="wait_for_wifi">
+        <item quantity="zero">%1$s ملف ينتظر Wi-Fi</item>
+        <item quantity="one">ملف واحد كبير ينتظر Wi-Fi</item>
+        <item quantity="two">ملفان كبيران ينتظران Wi-Fi</item>
+        <item quantity="few">%1$s ملفات كبيرة تنتظر Wi-Fi</item>
+        <item quantity="many">%1$s ملفًا كبيرًا ينتظر Wi-Fi</item>
+        <item quantity="other">%1$s ملف كبير ينتظر Wi-Fi</item>
+    </plurals>
 </resources>

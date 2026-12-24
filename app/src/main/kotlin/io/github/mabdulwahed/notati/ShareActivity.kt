@@ -78,7 +78,7 @@ class ShareActivity : ComponentActivity() {
         if (shared.isEmpty) { say(getString(R.string.nothing_shared)); return finish() }
         setContent {
             val scope = rememberCoroutineScope()
-            val state = remember { AppState(this, app.store, app.prefs, app.previews, scope, listOf(Screen.Home)) }
+            val state = remember { AppState(this, app.store, app.prefs, app.previews, app.sync, scope, listOf(Screen.Home)) }
             NotatiTheme(app.prefs.dark ?: isSystemInDarkTheme(), app.prefs.text) {
                 if (app.store.loaded) ShareSheet(state, shared, saving, { if (!saving) finish() }) { title, folder -> save(state, shared, title, folder) }
             }
@@ -93,6 +93,7 @@ class ShareActivity : ComponentActivity() {
             val got = files.filterNotNull()
             if (got.isEmpty() && title.isBlank() && shared.text.isEmpty()) { say(getString(R.string.attach_failed)); return@launch finish() }
             val saved = runCatching { app.store.save(noteOf(title, shared.text, folderId, got)); app.store.written() }.isSuccess && !app.store.failed
+            if (saved) (application as App).sync.sync()
             val place = folderId?.let { app.nameOf(Place.InFolder(it)) } ?: app.inboxName
             say(when {
                 !saved -> getString(R.string.share_failed)

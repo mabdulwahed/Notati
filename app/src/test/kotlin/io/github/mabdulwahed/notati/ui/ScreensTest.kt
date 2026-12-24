@@ -638,4 +638,42 @@ class ScreensTest {
         rule.onNodeWithText(note.title).performClick()
         rule.waitForIdle(); Thread.sleep(500); shot("note-dark")
     }
+
+    /** Waits for work on other threads. */
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!done()) { rule.waitForIdle(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(5); check(System.currentTimeMillis() < end) { "$what did not happen" } }
+        rule.waitForIdle()
+    }
+
+    @Test fun `signing in syncs, the cloud shows how it stands, and an open note follows OneDrive`() {
+        val cloud = io.github.mabdulwahed.notati.sync.FakeDrive()
+        app.drive = { cloud }
+        start()
+        button("المزامنة متوقفة").performClick(); shot("22 signed out")
+        rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").performClick()
+        assertEquals("login.microsoftonline.com", shadowOf(activity).nextStartedActivity.data!!.host)
+        // As if the browser had come back
+        app.getSharedPreferences("auth", 0).edit().putString("refresh", "r").putString("access", "a").putLong("until", Long.MAX_VALUE).putString("id", "me").putString("email", "name@example.com").commit()
+        app.sync.sync()
+        until("syncing") { app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        assertEquals(5, cloud.files.values.count { it.path.startsWith("notes/") })
+        shot("23 signed in")
+        rule.onNodeWithText("الملفات الكبيرة عبر Wi-Fi فقط").performClick(); assertTrue(!app.prefs.wifiOnly)
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        until("the rest") { app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        shot("24 synced"); button("تمت المزامنة").assertExists()
+
+        val there = Note(newKey(), "ملاحظة مشتركة", "<p>نص</p>", "نص", "meet")
+        app.store.save(there)
+        openMeetings(); row("ملاحظة مشتركة").performClick(); rule.waitForIdle()
+        until("sending it") { cloud.files.values.any { there.id in it.path } && app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        cloud.write("notes/${there.id}.json", there.copy(body = "<p>كُتب من هاتف آخر</p>", text = "كُتب من هاتف آخر", updatedAt = Instant.now().plusSeconds(5).toString()).toJson(), null)
+        app.sync.sync()
+        until("the new text") { editor()?.text.toString().contains("هاتف آخر") }
+        cloud.offline = true; app.sync.sync()
+        until("the failure") { app.sync.state != io.github.mabdulwahed.notati.sync.SyncState.SYNCING }
+        rule.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
+        shot("25 not synced")
+    }
 }

@@ -1,5 +1,6 @@
 package io.github.mabdulwahed.notati.ui
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import io.github.mabdulwahed.notati.App
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Note
@@ -48,22 +50,25 @@ fun Context.uriFor(file: File): Uri = FileProvider.getUriForFile(this, "$package
 fun Context.toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 fun Context.start(intent: Intent) = try { startActivity(intent) } catch (e: ActivityNotFoundException) { toast(R.string.no_app) }
 
-private fun Context.uriOf(store: Store, att: Attachment): Uri? {
+/** Does `work` with the file, which may have to come from OneDrive first. */
+fun Context.withFile(store: Store, att: Attachment, work: (File) -> Unit) {
     val file = store.fileOf(att)
-    if (!file.exists()) { toast(R.string.file_missing); return null }
-    return uriFor(file)
+    if (file.exists()) return work(file)
+    val sync = (applicationContext as App).sync
+    if (!sync.has(att)) return toast(R.string.file_missing)
+    toast(R.string.file_coming)
+    sync.bring(att) { here -> if (!here) toast(R.string.file_not_brought) else if ((this as? Activity)?.isDestroyed != true) work(file) }
 }
 
-fun Context.shareFile(store: Store, att: Attachment) {
-    val uri = uriOf(store, att) ?: return
+fun Context.shareFile(store: Store, att: Attachment) = withFile(store, att) { file ->
+    val uri = uriFor(file)
     val send = Intent(Intent.ACTION_SEND).setType(att.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     send.clipData = ClipData.newRawUri(att.name, uri)
     start(Intent.createChooser(send, null))
 }
 
-fun Context.openFile(store: Store, att: Attachment) {
-    val uri = uriOf(store, att) ?: return
-    start(Intent(Intent.ACTION_VIEW).setDataAndType(uri, att.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+fun Context.openFile(store: Store, att: Attachment) = withFile(store, att) {
+    start(Intent(Intent.ACTION_VIEW).setDataAndType(uriFor(it), att.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }
 
 /** What a picture or file that was held down offers. */

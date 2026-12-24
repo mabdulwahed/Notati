@@ -315,7 +315,7 @@ private fun FileCount(files: Int) {
 fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
     val c = LocalColors.current
     val first = pictures.first()
-    val picture by produceState(thumbnails[first.id], first.id) {
+    val picture by produceState(thumbnails[first.id], first.id, app.store.fetched) {
         if (value == null) value = withContext(reading) { readPicture(app.store.fileOf(first), 480) }?.also { thumbnails.put(first.id, it) }
     }
     Box(modifier.background(c.field), Alignment.Center) {

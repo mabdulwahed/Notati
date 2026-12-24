@@ -1,6 +1,13 @@
 package io.github.mabdulwahed.notati.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.mabdulwahed.notati.sync.SyncState
+import io.github.mabdulwahed.notati.sync.Syncer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.background
@@ -42,6 +49,8 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
         }
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 24.dp)) {
             Text(stringResource(R.string.settings), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+
+            AccountCard(app)
 
             GroupTitle(stringResource(R.string.appearance))
             CardColumn {
@@ -110,16 +119,66 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
 }
 
 @Composable
+private fun AccountCard(app: AppState) {
+    val c = LocalColors.current
+    val context = LocalContext.current
+    val sync = app.sync
+    var leaving by remember { mutableStateOf(false) }
+    GroupTitle(stringResource(R.string.account))
+    CardColumn {
+        if (sync.state == SyncState.SIGNED_OUT) {
+            MenuRow(R.drawable.ic_log_in, stringResource(if (sync.expired) R.string.sign_in_again else R.string.sign_in)) {
+                // With this, the browser opens its page over the app and not as another app.
+                val page = Intent(Intent.ACTION_VIEW, sync.signInPage()).putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+                context.start(page)
+            }
+        } else {
+            InfoRow(R.drawable.ic_circle_user, sync.email, "", left = true)
+            Line()
+            MenuRow(R.drawable.ic_cloud_sync, stringResource(R.string.sync_now), onClick = sync::sync)
+            Line()
+            Row(
+                Modifier.fillMaxWidth().toggleable(app.prefs.wifiOnly, role = Role.Switch) { app.prefs.chooseWifiOnly(it); if (!it) sync.sync() }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+            ) {
+                Glyph(R.drawable.ic_wifi, null, c.accent, 22.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.wifi_only), color = c.text, fontSize = 17.sp)
+                    Text(stringResource(R.string.wifi_only_what), color = c.muted, fontSize = 14.sp)
+                }
+                Switch(app.prefs.wifiOnly, null, colors = SwitchDefaults.colors(checkedTrackColor = c.fill, checkedThumbColor = c.onFill, uncheckedTrackColor = c.field, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.muted))
+            }
+            Line()
+            MenuRow(R.drawable.ic_log_out, stringResource(R.string.sign_out), c.red) { leaving = true }
+        }
+    }
+    Text(syncText(context, sync, app.prefs.wifiOnly), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), if (sync.reason.isNotEmpty() || sync.expired) c.red else c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+    if (leaving) Confirm(stringResource(R.string.sign_out_confirm), stringResource(R.string.sign_out_what), stringResource(R.string.sign_out), { leaving = false }, sync::signOut)
+}
+
+/** How syncing stands, in full. */
+fun syncText(context: Context, sync: Syncer, wifiOnly: Boolean): String {
+    val now = when (sync.state) {
+        SyncState.SIGNED_OUT -> if (sync.reason.isNotEmpty()) context.getString(R.string.sign_in_failed) + "\n" + sync.reason else context.getString(if (sync.expired) R.string.sync_expired else R.string.sync_what)
+        SyncState.SYNCING -> sync.sending?.let { context.getString(R.string.sync_sending, it) } ?: context.getString(R.string.syncing)
+        SyncState.OFFLINE -> context.getString(R.string.sync_offline)
+        SyncState.FAILED -> context.getString(R.string.sync_failed) + "\n" + sync.reason
+        SyncState.SYNCED -> if (sync.last == null) "" else context.getString(R.string.sync_last, dateText(context, sync.last!!, false))
+    }
+    return if (sync.waiting > 0 && wifiOnly && sync.state != SyncState.SIGNED_OUT) now + "\n" + context.resources.getQuantityString(R.plurals.wait_for_wifi, sync.waiting, "${sync.waiting}") else now
+}
+
+@Composable
 private fun Line(start: Int = 52) = HorizontalDivider(Modifier.padding(start = start.dp), color = LocalColors.current.line)
 
 /** Something to know, not to press. */
 @Composable
-private fun InfoRow(icon: Int, text: String, value: String) {
+private fun InfoRow(icon: Int, text: String, value: String, left: Boolean = false) {
     val c = LocalColors.current
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Glyph(icon, null, c.accent, 22.dp)
-        Text(text, Modifier.weight(1f), c.text, fontSize = 17.sp)
-        Text(value, color = c.muted, fontSize = 16.sp)
+        Text(text, Modifier.weight(1f), c.text, fontSize = 17.sp, maxLines = if (left) 1 else Int.MAX_VALUE, overflow = TextOverflow.MiddleEllipsis, style = if (left) fromSide() else LocalTextStyle.current)
+        if (value.isNotEmpty()) Text(value, color = c.muted, fontSize = 16.sp)
     }
 }
 

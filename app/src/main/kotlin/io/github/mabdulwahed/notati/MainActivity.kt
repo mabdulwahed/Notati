@@ -1,6 +1,10 @@
 package io.github.mabdulwahed.notati
 
 import android.content.Context
+import android.content.Intent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.mabdulwahed.notati.ui.speak
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -52,10 +56,22 @@ class MainActivity : ComponentActivity() {
         speak((base.applicationContext as App).prefs.english)
     }
 
+    /** The browser comes back here from Microsoft's page. */
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); signedIn(intent) }
+    private fun signedIn(intent: Intent?) { intent?.data?.let((application as App).sync::returned) }
+
+    override fun onStop() {
+        super.onStop()
+        // After the open note is stored
+        window.decorView.post { (application as App).sync.sync() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as App
+        if (savedInstanceState == null) signedIn(intent)
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.syncInView() } }
         setContent {
             val dark = app.prefs.dark ?: isSystemInDarkTheme()
             LaunchedEffect(dark) {
@@ -78,7 +94,7 @@ private fun Screens(application: App) {
     val scope = rememberCoroutineScope()
     val store = application.store
     var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
-    val app = remember { AppState(context, store, application.prefs, application.previews, scope, kept) }
+    val app = remember { AppState(context, store, application.prefs, application.previews, application.sync, scope, kept) }
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
     LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }

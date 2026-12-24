@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.sync.Syncer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -57,6 +58,11 @@ class Prefs(private val store: SharedPreferences) {
         private set
     var inboxIcon by mutableStateOf(store.getString("inboxIcon", null))
         private set
+
+    /** Large files wait for Wi-Fi. */
+    var wifiOnly by mutableStateOf(store.getBoolean("wifiOnly", true))
+        private set
+    fun chooseWifiOnly(on: Boolean) { wifiOnly = on; store.edit { putBoolean("wifiOnly", on) } }
 
     fun nameInbox(name: String) { inboxName = name; store.edit { putString("inboxName", name) } }
     fun chooseInboxIcon(icon: String) { inboxIcon = icon; store.edit { putString("inboxIcon", icon) } }
@@ -112,7 +118,7 @@ sealed interface Screen {
 }
 
 @Stable
-class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, private val scope: CoroutineScope, stack: List<Screen>) {
+class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val sync: Syncer, private val scope: CoroutineScope, stack: List<Screen>) {
     var stack by mutableStateOf(stack)
         private set
     val snackbar = SnackbarHostState()
