@@ -62,6 +62,13 @@ def tap(text, seconds=40):
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
 
 
+def tap_save():
+    """The button of the window for shared things, whose title starts with the same word."""
+    wait_for('حفظ في نوتاتي')
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+
+
 def key(*names):
     for name in names:
         adb('shell', 'input', 'keyevent', name)
@@ -87,57 +94,12 @@ def backup():
         z.writestr('notati.json', json.dumps({'app': 'notati', 'format': 1, 'notes': notes, 'folders': [], 'labels': []}))
 
 
-def said(what):
-    print(what, [t.strip() for t, _ in screen() if t.strip()], flush=True)
-
-
-def pdf():
-    # A note made into a PDF, shared back into the app, and found by a word that only the PDF has.
-    tap('ملاحظة جديدة')
-    write('zebra')
-    key('ENTER')
-    write('offer giraffe')
-    tap('مشاركة')
-    said('CHOOSER')
-    tap('Notati')
-    said('SHARED')
-    tap('حفظ')
-    time.sleep(2)
-    for _ in range(4):
-        if any('بحث في الملاحظات' in t for t, _ in screen()):
-            break
-        key('BACK')
-    said('AFTER')
-    tap('بحث في الملاحظات')
-    write('giraffe')
-    wait_for('صفحة 1')
-    shot('16-search-pdf')
-
-
-def look():
-    adb('root', check=False)
-    time.sleep(4)
-    adb('wait-for-device')
-    d = f'/data/data/{APP}'
-    print('TREE', adb('shell', f'find {d}/files {d}/cache -type f | grep -v -i profile | head -50', check=False), flush=True)
-    print('TEXT', adb('shell', f'find {d} -name .text -exec cat {{}} +', check=False), flush=True)
-    print('PDF', adb('shell', f'base64 -w 0 {d}/cache/share/*.pdf', check=False), flush=True)
-    print('LOG', adb('shell', 'logcat -d | grep -i pdf | tail -30', check=False), flush=True)
-
-
 def run(apk):
     adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
     adb('install', apk)
     adb('logcat', '-c')
     launch(180)  # the emulator has only just booted
     shot('1-folders')
-    try:
-        pdf()
-    except AssertionError as e:
-        print('PDF FAILED', e, flush=True)
-    look()
-    adb('shell', 'am', 'force-stop', APP)
-    launch()
     tap('كل الملاحظات')
     tap('جرّب المحرر')
     wait_for('آخر تعديل')
@@ -230,8 +192,7 @@ def run(apk):
     wait_for('حفظ في نوتاتي')
     tap('smokefolder')
     shot('11-share')
-    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
-    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap_save()
     launch()
     wait_for('sharedpage')
     # The page's own title, read from the web. The network is no part of the test.
@@ -344,7 +305,25 @@ def run(apk):
     tap('العربية')
     wait_for('المظهر')
 
+    # A note made into a PDF, shared back into the app, and found by a word that only the PDF has.
     key('BACK')
+    tap('ملاحظة جديدة')
+    write('zebra')
+    key('ENTER')
+    write('offer giraffe')
+    tap('مشاركة')
+    tap('Notati')
+    tap_save()
+    time.sleep(2)
+    for _ in range(4):
+        if any('بحث في الملاحظات' in t for t, _ in screen()):
+            break
+        key('BACK')
+    tap('بحث في الملاحظات')
+    write('giraffe')
+    wait_for('صفحة 1')
+    shot('16-search-pdf')
+
     # The buttons for the home screen
     key('HOME')
     adb('shell', 'am', 'start', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity', '-a', f'{APP}.DRAW')
@@ -370,8 +349,11 @@ def run(apk):
     adb('shell', 'am', 'start', '-W', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity')
     time.sleep(3)
     shot('18-locked')
-    key('BACK')
-    wait_for('نوتاتي مقفل')
+    # The phone's own window for the code is over the page. The first press may only close the keyboard.
+    for _ in range(4):
+        if any('فتح القفل' in t for t, _ in screen()):
+            break
+        key('BACK')
     tap('فتح القفل')
     time.sleep(3)
     write('1234')
