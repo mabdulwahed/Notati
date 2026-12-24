@@ -547,6 +547,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         panel = if (panel == to) Panel.NONE else to
         open.keyboard(panel == Panel.NONE)
     }
+    // Without the keyboard nothing is written, so the cursor goes with it. It may only be away for another keyboard to come.
+    @OptIn(ExperimentalLayoutApi::class)
+    val keyboard = WindowInsets.isImeVisible
+    var hadKeyboard by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboard) {
+        if (hadKeyboard && !keyboard && panel == Panel.NONE && !link) { delay(500); open.rest() }
+        hadKeyboard = keyboard
+    }
     BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else leave() }
 
     val sketching = sketch
@@ -572,7 +580,6 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     leave()
                 }
             }
-            if (open.writing && !note.trashed) TextButton({ panel = Panel.NONE; open.rest() }) { Text(stringResource(R.string.done), color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
         HorizontalDivider(color = c.line)
         Box(Modifier.weight(1f).clipToBounds()) {

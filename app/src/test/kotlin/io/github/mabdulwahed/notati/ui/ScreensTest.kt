@@ -311,7 +311,6 @@ class ScreensTest {
         button("إغلاق").performClick()
         button("إرفاق").performClick()
         shot("attach")
-        rule.onNodeWithText("تم").performClick()
         rule.onNodeWithText("الوارد").performClick()
         val saved = app.store.note(sample.id)!!
         assertTrue(saved.body, saved.body.startsWith("<h2 dir=\"auto\">هذهXX"))
@@ -340,7 +339,7 @@ class ScreensTest {
         val new = app.store.notes.maxBy { it.updatedAt }
         assertEquals("نص" to "meet", new.text to new.folderId)
         row("نص").performClick(); rule.waitForIdle()
-        assertTrue("only a new note is opened for writing", !editor()!!.hasFocus() && rule.onAllNodesWithText("تم").fetchSemanticsNodes().isEmpty())
+        assertTrue("only a new note is opened for writing", !editor()!!.hasFocus())
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
 
         rule.onNodeWithText("نوتاتي", useUnmergedTree = true).performClick()
