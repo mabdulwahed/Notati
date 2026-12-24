@@ -120,6 +120,8 @@
     <string name="change_color">تغيير اللون</string>
     <string name="arrange">ترتيب المجلدات</string>
     <string name="arrange_hint">اسحب من المقبض لتغيير الترتيب.</string>
+    <string name="note_file">ملاحظة</string>
+    <string name="pdf_failed">تعذر إنشاء ملف PDF</string>
     <string name="move_to">نقل</string>
     <string name="move_folder">نقل «%1$s» إلى</string>
     <string name="no_parent">بدون مجلد أب</string>

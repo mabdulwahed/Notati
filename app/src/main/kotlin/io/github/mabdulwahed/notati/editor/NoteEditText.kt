@@ -76,6 +76,9 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     var readOnly = false
         set(value) { field = value; if (value) { keyListener = null; showSoftInputOnFocus = false; isCursorVisible = false } }
 
+    /** On paper a link can't be pressed, so its address is there whole, without a card. */
+    var plain = false
+
     /** Shown in an empty note. The text always ends with a line break of its own, so Android never shows a hint by itself. */
     var emptyHint = ""
 
@@ -405,7 +408,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         }
         whole = addressAtCursor()
         val sites = arrayOfNulls<MutableList<Mark>>(doc.lines.size)
-        for (m in doc.bareLinks) if (m != whole) {
+        if (!plain) for (m in doc.bareLinks) if (m != whole) {
             val i = doc.lineAt(m.start)
             if (doc.cardOf(i) == m) continue
             val from = doc.startOf(i)
@@ -491,7 +494,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             },
             picture = line.attachment, pictureVersion = pictureVersions[line.attachment] ?: 0,
             firstOfCode = line.kind == Kind.CODE && !line.joined, lastOfCode = line.kind == Kind.CODE && doc.lines.getOrNull(i + 1)?.joined != true,
-            card = doc.cardOf(i).let { it != null && it != whole },
+            card = !plain && doc.cardOf(i).let { it != null && it != whole },
         )
     }
 
@@ -598,20 +601,16 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
 
     private fun byPen(event: MotionEvent) = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
 
-    /** Android makes letters of what a pen writes on a text field. That is not wanted on a picture. */
-    private fun allowWriting(event: MotionEvent) { if (byPen(event)) isAutoHandwritingEnabled = pictureAt(event.x, event.y) == null }
-
-    private fun pictureAt(x: Float, y: Float): String? { pressedPicture = null; pressedLink = null; actionAt(x, y); return pressedPicture }
-
-    override fun onHoverEvent(event: MotionEvent): Boolean {
-        val (picture, link) = pressedPicture to pressedLink
-        allowWriting(event)
-        pressedPicture = picture; pressedLink = link
-        return super.onHoverEvent(event)
-    }
+    /**
+     * A pen that moves over a text field writes letters in it, and Android takes such a touch away from the field.
+     * It leaves only a disabled field alone: where `isAutoHandwritingEnabled` is off, it says that writing is not possible, and brings up the keyboard.
+     */
+    override fun isEnabled() = super.isEnabled() && !penOnPicture
+    private var penOnPicture = false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) penOnPicture = false
         if (held && event.actionMasked != MotionEvent.ACTION_DOWN) {
             // What is left of the touch would move the cursor and bring up the keyboard.
             if (event.actionMasked != MotionEvent.ACTION_UP) return true
@@ -621,13 +620,11 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             cancel.recycle()
             return true
         }
-        if (byPen(event)) android.util.Log.i("NotatiPen", "action ${event.actionMasked} at ${event.x},${event.y} penOn $penOn focus $isFocused keyboard ${rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())}")
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 held = false; downX = event.x; downY = event.y
-                allowWriting(event)
                 pressedPicture = null; pressedLink = null; pressed = actionAt(event.x, event.y)
-                android.util.Log.i("NotatiPen", "tool ${event.getToolType(0)} source ${event.source} at ${event.x},${event.y} picture $pressedPicture ${pressedPicture?.let(drawable)}")
+                penOnPicture = pressedPicture != null && byPen(event)
                 penOn = pressedPicture?.takeIf { byPen(event) && drawable(it) }
                 if (penOn != null) parent?.requestDisallowInterceptTouchEvent(true) // the page would scroll
             }

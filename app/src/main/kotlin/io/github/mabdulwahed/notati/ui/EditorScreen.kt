@@ -392,9 +392,11 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
     }
 
+    private var sharing: Job? = null
     fun share() {
-        val text = listOf(title.text.toString(), doc.text.replace(ATOM.toString(), "")).filter { it.isNotBlank() }.joinToString("\n\n")
-        context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        if (sharing?.isActive == true) return
+        keyboard(false)
+        sharing = scope.launch { context.sharePdf(app, title.text.toString(), doc, attachments) }
     }
 
     fun keyboard(show: Boolean) {
@@ -510,14 +512,13 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var drawn by remember { mutableStateOf<Attachment?>(null) }
     var kept by remember { mutableStateOf(emptyList<Stroke>()) }
     fun draw(att: Attachment?) {
-        android.util.Log.i("NotatiPen", "draw ${att?.id} open ${sketch != null}")
         if (sketch != null) return
         panel = Panel.NONE
         open.save(); open.rest()
         if (att == null) { drawn = null; kept = emptyList(); sketch = Sketch(kept); return }
         context.withFile(app.store, att) { file -> scope.launch {
-            val strokes = withContext(Dispatchers.IO) { readDrawing(file).also { android.util.Log.i("NotatiPen", "strokes ${it?.size} of ${file.length()}") } } ?: return@launch context.openFile(app.store, att)
-            android.util.Log.i("NotatiPen", "read ${strokes.size}"); drawn = att; kept = strokes; sketch = Sketch(strokes)
+            val strokes = withContext(Dispatchers.IO) { readDrawing(file) } ?: return@launch context.openFile(app.store, att)
+            drawn = att; kept = strokes; sketch = Sketch(strokes)
         } }
     }
     val now by rememberUpdatedState(open)

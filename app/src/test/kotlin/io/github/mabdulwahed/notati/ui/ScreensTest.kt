@@ -523,6 +523,23 @@ class ScreensTest {
         shot("taken")
     }
 
+    @Test fun `a note is laid out on pages`() {
+        start()
+        val url = "https://example.org/some/page"
+        val note = app.store.notes.first { it.title == SAMPLE_TITLE }
+        val long = parseHtml(note.body + "<p>$url</p>" + "<p>سطر طويل يمتد على عرض الصفحة كلها حتى ينزل إلى السطر الذي يليه، ثم يبدأ سطر جديد بعده.</p>".repeat(40)) { id -> note.attachments.any { it.id == id && it.isPicture } }
+        val pages = NotePages(app, true, note.title, long, listOf("عقد.pdf"), true) { android.graphics.Bitmap.createBitmap(400, 200, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xff88aacc.toInt()) } }
+        assertTrue("${pages.pages}", pages.pages.size in 2..4)
+        for (i in 0..1) {
+            val picture = android.graphics.Bitmap.createBitmap(NotePages.WIDTH * 2, NotePages.HEIGHT * 2, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
+            pages.draw(android.graphics.Canvas(picture).apply { scale(2f, 2f) }, i)
+            File("build/screens/pdf-$i.png").outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assertEquals(listOf(0..90, 90..190, 190..290, 290..300), pagesOf(listOf(50, 90, 300), 100))
+        assertEquals("عرض 1 2.pdf", fileNameOf("عرض 1/2", "x"))
+        assertEquals("x.pdf", fileNameOf(" ", "x"))
+    }
+
     @Test fun `a folder moves into another one and to the top`() {
         start()
         app.store.save(Folder("mine", "رحلات", icon = "plane")); rule.waitForIdle()
@@ -820,8 +837,8 @@ class ScreensTest {
                 arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y(e) }), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0))
         }
         pen(0 to 300f, 2 to 400f, 1 to 400f) { 20f }; rule.waitForIdle()
-        assertNull("in the text it still writes", drawView()); assertTrue(editor()!!.isAutoHandwritingEnabled)
-        pen(0 to 300f) { it.height / 2f }; assertTrue(!editor()!!.isAutoHandwritingEnabled)
+        assertNull("in the text it still writes", drawView()); assertTrue(editor()!!.isEnabled)
+        pen(0 to 300f) { it.height / 2f }; assertTrue(!editor()!!.isEnabled)
         pen(2 to 400f, 1 to 400f) { it.height / 2f }
         until("opening it") { drawView() != null }
         shot("35 again")
