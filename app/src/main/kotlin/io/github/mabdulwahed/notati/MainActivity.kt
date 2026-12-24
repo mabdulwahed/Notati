@@ -69,7 +69,7 @@ private fun Screens(application: App) {
     val scope = rememberCoroutineScope()
     val store = application.store
     var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
-    val app = remember { AppState(context, store, application.prefs, scope, kept) }
+    val app = remember { AppState(context, store, application.prefs, application.previews, scope, kept) }
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
     LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }

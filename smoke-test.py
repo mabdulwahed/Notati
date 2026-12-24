@@ -187,6 +187,13 @@ def run(apk):
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
     launch()
     wait_for('sharedpage')
+    # The page's own title, read from the web. The network is no part of the test.
+    try:
+        wait_for('Example Domain', seconds=20)
+        print('the link has a preview')
+    except AssertionError as e:
+        print('no preview of the link:', e)
+    shot('12-link')
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

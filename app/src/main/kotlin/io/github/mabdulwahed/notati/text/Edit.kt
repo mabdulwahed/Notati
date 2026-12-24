@@ -466,6 +466,15 @@ fun Doc.clearFormat(start: Int, end: Int): Doc {
     }
 }
 
+fun Doc.withoutPicture(id: String): Doc {
+    val i = lines.indexOfFirst { it.attachment == id }
+    if (i < 0) return this
+    val empty = replace(startOf(i), endOf(i), "").doc
+    // The empty line that is left goes too, unless it is the only one or starts a list item.
+    return if (i == 0 || empty.startsItem(i) || empty.lines.size != lines.size || empty.startOf(i) != empty.endOf(i)) empty
+    else Doc(empty.text.removeRange(empty.startOf(i) - 1, empty.startOf(i)), empty.lines.filterIndexed { n, _ -> n != i }, empty.marks.map { m -> if (m.start >= empty.startOf(i)) m.copy(start = m.start - 1, end = m.end - 1) else m }, empty.tail).tidy()
+}
+
 /** Puts pictures after the paragraph that holds the cursor, or in its place when it is empty, with a line to go on writing. */
 fun Doc.insertPictures(ids: List<String>, at: Int): Edited {
     val block = blockOf(lineAt(at))
@@ -505,6 +514,9 @@ internal fun Doc.findAddresses(): List<Mark> {
         else Mark(Style.LINK, start, end, url)
     }.toList()
 }
+
+/** The text without its web addresses, for a place that shows them in another way. */
+fun withoutAddresses(line: String) = if (ADDRESS.containsMatchIn(line)) ADDRESS.replace(line, " ").replace(Regex(" {2,}"), " ").trim() else line
 
 /** Makes a link of the web address that ends just before `at`, once something that is not part of it is typed after it. */
 fun Doc.linkBefore(at: Int): Doc {

@@ -176,6 +176,13 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         return Attachment(JsonObject(att.json + ("size" to JsonPrimitive(to.length()))))
     }
 
+    /** Removes files that were taken out of a note, except those another note has too. */
+    fun deleteFiles(list: List<Attachment>) {
+        val used = notes.flatMapTo(HashSet()) { n -> n.attachments.map { it.id } }
+        val gone = list.filter { it.id !in used }
+        if (gone.isNotEmpty()) write { for (att in gone) fileOf(att).parentFile!!.deleteRecursively() }
+    }
+
     internal fun copy(from: InputStream, to: File) {
         to.parentFile!!.mkdirs()
         val part = File(to.path + ".part")

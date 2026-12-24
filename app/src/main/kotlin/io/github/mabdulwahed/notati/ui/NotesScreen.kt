@@ -222,6 +222,12 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val contents = remember(note, words) { contentsOf(note, words) }
+    val links = remember(note.title, note.body) { linksOf(note) }
+    val page = links.firstOrNull()
+    LaunchedEffect(page) { app.previews.want(listOfNotNull(page)) }
+    val preview = page?.let { app.previews[it] }
+    // A note with nothing but a link is named after its page.
+    val named = contents.title.ifEmpty { preview?.title.orEmpty().ifEmpty { page?.host ?: note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) } }
     val labels = app.store.labels.filter { it.id in note.labels }
     val style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right)
     val done = contents.tasks.count { it.done }
@@ -235,8 +241,8 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     val text: @Composable (Modifier) -> Unit = { m -> Column(m.padding(16.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = if (small) Alignment.Top else Alignment.CenterVertically) {
             Text(
-                marked(contents.title.ifEmpty { note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) }, words), Modifier.weight(1f), c.text,
-                fontSize = sizeOf(contents.title, 17), fontWeight = FontWeight.SemiBold, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis, style = style,
+                marked(named, words), Modifier.weight(1f), c.text,
+                fontSize = sizeOf(named, 17), fontWeight = FontWeight.SemiBold, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis, style = style,
             )
             if (selected) Box(Modifier.padding(start = 8.dp).size(20.dp).background(c.fill, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_check, null, c.onFill, 14.dp) }
             if (note.pinned) Box(Modifier.padding(start = 8.dp)) { Glyph(R.drawable.ic_pin_filled, stringResource(R.string.pinned), c.accent, 16.dp) }
@@ -255,6 +261,7 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
             Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = sizeOf(task.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (task.done) TextDecoration.LineThrough else null)
         }
         if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)
+        if (page != null) LinkCard(page, preview, Modifier.padding(top = 4.dp), titled = contents.title.isNotEmpty(), more = links.size - 1, narrow = small)
         val folder = if (showFolder) app.store.folders.find { it.id == note.folderId } else null
         if (labels.isNotEmpty() || folder != null || (showFolder && note.archived)) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
             if (folder != null) Chip(folderIcon(folder.icon), folder.name, c.accent, c.soft)

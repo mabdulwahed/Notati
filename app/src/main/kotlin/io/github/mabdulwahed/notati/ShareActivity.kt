@@ -72,7 +72,7 @@ class ShareActivity : ComponentActivity() {
         if (shared.isEmpty) { say(getString(R.string.nothing_shared)); return finish() }
         setContent {
             val scope = rememberCoroutineScope()
-            val state = remember { AppState(this, app.store, app.prefs, scope, listOf(Screen.Home)) }
+            val state = remember { AppState(this, app.store, app.prefs, app.previews, scope, listOf(Screen.Home)) }
             NotatiTheme(app.prefs.dark ?: isSystemInDarkTheme(), app.prefs.text) {
                 if (app.store.loaded) ShareSheet(state, shared, saving, { if (!saving) finish() }) { title, folder -> save(state, shared, title, folder) }
             }

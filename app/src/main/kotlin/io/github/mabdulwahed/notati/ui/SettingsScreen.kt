@@ -72,7 +72,15 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
 
             GroupTitle(stringResource(R.string.storage))
             val bytes = remember(app.store.notes) { app.store.notes.flatMap { it.attachments }.distinctBy { it.id }.sumOf { it.size } }
-            CardColumn { InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), if (bytes == 0L) stringResource(R.string.no_attachments) else sizeText(context, bytes)) }
+            var previews by remember { mutableLongStateOf(app.previews.size()) }
+            CardColumn {
+                InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), if (bytes == 0L) stringResource(R.string.no_attachments) else sizeText(context, bytes))
+                if (previews > 0) {
+                    Line()
+                    // They are read again from the pages when they are needed.
+                    MenuRow(R.drawable.ic_globe, stringResource(R.string.clear_previews), value = sizeText(context, previews)) { app.previews.clear(); previews = 0 }
+                }
+            }
 
             GroupTitle(stringResource(R.string.about))
             CardColumn {

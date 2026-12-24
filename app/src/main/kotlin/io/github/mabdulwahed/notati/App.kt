@@ -7,15 +7,23 @@ import androidx.core.content.edit
 import androidx.room.Room
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.NotesDatabase
+import io.github.mabdulwahed.notati.data.Loaded
+import io.github.mabdulwahed.notati.data.Previews
+import io.github.mabdulwahed.notati.data.download
 import io.github.mabdulwahed.notati.data.Store
 import io.github.mabdulwahed.notati.data.newKey
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.write
 import io.github.mabdulwahed.notati.ui.Prefs
+import kotlinx.coroutines.MainScope
+import java.io.File
 
 class App : Application() {
     private val settings by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     val prefs by lazy { Prefs(settings) }
+    /** Reads a page on the web. Tests put another in its place. */
+    internal var loadPage: (String, Int) -> Loaded = ::download
+    val previews by lazy { Previews(File(cacheDir, "links"), MainScope()) { url, limit -> loadPage(url, limit) } }
     val store by lazy {
         val deviceId = settings.getString("deviceId", null) ?: newKey().also { settings.edit { putString("deviceId", it) } }
         val main = Handler(Looper.getMainLooper())

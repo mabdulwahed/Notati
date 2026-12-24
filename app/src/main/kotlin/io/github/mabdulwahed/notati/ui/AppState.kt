@@ -99,7 +99,7 @@ sealed interface Screen {
 }
 
 @Stable
-class AppState(val context: Context, val store: Store, val prefs: Prefs, private val scope: CoroutineScope, stack: List<Screen>) {
+class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, private val scope: CoroutineScope, stack: List<Screen>) {
     var stack by mutableStateOf(stack)
         private set
     val snackbar = SnackbarHostState()

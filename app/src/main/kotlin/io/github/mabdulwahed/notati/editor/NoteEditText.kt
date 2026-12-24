@@ -55,6 +55,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     var onState: (EditorState) -> Unit = {}
     var onOpenLink: (String) -> Unit = {}
     var onOpenPicture: (String) -> Unit = {}
+    var onHoldPicture: (String) -> Unit = {}
     /** The picture of an attachment, or null while it is not there yet. Call `pictureReady` when it is. */
     var pictureOf: (String) -> Bitmap? = { null }
 
@@ -469,6 +470,8 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     // ---- Taps on boxes, sections, links and pictures ----
 
     private var pressed: (() -> Unit)? = null
+    private var pressedPicture: String? = null
+    private var held = false
     private var downX = 0f
     private var downY = 0f
 
@@ -491,16 +494,35 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             else -> Unit
         }
         if (along < layout.getLineLeft(row) || along > layout.getLineRight(row)) return null
-        if (look.picture != null) return { onOpenPicture(look.picture) }
+        if (look.picture != null) { pressedPicture = look.picture; return { onOpenPicture(look.picture) } }
         val offset = layout.getOffsetForHorizontal(row, along)
         val link = (doc.marks + doc.addresses).firstOrNull { it.style == Style.LINK && it.start <= offset && it.end > offset } ?: return null
         return { onOpenLink(link.href!!) }
     }
 
+    /** A picture has a menu of its own. Android would select it as if it were a word. */
+    override fun performLongClick(): Boolean {
+        val picture = pressedPicture ?: return super.performLongClick()
+        pressed = null
+        held = true
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        onHoldPicture(picture)
+        return true
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (held && event.actionMasked != MotionEvent.ACTION_DOWN) {
+            // What is left of the touch would move the cursor and bring up the keyboard.
+            if (event.actionMasked != MotionEvent.ACTION_UP) return true
+            held = false
+            val cancel = MotionEvent.obtain(event).apply { setAction(MotionEvent.ACTION_CANCEL) }
+            super.onTouchEvent(cancel)
+            cancel.recycle()
+            return true
+        }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; pressed = actionAt(event.x, event.y) }
+            MotionEvent.ACTION_DOWN -> { held = false; pressedPicture = null; downX = event.x; downY = event.y; pressed = actionAt(event.x, event.y) }
             MotionEvent.ACTION_MOVE -> { val slop = ViewConfiguration.get(context).scaledTouchSlop; if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) pressed = null }
             MotionEvent.ACTION_UP -> {
                 val action = pressed

@@ -38,7 +38,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowToast
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
@@ -51,7 +53,10 @@ class ScreensTest {
     private lateinit var activity: ComponentActivity
     private fun activity(to: ComponentActivity) { activity = to }
 
+    private val pages = HashMap<String, Loaded>()
+
     @Before fun load() {
+        app.loadPage = { url, _ -> pages[url] ?: throw IOException("offline") }
         val until = System.currentTimeMillis() + 10_000
         while (!app.store.loaded && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
         val store = app.store
@@ -107,6 +112,64 @@ class ScreensTest {
         app.store.fileOf(note.attachments[0]).apply { parentFile!!.mkdirs(); outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         app.store.save(note)
         return note
+    }
+
+    @Test fun `a picture held down has a menu, and can be taken out and brought back`() {
+        val note = pictured()
+        val file = app.store.fileOf(note.attachments[0])
+        start(); openMeetings()
+        rule.onNodeWithText(note.title).performClick()
+        rule.waitForIdle(); Thread.sleep(500)
+        fun hold() {
+            val body = editor()!!
+            rule.runOnUiThread {
+                val line = body.layout.getLineForOffset(body.doc.startOf(body.doc.lines.indexOfFirst { it.attachment == "p" }))
+                val y = (body.layout.getLineTop(line) + body.layout.getLineBottom(line)) / 2f
+                val now = android.os.SystemClock.uptimeMillis()
+                fun send(action: Int, at: Long) = body.dispatchTouchEvent(android.view.MotionEvent.obtain(now, at, action, body.width / 2f, y, 0))
+                send(android.view.MotionEvent.ACTION_DOWN, now)
+                body.performLongClick()
+                send(android.view.MotionEvent.ACTION_UP, now + 900)
+            }
+            rule.waitForIdle()
+            assertEquals("nothing is selected", body.selectionStart, body.selectionEnd)
+        }
+        hold(); shot("picture-menu")
+        rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
+        assertTrue(editor()!!.doc.lines.none { it.attachment == "p" })
+        rule.runOnUiThread { editor()!!.undo() }
+        rule.waitForIdle()
+        assertTrue(editor()!!.doc.lines.any { it.attachment == "p" })
+        hold()
+        rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+        assertEquals(listOf("p2", "f"), app.store.note(note.id)!!.attachments.map { it.id })
+        val until = System.currentTimeMillis() + 5000
+        while (file.exists() && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
+        assertTrue("its file is gone", !file.exists())
+    }
+
+    @Test fun `a link shows the picture, title and site of its page`() {
+        val url = "https://www.example.com/long-address-of-an-article/?taid=6b2bf015ee45b30001cc564e&utm_campaign=trueanthem"
+        pages[url] = Loaded("""<html><head><title>x</title><meta property="og:title" content="I replaced one app &amp; never looked back"><meta property="og:image" content="/a.png"></head>""".toByteArray(), "text/html; charset=utf-8", url)
+        val picture = Bitmap.createBitmap(1200, 630, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(60, 110, 160)) }
+        pages["https://www.example.com/a.png"] = Loaded(ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), "image/png", url)
+        val html = url.replace("&", "&amp;")
+        app.store.save(listOf(
+            Note("link", "مقال للقراءة", "<p>أول سطر</p><p>$html</p><p>https://other.example.org/page</p>", "أول سطر\n$url\nhttps://other.example.org/page", "meet", createdAt = now(), updatedAt = now()),
+            Note("bare", "", "<p>$html</p>", url, "meet", createdAt = now(), updatedAt = now()),
+        ), touch = false)
+        start(); openMeetings()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("I replaced one app & never looked back").fetchSemanticsNodes().size == 2 }
+        Thread.sleep(300); shot("links")
+        rule.onAllNodesWithText("example.com").assertCountEquals(2)
+        rule.onAllNodesWithText("taid", substring = true).assertCountEquals(0)
+        button("عرض شبكي").performClick(); rule.waitForIdle(); Thread.sleep(500); shot("links-grid")
+        rule.onNodeWithText("مقال للقراءة").performClick(); rule.waitForIdle(); Thread.sleep(300)
+        shot("link-note")
+        rule.onNodeWithText("other.example.org").assertExists()
     }
 
     private fun share(intent: Intent) { ActivityScenario.launch<ShareActivity>(intent.setClass(app, ShareActivity::class.java)).onActivity { shared = it }; rule.waitForIdle() }

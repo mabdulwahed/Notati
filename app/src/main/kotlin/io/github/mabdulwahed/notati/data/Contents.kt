@@ -5,10 +5,14 @@ import io.github.mabdulwahed.notati.text.ListKind
 import io.github.mabdulwahed.notati.text.Tasks
 import io.github.mabdulwahed.notati.text.listKind
 import io.github.mabdulwahed.notati.text.parseHtml
+import io.github.mabdulwahed.notati.text.withoutAddresses
 
 data class Task(val done: Boolean, val text: String)
 
-/** What a list says about a note: a title, the text under it, and its tasks. A note with no title shows its first line in that place. */
+/**
+ * What a list says about a note: a title, the text under it, and its tasks. A note with no title shows its first line in that place.
+ * Web addresses are left out, as a card shows them under the text. A search looks for words in them too.
+ */
 data class Contents(val title: String, val text: String, val tasks: List<Task>)
 
 private const val BEFORE = 24
@@ -22,7 +26,7 @@ fun contentsOf(note: Note, words: List<String> = emptyList()): Contents {
             .map { Task(doc.lines[it].item!!.checked == true, doc.textOf(it).trim()) }.filter { it.text.isNotEmpty() }
         text = doc.lines.indices.filter { i -> doc.lines[i].path.none { it is Tasks } }.joinToString("\n") { doc.textOf(it) }
     }
-    val lines = text.replace(ATOM, ' ').lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val lines = text.replace(ATOM, ' ').lines().map { it.trim() }.map { if (words.isEmpty()) withoutAddresses(it) else it }.filter { it.isNotEmpty() }
     val out = when {
         note.title.isNotBlank() -> Contents(note.title, lines.joinToString(" "), tasks)
         lines.isEmpty() && tasks.isNotEmpty() -> Contents(tasks[0].text, "", tasks.drop(1))

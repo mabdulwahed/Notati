@@ -2,6 +2,7 @@ package io.github.mabdulwahed.notati.ui
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -31,6 +32,7 @@ import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Note
+import io.github.mabdulwahed.notati.data.linksOf
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.editor.EditorState
 import io.github.mabdulwahed.notati.editor.NoteEditText
@@ -128,10 +131,11 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         body.apply {
             startRtl = rtlOf(note.title)
             pictureOf = ::picture
-            onEdit = { this@OpenNote.doc = it; bodyChanged = true; changes++ }
+            onEdit = { this@OpenNote.doc = it; bodyChanged = true; bringBack(); changes++ }
             onState = { this@OpenNote.state = it }
             onOpenLink = { open(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
             onOpenPicture = { id -> attachments.find { it.id == id }?.let(::open) }
+            onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
             load(parseHtml(note.body, ::inText))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
             readOnly = note.trashed
@@ -151,7 +155,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Files() } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Links(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
@@ -192,6 +196,15 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
     }
 
+    /** The pages the text leads to. */
+    @Composable
+    private fun Links() {
+        val links = remember(doc) { linksOf(doc) }
+        if (links.isEmpty()) return
+        LaunchedEffect(links) { if (writing) delay(2000); app.previews.want(links) } // an address may still be being typed
+        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) { for (l in links) LinkCard(l, app.previews[l]) { open(Intent(Intent.ACTION_VIEW, Uri.parse(l.url))) } }
+    }
+
     @Composable
     private fun Files() {
         val c = LocalColors.current
@@ -204,7 +217,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
                 Text(stringResource(R.string.files), color = c.muted, fontSize = 15.sp)
             }
             for (att in files) Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).clickable { open(att) }.padding(12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).combinedClickable(onLongClick = { hold(att) }) { open(att) }.padding(12.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(40.dp).background(c.soft, RoundedCornerShape(10.dp)), Alignment.Center) {
@@ -217,6 +230,30 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             }
         }
     }
+
+    /** Asks for the menu of a picture or file. */
+    var onHold: (Attachment) -> Unit = {}
+    private fun hold(att: Attachment) { if (!readOnly) onHold(att) }
+
+    /** Taken out of the note while it is open. Undoing brings a picture back into the text, and it is there again. */
+    private val removed = ArrayList<Attachment>()
+
+    fun remove(att: Attachment) {
+        removed += att
+        attachments = attachments.filter { it.id != att.id }
+        val line = doc.lines.indexOfFirst { it.attachment == att.id }
+        if (line >= 0) body.change { d, _, _ -> d.withoutPicture(att.id) }
+        changes++
+    }
+
+    private fun bringBack() {
+        if (removed.isEmpty()) return
+        val placed = doc.lines.mapNotNull { it.attachment }
+        val back = removed.filter { it.id in placed }
+        if (back.isNotEmpty()) { removed -= back.toSet(); attachments = attachments + back }
+    }
+
+    fun close() { save(); store.deleteFiles(removed) }
 
     private fun picture(id: String): Bitmap? {
         cache[id]?.let { return it }
@@ -231,10 +268,21 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         return null
     }
 
-    private fun open(att: Attachment) {
+    private fun uriOf(att: Attachment): Uri? {
         val file = store.fileOf(att)
-        if (!file.exists()) return say(R.string.file_missing)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        if (!file.exists()) { say(R.string.file_missing); return null }
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    }
+
+    fun share(att: Attachment) {
+        val uri = uriOf(att) ?: return
+        val send = Intent(Intent.ACTION_SEND).setType(att.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(att.name, uri)
+        open(Intent.createChooser(send, null))
+    }
+
+    fun open(att: Attachment) {
+        val uri = uriOf(att) ?: return
         open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, att.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
@@ -316,13 +364,16 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var panel by remember { mutableStateOf(Panel.NONE) }
     var labels by remember { mutableStateOf(false) }
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
+    var held by remember { mutableStateOf<Attachment?>(null) }
+    var removing by remember { mutableStateOf<Attachment?>(null) }
+    SideEffect { open.onHold = { held = it } }
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
 
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { open.save() }
-    DisposableEffect(open) { onDispose { open.save() } }
+    DisposableEffect(open) { onDispose { open.close() } }
     fun leave() {
         open.save()
         open.keyboard(false)
@@ -387,6 +438,18 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     }
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
+    held?.let { att ->
+        Sheet(att.name, { held = null }) {
+            CardColumn {
+                MenuRow(R.drawable.ic_folder_open, stringResource(R.string.open)) { held = null; open.open(att) }
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                MenuRow(R.drawable.ic_share, stringResource(R.string.share)) { held = null; open.share(att) }
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                MenuRow(R.drawable.ic_trash_2, stringResource(R.string.remove_attachment), c.red) { held = null; removing = att }
+            }
+        }
+    }
+    removing?.let { att -> Confirm(stringResource(if (att.isPicture) R.string.remove_picture_confirm else R.string.remove_file_confirm), null, stringResource(R.string.delete), { removing = null }) { open.remove(att) } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false

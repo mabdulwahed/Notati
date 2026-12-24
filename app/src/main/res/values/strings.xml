@@ -21,6 +21,10 @@
     <string name="counts">الكلمات: %1$s • الأحرف: %2$s</string>
     <string name="picture_in_note">صورة في الملاحظة</string>
     <string name="a_label">وسم</string>
+    <string name="open">فتح</string>
+    <string name="remove_attachment">حذف من الملاحظة</string>
+    <string name="remove_picture_confirm">حذف هذه الصورة من الملاحظة؟</string>
+    <string name="remove_file_confirm">حذف هذا الملف من الملاحظة؟</string>
     <string name="add_label">إضافة وسم</string>
     <string name="labels_recent">آخر ما استعملته</string>
     <string name="labels_other">بقية الوسوم</string>
@@ -212,6 +216,7 @@
     <string name="storage">المرفقات والتخزين</string>
     <string name="attachments_size">المرفقات على الهاتف</string>
     <string name="no_attachments">لا توجد</string>
+    <string name="clear_previews">مسح معاينات الروابط</string>
     <string name="backup">النسخ الاحتياطي</string>
     <string name="about">حول التطبيق</string>
     <string name="version">الإصدار</string>
