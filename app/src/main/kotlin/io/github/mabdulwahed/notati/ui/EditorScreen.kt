@@ -156,6 +156,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             onState = { this@OpenNote.state = it }
             onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
             onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> if (att.isDrawing && !this@OpenNote.readOnly) onDraw(att) else context.openFile(store, att) } }
+            drawable = { id -> !this@OpenNote.readOnly && attachments.any { it.id == id && it.isDrawing } }
             onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
             load(parseHtml(note.body, ::inText))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)

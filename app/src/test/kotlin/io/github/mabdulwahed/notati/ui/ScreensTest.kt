@@ -709,7 +709,16 @@ class ScreensTest {
         assertEquals(3, readDrawing(app.store.fileOf(first))!!.size)
         assertTrue(first.id in app.store.note(id)!!.body)
 
-        rule.runOnUiThread { editor()!!.onOpenPicture(first.id) }
+        // A pen that draws on it goes on with the drawing. Android would make letters of it.
+        fun pen(vararg at: Pair<Int, Float>, y: (NoteEditText) -> Float) = rule.runOnUiThread {
+            val e = editor()!!
+            for ((action, x) in at) e.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 0, action, 1, arrayOf(android.view.MotionEvent.PointerProperties().apply { this.id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_STYLUS }),
+                arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x = x; this.y = y(e) }), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0))
+        }
+        pen(0 to 300f, 2 to 400f, 1 to 400f) { 20f }; rule.waitForIdle()
+        assertNull("in the text it still writes", drawView()); assertTrue(editor()!!.isAutoHandwritingEnabled)
+        pen(0 to 300f) { it.height / 2f }; assertTrue(!editor()!!.isAutoHandwritingEnabled)
+        pen(2 to 400f, 1 to 400f) { it.height / 2f }
         until("opening it") { drawView() != null }
         shot("35 again")
         button("ممحاة").performClick(); sketchLine(20f to 90f, 380f to 90f)

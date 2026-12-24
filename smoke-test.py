@@ -256,6 +256,22 @@ def run(apk):
     time.sleep(2)
     shot('14-drawn')
 
+    # In a note of its own, a pen on the drawing goes on with it, where Android would write letters in the note.
+    key('BACK')
+    tap('ملاحظة جديدة')
+    tap('رسم')
+    wait_for('ممحاة')
+    for line in ((200, 700, 850, 1000), (850, 700, 200, 1000)):
+        adb('shell', 'input', 'swipe', *map(str, line), '400')
+    tap('تم')
+    wait_for('الكلمات: 0')
+    time.sleep(2)
+    shot('14-drawn-alone')
+    adb('shell', 'input', 'stylus', 'swipe', '400', '760', '700', '840', '300')
+    wait_for('ممحاة')
+    tap('تم')
+    wait_for('الكلمات: 0')
+
     # The page of all files, and the app in English.
     for _ in range(5):
         if any('الإعدادات' in t for t, _ in screen()):

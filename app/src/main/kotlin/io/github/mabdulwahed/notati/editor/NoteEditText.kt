@@ -55,6 +55,8 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     var onState: (EditorState) -> Unit = {}
     var onOpenLink: (String) -> Unit = {}
     var onOpenPicture: (String) -> Unit = {}
+    /** Whether a pen that moves over this picture wants to draw on it. */
+    var drawable: (String) -> Boolean = { false }
     var onHoldPicture: (String) -> Unit = {}
     /** The picture of an attachment, or null while it is not there yet. Call `pictureReady` when it is. */
     var pictureOf: (String) -> Bitmap? = { null }
@@ -503,6 +505,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     private var pressed: (() -> Unit)? = null
     private var pressedPicture: String? = null
     private var held = false
+    private var penOn: String? = null
     private var downX = 0f
     private var downY = 0f
 
@@ -549,6 +552,20 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         return true
     }
 
+    private fun byPen(event: MotionEvent) = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+
+    /** Android makes letters of what a pen writes on a text field. That is not wanted on a picture. */
+    private fun allowWriting(event: MotionEvent) { if (byPen(event)) isAutoHandwritingEnabled = pictureAt(event.x, event.y) == null }
+
+    private fun pictureAt(x: Float, y: Float): String? { pressedPicture = null; actionAt(x, y); return pressedPicture }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        val before = pressedPicture
+        allowWriting(event)
+        pressedPicture = before
+        return super.onHoverEvent(event)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (held && event.actionMasked != MotionEvent.ACTION_DOWN) {
@@ -561,8 +578,17 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             return true
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { held = false; pressedPicture = null; downX = event.x; downY = event.y; pressed = actionAt(event.x, event.y) }
-            MotionEvent.ACTION_MOVE -> { val slop = ViewConfiguration.get(context).scaledTouchSlop; if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) pressed = null }
+            MotionEvent.ACTION_DOWN -> {
+                held = false; downX = event.x; downY = event.y
+                allowWriting(event)
+                pressedPicture = null; pressed = actionAt(event.x, event.y)
+                penOn = pressedPicture?.takeIf { byPen(event) && drawable(it) }
+                if (penOn != null) parent?.requestDisallowInterceptTouchEvent(true) // the page would scroll
+            }
+            MotionEvent.ACTION_MOVE -> { val slop = ViewConfiguration.get(context).scaledTouchSlop; if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) {
+                pressed = null
+                penOn?.let { penOn = null; held = true; cancelLongPress(); onOpenPicture(it); return true }
+            } }
             MotionEvent.ACTION_UP -> {
                 val action = pressed
                 pressed = null
