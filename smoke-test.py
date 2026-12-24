@@ -174,6 +174,7 @@ def run(apk):
     wait_for('ملاحظات أُضيفت: 1')
     shot('10-backup')
     tap('حسناً')
+    key('BACK')  # from the settings
     tap('كل الملاحظات')
     wait_for('frombackup')
 
