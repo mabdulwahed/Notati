@@ -1,5 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -71,13 +73,15 @@ fun GroupTitle(text: String, @DrawableRes icon: Int? = null) = Row(Modifier.padd
 fun IconTile(@DrawableRes icon: Int, tint: Color = LocalColors.current.accent, back: Color = LocalColors.current.soft) =
     Box(Modifier.size(32.dp).background(back, RoundedCornerShape(9.dp)), Alignment.Center) { Glyph(icon, null, tint, 20.dp) }
 
+/** `leads` marks a row that opens a page. */
 @Composable
-fun MenuRow(@DrawableRes icon: Int, text: String, tint: Color = LocalColors.current.accent, value: String? = null, onClick: () -> Unit) {
+fun MenuRow(@DrawableRes icon: Int, text: String, tint: Color = LocalColors.current.accent, value: String? = null, leads: Boolean = false, onClick: () -> Unit) {
     val c = LocalColors.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Glyph(icon, null, tint, 22.dp)
         Text(text, Modifier.weight(1f), if (tint == c.red) c.red else c.text, fontSize = 17.sp)
         if (value != null) Text(value, color = c.muted, fontSize = 15.sp)
+        if (leads) Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)
     }
 }
 
@@ -89,7 +93,7 @@ fun CardColumn(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fi
 fun Sheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = LocalColors.current.page) {
     AsOnPage {
         Column(Modifier.fillMaxWidth().padding(18.dp, 0.dp, 18.dp, 18.dp).imePadding()) {
-            if (title != null) Text(title, Modifier.padding(bottom = 14.dp).semantics { heading() }, LocalColors.current.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl))
+            if (title != null) Text(title, Modifier.padding(bottom = 14.dp).semantics { heading() }, LocalColors.current.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, style = LocalTextStyle.current.copy(textDirection = byContent()))
             content()
         }
     }
@@ -126,16 +130,23 @@ fun marked(text: String, words: List<String>): AnnotatedString {
 
 private val arabic: Locale = Locale.forLanguageTag("ar-u-nu-latn")
 
+/** The arrow of a row or button that leads on to another page. */
+@Composable
+fun onwards() = if (LocalLayoutDirection.current == LayoutDirection.Rtl) R.drawable.ic_chevron_left else R.drawable.ic_chevron_right
+@Composable
+fun backwards() = if (LocalLayoutDirection.current == LayoutDirection.Rtl) R.drawable.ic_chevron_right else R.drawable.ic_chevron_left
+
 /** `short` is for lists: the time today, then yesterday, the day of the week, and the date. */
 fun dateText(context: Context, iso: String, short: Boolean): String {
     val at = runCatching { Instant.parse(iso) }.getOrNull()?.atZone(ZoneId.systemDefault()) ?: return ""
-    val time = at.format(DateTimeFormatter.ofPattern("h:mm a", arabic))
+    val locale = if (context.resources.getBoolean(R.bool.rtl)) arabic else Locale.ENGLISH
+    val time = at.format(DateTimeFormatter.ofPattern("h:mm a", locale))
     val today = LocalDate.now()
     return when (at.toLocalDate()) {
         today -> if (short) time else context.getString(R.string.today, time)
         today.minusDays(1) -> if (short) context.getString(R.string.yesterday_short) else context.getString(R.string.yesterday, time)
-        else -> if (short && at.toLocalDate().isAfter(today.minusDays(7)) && at.toLocalDate().isBefore(today)) at.format(DateTimeFormatter.ofPattern("EEEE", arabic))
-        else at.format(DateTimeFormatter.ofPattern(if (at.year == today.year) "d MMMM" else "d MMMM yyyy", arabic)) + if (short) "" else "، $time"
+        else -> if (short && at.toLocalDate().isAfter(today.minusDays(7)) && at.toLocalDate().isBefore(today)) at.format(DateTimeFormatter.ofPattern("EEEE", locale))
+        else at.format(DateTimeFormatter.ofPattern(if (at.year == today.year) "d MMMM" else "d MMMM yyyy", locale)).let { if (short) it else context.getString(R.string.date_time, it, time) }
     }
 }
 

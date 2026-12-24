@@ -72,7 +72,7 @@ fun NotesScreen(app: AppState, place: Place) {
         Column {
             if (chosen.isNotEmpty()) SelectionBar(app, chosen, place == Place.Trash) { selected = emptySet() }
             else Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BackButton(path.lastOrNull()?.name ?: stringResource(R.string.app_name), Modifier.weight(1f)) { app.back(Screen.Notes(place)) }
+                BackButton(path.lastOrNull()?.name ?: stringResource(R.string.app_title), Modifier.weight(1f)) { app.back(Screen.Notes(place)) }
                 if (place is Place.InFolder) GlyphButton(R.drawable.ic_folder_plus, stringResource(R.string.new_subfolder)) { newFolder = true }
                 GlyphButton(if (grid) R.drawable.ic_list else R.drawable.ic_layout_grid, stringResource(if (grid) R.string.list_view else R.string.grid_view)) { app.prefs.toggleGrid(place.key) }
                 SortButton(app.prefs)
@@ -80,7 +80,7 @@ fun NotesScreen(app: AppState, place: Place) {
             val header: @Composable () -> Unit = {
                 Column {
                     if (path.isNotEmpty()) PathLine(app, path, name)
-                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right))
+                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, style = fromSide())
                     if (place == Place.Trash) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.trash_hint), Modifier.weight(1f), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
                         if (notes.isNotEmpty()) TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.trash_clear), color = c.red, fontSize = 16.sp) }
@@ -145,7 +145,7 @@ fun BackButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit)
     val c = LocalColors.current
     Box(modifier) {
         Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.ic_chevron_right, null, c.accent, 28.dp)
+            Glyph(backwards(), null, c.accent, 28.dp)
             Text(text, color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -157,9 +157,9 @@ private fun PathLine(app: AppState, path: List<Folder>, name: String) {
     FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
         @Composable fun part(text: String, onClick: () -> Unit) {
             Text(text, Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(4.dp, 6.dp), c.muted, fontSize = 14.sp)
-            Glyph(R.drawable.ic_chevron_left, null, c.muted, 14.dp)
+            Glyph(onwards(), null, c.muted, 14.dp)
         }
-        part(stringResource(R.string.app_name)) { app.home() }
+        part(stringResource(R.string.app_title)) { app.home() }
         for (f in path) part(f.name) { app.open(Screen.Notes(Place.InFolder(f.id))) }
         Text(name, Modifier.padding(4.dp, 6.dp), c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -244,7 +244,7 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     // A note with nothing but a link is named after its page.
     val named = contents.title.ifEmpty { preview?.title.orEmpty().ifEmpty { page?.host ?: note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) } }
     val labels = app.store.labels.filter { it.id in note.labels }
-    val style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right)
+    val style = fromSide()
     val done = contents.tasks.count { it.done }
     val pictures = note.attachments.filter { it.isPicture }
     val others = note.attachments.size - pictures.size
@@ -269,11 +269,11 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(date, color = c.muted, fontSize = 15.sp, maxLines = 1)
             // A text far into a long note is not laid out for one line.
-            Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = sizeOf(contents.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = sizeOf(contents.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
         }
         for (task in contents.tasks.take(TASKS_SHOWN)) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Box(Modifier.size(18.dp).then(if (task.done) Modifier.background(c.fill, CircleShape) else Modifier.border(1.5.dp, c.muted, CircleShape)), Alignment.Center) { if (task.done) Glyph(R.drawable.ic_check, null, c.onFill, 12.dp) }
-            Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = sizeOf(task.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (task.done) TextDecoration.LineThrough else null)
+            Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = sizeOf(task.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, textDecoration = if (task.done) TextDecoration.LineThrough else null)
         }
         if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)
         if (page != null) LinkCard(page, preview, Modifier.padding(top = 4.dp), titled = contents.title.isNotEmpty(), more = links.size - 1, narrow = small)
@@ -312,7 +312,7 @@ private fun FileCount(files: Int) {
 
 /** The first picture of a note, and how many more it has. */
 @Composable
-private fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
+fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
     val c = LocalColors.current
     val first = pictures.first()
     val picture by produceState(thumbnails[first.id], first.id) {

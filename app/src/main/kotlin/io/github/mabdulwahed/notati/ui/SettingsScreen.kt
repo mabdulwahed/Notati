@@ -1,5 +1,8 @@
 package io.github.mabdulwahed.notati.ui
 
+import android.app.Activity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -35,7 +38,7 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().background(c.page).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            BackButton(stringResource(R.string.app_name)) { app.back(Screen.Settings) }
+            BackButton(stringResource(R.string.app_title)) { app.back(Screen.Settings) }
         }
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 24.dp)) {
             Text(stringResource(R.string.settings), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -47,6 +50,15 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 PickRow(R.drawable.ic_sun, stringResource(R.string.light), prefs.dark == false) { prefs.chooseDark(false) }
                 Line()
                 PickRow(R.drawable.ic_moon, stringResource(R.string.dark), prefs.dark == true) { prefs.chooseDark(true) }
+            }
+
+            GroupTitle(stringResource(R.string.language))
+            CardColumn {
+                // The page is made again in the other language, with everything where it was.
+                fun speak(english: Boolean) { if (prefs.english != english) { prefs.chooseEnglish(english); (context as Activity).recreate() } }
+                PickRow(null, stringResource(R.string.in_arabic), !prefs.english) { speak(false) }
+                Line(16)
+                PickRow(null, stringResource(R.string.in_english), prefs.english) { speak(true) }
             }
 
             GroupTitle(stringResource(R.string.font))
@@ -74,7 +86,8 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
             val bytes = remember(app.store.notes) { app.store.notes.flatMap { it.attachments }.distinctBy { it.id }.sumOf { it.size } }
             var previews by remember { mutableLongStateOf(app.previews.size()) }
             CardColumn {
-                InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), if (bytes == 0L) stringResource(R.string.no_attachments) else sizeText(context, bytes))
+                if (bytes == 0L) InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), stringResource(R.string.no_attachments))
+                else MenuRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), value = sizeText(context, bytes), leads = true) { app.open(Screen.Files) }
                 if (previews > 0) {
                     Line()
                     // They are read again from the pages when they are needed.
@@ -130,7 +143,7 @@ private fun SizeRow(name: String, sample: String, size: Int, direction: TextDire
     val c = LocalColors.current
     var now by remember(size) { mutableFloatStateOf(size.toFloat()) }
     val percent = "${now.roundToInt()}%"
-    val usual = LocalTextLook.current.arabic
+    val usual = LocalTextLook.current.size(LocalLayoutDirection.current == LayoutDirection.Rtl)
     Column(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 14.dp)) {
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), c.text, fontSize = 17.sp)

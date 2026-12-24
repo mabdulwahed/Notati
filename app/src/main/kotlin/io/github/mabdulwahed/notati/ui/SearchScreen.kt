@@ -86,13 +86,13 @@ fun SearchScreen(app: AppState) {
 
     Column(Modifier.fillMaxSize().background(c.page).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp, 4.dp, 18.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphButton(R.drawable.ic_chevron_right, stringResource(R.string.close)) { app.back(Screen.Search) }
+            GlyphButton(backwards(), stringResource(R.string.close)) { app.back(Screen.Search) }
             Row(Modifier.weight(1f).height(48.dp).background(c.field, RoundedCornerShape(14.dp)).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_search, null, c.muted, 20.dp)
                 val hint = stringResource(R.string.search)
                 BasicTextField(
                     field, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = hint }, lineLimits = TextFieldLineLimits.SingleLine, cursorBrush = SolidColor(c.fill),
-                    textStyle = LocalTextStyle.current.copy(color = c.text, fontSize = 17.sp, textDirection = TextDirection.ContentOrRtl),
+                    textStyle = LocalTextStyle.current.copy(color = c.text, fontSize = 17.sp, textDirection = byContent()),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), onKeyboardAction = { keyboard.clearFocus() },
                     decorator = { inner -> Box(contentAlignment = Alignment.CenterStart) { if (query.isEmpty()) Text(hint, color = c.muted, fontSize = 17.sp); inner() } },
                 )

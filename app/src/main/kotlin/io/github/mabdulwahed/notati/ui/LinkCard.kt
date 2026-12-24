@@ -1,5 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,10 +48,11 @@ fun LinkCard(link: Link, preview: Preview?, modifier: Modifier = Modifier, title
     }
     val text: @Composable (Modifier) -> Unit = { place ->
         Column(place.padding(12.dp, 8.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-            if (title.isNotEmpty()) Text(title, Modifier.fillMaxWidth(), c.text, fontSize = sizeOf(title, 15), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(lineHeight = 21.sp, textDirection = TextDirection.ContentOrRtl))
-            // The site is on the side its title starts from, which is the left for an English one.
-            val left = title.firstNotNullOfOrNull { isRtl(it) } == false
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, if (left) Alignment.End else Alignment.Start)) {
+            if (title.isNotEmpty()) Text(title, Modifier.fillMaxWidth(), c.text, fontSize = sizeOf(title, 15), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(lineHeight = 21.sp, textDirection = byContent()))
+            // The site is on the side its title starts from, which on an Arabic page is the far one for an English title.
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val far = title.firstNotNullOfOrNull { isRtl(it) } == !rtl
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, if (far) Alignment.End else Alignment.Start)) {
                 val ltr = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                 Text(link.host, Modifier.weight(1f, fill = false), c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = ltr)
                 if (more > 0) Text("+$more", color = c.muted, fontSize = 13.sp, style = ltr)

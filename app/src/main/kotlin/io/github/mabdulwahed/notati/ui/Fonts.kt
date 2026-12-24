@@ -15,7 +15,8 @@ import io.github.mabdulwahed.notati.R
 
 /** How text looks: in the phone's font or in Inter with IBM Plex Sans Arabic, and the size of each language in percent. */
 data class TextLook(val paired: Boolean = false, val arabic: Int = 100, val english: Int = 100) {
-    /** The size of an English line beside that of an Arabic one, which the pages are sized by. */
+    fun size(rtl: Boolean) = if (rtl) arabic else english
+    /** The size of an English line in a note beside that of an Arabic one. */
     val latin get() = english.toFloat() / arabic
 
     companion object { val SIZES = 80..160 }

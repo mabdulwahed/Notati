@@ -226,6 +226,21 @@ def run(apk):
         print('no picture from the camera:', e)
     time.sleep(2)
     shot('14-taken')
+
+    # The page of all files, and the app in English.
+    for _ in range(5):
+        if any('الإعدادات' in t for t, _ in screen()):
+            break
+        key('BACK')
+    tap('الإعدادات')
+    tap('English')
+    wait_for('Appearance')
+    shot('15-english')
+    tap('Notati')
+    wait_for('My folders')
+    tap('Settings')
+    tap('العربية')
+    wait_for('المظهر')
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

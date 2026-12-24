@@ -104,6 +104,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private var bodyChanged = false
     /** The text as it was last saved. */
     private var stored = Doc()
+    private val pageRtl = context.resources.getBoolean(R.bool.rtl)
     private val density = context.resources.displayMetrics.density
     private val loading = HashSet<String>()
 
@@ -123,7 +124,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
             setHorizontallyScrolling(false); maxLines = 6
             imeOptions = EditorInfo.IME_ACTION_NEXT or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            textDirection = if (pageRtl) View.TEXT_DIRECTION_FIRST_STRONG_RTL else View.TEXT_DIRECTION_FIRST_STRONG_LTR
             gravity = Gravity.START
             setText(note.title)
             if (readOnly) { keyListener = null; showSoftInputOnFocus = false; isCursorVisible = false }
@@ -139,8 +140,8 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             pictureOf = ::picture
             onEdit = { this@OpenNote.doc = it; bodyChanged = true; bringBack(); changes++ }
             onState = { this@OpenNote.state = it }
-            onOpenLink = { open(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
-            onOpenPicture = { id -> attachments.find { it.id == id }?.let(::open) }
+            onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
+            onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> context.openFile(store, att) } }
             onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
             load(parseHtml(note.body, ::inText))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
@@ -151,7 +152,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         title.onFocusChangeListener = focus; body.onFocusChangeListener = focus
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(18), dp(12), dp(18), dp(24))
             // Focus rests here, so opening a note does not bring up the keyboard.
             isFocusableInTouchMode = true
@@ -163,10 +164,10 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(body, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Links(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
-        view.apply { isFillViewport = true; layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(column, MATCH_PARENT, WRAP_CONTENT) }
+        view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
 
-    private fun rtlOf(s: CharSequence) = s.firstNotNullOfOrNull { io.github.mabdulwahed.notati.editor.isRtl(it) } ?: true
+    private fun rtlOf(s: CharSequence) = s.firstNotNullOfOrNull { io.github.mabdulwahed.notati.editor.isRtl(it) } ?: pageRtl
     private fun sizeTitle(s: CharSequence) = title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * (if (rtlOf(s)) look.arabic else look.english) / 100)
     private fun inText(id: String) = attachments.any { it.id == id && it.isPicture }
 
@@ -208,7 +209,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         val links = remember(doc) { linksOf(doc) }
         if (links.isEmpty()) return
         LaunchedEffect(links) { if (writing) delay(2000); app.previews.want(links) } // an address may still be being typed
-        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) { for (l in links) LinkCard(l, app.previews[l]) { open(Intent(Intent.ACTION_VIEW, Uri.parse(l.url))) } }
+        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) { for (l in links) LinkCard(l, app.previews[l]) { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(l.url))) } }
     }
 
     @Composable
@@ -223,12 +224,10 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
                 Text(stringResource(R.string.files), color = c.muted, fontSize = 15.sp)
             }
             for (att in files) Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).combinedClickable(onLongClick = { hold(att) }) { open(att) }.padding(12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).combinedClickable(onLongClick = { hold(att) }) { context.openFile(store, att) }.padding(12.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(40.dp).background(c.soft, RoundedCornerShape(10.dp)), Alignment.Center) {
-                    Glyph(when { att.isPicture -> R.drawable.ic_image; att.type == "video" -> R.drawable.ic_film; att.mime.startsWith("audio/") -> R.drawable.ic_music; att.mime == "application/pdf" -> R.drawable.ic_file_text; else -> R.drawable.ic_file }, null, c.accent)
-                }
+                FileIcon(att)
                 Column(Modifier.weight(1f)) {
                     Text(att.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     Text(sizeText(LocalContext.current, att.size), color = c.muted, fontSize = 13.sp)
@@ -274,27 +273,6 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         return null
     }
 
-    private fun uriOf(att: Attachment): Uri? {
-        val file = store.fileOf(att)
-        if (!file.exists()) { say(R.string.file_missing); return null }
-        return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    }
-
-    fun share(att: Attachment) {
-        val uri = uriOf(att) ?: return
-        val send = Intent(Intent.ACTION_SEND).setType(att.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        send.clipData = ClipData.newRawUri(att.name, uri)
-        open(Intent.createChooser(send, null))
-    }
-
-    fun open(att: Attachment) {
-        val uri = uriOf(att) ?: return
-        open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, att.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-    }
-
-    private fun open(intent: Intent) = try { context.startActivity(intent) } catch (e: ActivityNotFoundException) { say(R.string.no_app) }
-    fun say(text: Int) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-
     /** An empty file for the camera app to write a picture to. */
     fun fileForCamera(): File {
         // A note that is still empty is only in memory, and the phone may close the app while its camera is open.
@@ -303,13 +281,13 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         return File(dir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT)) + ".jpg")
     }
 
-    fun attachFromCamera(file: File) = attach(listOf(FileProvider.getUriForFile(context, "${context.packageName}.files", file))) { file.delete() }
+    fun attachFromCamera(file: File) = attach(listOf(context.uriFor(file))) { file.delete() }
 
     fun attach(uris: List<Uri>, copied: () -> Unit = {}) {
         if (uris.isEmpty()) return
         scope.launch {
             val added = withContext(Dispatchers.IO) { uris.map { uri -> runCatching { store.add(context.contentResolver, uri) }.getOrNull() }.also { copied() } }
-            if (added.any { it == null }) say(R.string.attach_failed)
+            if (added.any { it == null }) context.toast(R.string.attach_failed)
             val good = added.filterNotNull()
             if (good.isEmpty()) return@launch
             attachments = attachments + good
@@ -321,7 +299,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     fun share() {
         val text = listOf(title.text.toString(), doc.text.replace(ATOM.toString(), "")).filter { it.isNotBlank() }.joinToString("\n\n")
-        open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     }
 
     fun keyboard(show: Boolean) {
@@ -381,7 +359,6 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var labels by remember { mutableStateOf(false) }
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
     var held by remember { mutableStateOf<Attachment?>(null) }
-    var removing by remember { mutableStateOf<Attachment?>(null) }
     SideEffect { open.onHold = { held = it } }
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
@@ -392,7 +369,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         panel = Panel.NONE
         val file = open.fileForCamera()
         taken = file.path
-        try { camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", file)) } catch (e: ActivityNotFoundException) { open.say(R.string.no_app) }
+        try { camera.launch(context.uriFor(file)) } catch (e: ActivityNotFoundException) { context.toast(R.string.no_app) }
     }
 
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
@@ -413,7 +390,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place
-            BackButton(place?.let { app.nameOf(it) } ?: stringResource(if (behind == Screen.Search) R.string.search_results else R.string.app_name), Modifier.weight(1f), ::leave)
+            BackButton(place?.let { app.nameOf(it) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
             if (note.trashed) {
                 GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(listOf(note)); leave() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }
@@ -463,18 +440,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     }
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
-    held?.let { att ->
-        Sheet(att.name, { held = null }) {
-            CardColumn {
-                MenuRow(R.drawable.ic_folder_open, stringResource(R.string.open)) { held = null; open.open(att) }
-                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-                MenuRow(R.drawable.ic_share, stringResource(R.string.share)) { held = null; open.share(att) }
-                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-                MenuRow(R.drawable.ic_trash_2, stringResource(R.string.remove_attachment), c.red) { held = null; removing = att }
-            }
-        }
-    }
-    removing?.let { att -> Confirm(stringResource(if (att.isPicture) R.string.remove_picture_confirm else R.string.remove_file_confirm), null, stringResource(R.string.delete), { removing = null }) { open.remove(att) } }
+    held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false

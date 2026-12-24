@@ -1,5 +1,6 @@
 package io.github.mabdulwahed.notati
 
+import android.content.Context
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
@@ -64,6 +65,11 @@ fun noteOf(title: String, text: String, folderId: String?, files: List<Attachmen
 class ShareActivity : ComponentActivity() {
     private var saving by mutableStateOf(false)
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        speak((base.applicationContext as App).prefs.english)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -106,10 +112,10 @@ private fun ShareSheet(app: AppState, shared: Shared, saving: Boolean, onClose: 
     var title by remember { mutableStateOf(shared.title) }
     var folder by remember { mutableStateOf<String?>(null) }
     Sheet(stringResource(R.string.save_to), onClose) {
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, textDirection = TextDirection.ContentOrRtl))
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, textDirection = byContent()))
         if (shared.text.isNotEmpty()) Text(
             shared.text.take(300), Modifier.fillMaxWidth().padding(4.dp, 10.dp, 4.dp, 0.dp), c.muted, fontSize = sizeOf(shared.text, 15), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl),
+            style = LocalTextStyle.current.copy(textDirection = byContent()),
         )
         if (shared.files.isNotEmpty()) Row(Modifier.padding(4.dp, 10.dp, 4.dp, 0.dp), Arrangement.spacedBy(6.dp), androidx.compose.ui.Alignment.CenterVertically) {
             Glyph(R.drawable.ic_paperclip, null, c.muted, 18.dp)

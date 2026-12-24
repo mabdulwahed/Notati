@@ -1,5 +1,9 @@
 package io.github.mabdulwahed.notati
 
+import android.content.Context
+import io.github.mabdulwahed.notati.ui.speak
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -43,6 +47,11 @@ import java.io.File
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        speak((base.applicationContext as App).prefs.english)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -78,13 +87,15 @@ private fun Screens(application: App) {
     if (!store.loaded) return Box(Modifier.fillMaxSize().background(c.page))
     BackHandler(app.stack.size > 1) { app.back() }
     val pages = rememberSaveableStateHolder()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val shown = remember { HashSet<String>() }
     // On its side, the phone has its camera, and may have its buttons, at the sides of the page.
     Box(Modifier.fillMaxSize().background(c.page).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         AnimatedContent(app.stack, transitionSpec = {
-            // A page comes in from the left and goes back there, as Arabic is read.
+            // A page comes in from the side that lines end at, and goes back there.
             val on = targetState.size > initialState.size
-            (slideInHorizontally(tween(260)) { if (on) -it else it / 4 } togetherWith slideOutHorizontally(tween(260)) { if (on) it / 4 else -it })
+            val side = if (rtl) -1 else 1
+            (slideInHorizontally(tween(260)) { if (on) side * it else -side * it / 4 } togetherWith slideOutHorizontally(tween(260)) { if (on) -side * it / 4 else side * it })
                 .apply { targetContentZIndex = targetState.size.toFloat() }
         }, contentKey = ::pageKey) { stack ->
             val key = pageKey(stack)
@@ -94,6 +105,7 @@ private fun Screens(application: App) {
                     Screen.Home -> HomeScreen(app)
                     Screen.Search -> SearchScreen(app)
                     Screen.Settings -> SettingsScreen(app, backup.save, backup.open)
+                    Screen.Files -> FilesScreen(app)
                     is Screen.Notes -> NotesScreen(app, screen.place)
                     is Screen.Editor -> EditorScreen(app, screen.id, stack.getOrNull(stack.size - 2))
                 }

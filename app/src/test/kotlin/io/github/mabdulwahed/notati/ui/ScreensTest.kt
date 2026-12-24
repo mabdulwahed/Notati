@@ -56,6 +56,8 @@ class ScreensTest {
     private val pages = HashMap<String, Loaded>()
 
     @Before fun load() {
+        // It keeps the folders of the first test that shares a file, and each test has folders of its own.
+        androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
         app.loadPage = { url, _ -> pages[url] ?: throw IOException("offline") }
         val until = System.currentTimeMillis() + 10_000
         while (!app.store.loaded && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
@@ -238,7 +240,7 @@ class ScreensTest {
     }
 
     @Test fun `the first note is shown, edited and saved`() {
-        val sample = app.store.notes.first { it.title == app.getString(R.string.sample_title) }
+        val sample = app.store.notes.first { it.title == SAMPLE_TITLE }
         assertTrue(sameHtml(SAMPLE, sample.body))
         start()
         row("الوارد").performClick()
@@ -273,7 +275,7 @@ class ScreensTest {
         rule.onNodeWithText("اجتماعات").performClick()
         assertEquals(count, app.store.notes.size)
 
-        val sample = app.store.notes.first { it.title == app.getString(R.string.sample_title) }
+        val sample = app.store.notes.first { it.title == SAMPLE_TITLE }
         button("ملاحظة جديدة").performClick(); rule.waitForIdle()
         val body = editor()!!
         rule.runOnUiThread { body.text.insert(0, "نص") }
@@ -293,6 +295,81 @@ class ScreensTest {
         val folded = app.store.note(sample.id)!!
         assertTrue("open=" !in folded.body)
         assertEquals(sample.updatedAt, folded.updatedAt)
+    }
+
+    @Test fun `the interface can be in English, and stays so`() {
+        val note = pictured()
+        val scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
+        button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("English").performScrollTo().performClick(); rule.waitForIdle()
+        scenario.onActivity { activity = it }; rule.waitForIdle()
+        // Still on the settings page
+        rule.onNodeWithText("Appearance").assertExists()
+        shot("en-settings")
+        assertTrue(Prefs(app.getSharedPreferences("app", 0)).english)
+        fun left(name: String) = rule.onNodeWithText(name).getUnclippedBoundsInRoot().left.value
+        assertTrue("the back button is on the left", left("Notati") < 60)
+        rule.onNodeWithText("Notati").performClick(); rule.waitForIdle()
+        shot("en-home")
+        rule.onNodeWithText("My folders").assertExists()
+        openMeetings(); Thread.sleep(300)
+        shot("en-notes")
+        rule.onNodeWithText(note.title).performClick(); rule.waitForIdle(); Thread.sleep(500)
+        shot("en-note")
+        rule.onNodeWithText("Edited: Today", substring = true).assertExists()
+        button("Attach").performClick(); shot("en-attach")
+        activity.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
+        button("New note").performClick(); rule.waitForIdle(); shot("en-new")
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+        row("أسئلة لاجتماع الأحد").performTouchInput { longClick() }; rule.waitForIdle()
+        button("Archive").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Archived: 1 note").assertExists()
+        shot("en-archived")
+    }
+
+    @Test @Config(qualifiers = "en-w400dp-h840dp-xhdpi")
+    fun `a phone in English shows the app in Arabic until English is chosen`() {
+        start()
+        rule.onNodeWithText("مجلداتي").assertExists()
+        rule.onNodeWithText("My folders").assertDoesNotExist()
+    }
+
+    @Test fun `all files are on one page, which leads to their notes`() {
+        val note = pictured()
+        app.store.save(app.store.note("en")!!.copy(trashed = true, trashedAt = now(), attachments = listOf(note.attachments[2])), touch = false)
+        for (att in note.attachments.drop(1)) app.store.fileOf(att).apply { parentFile!!.mkdirs(); writeText("x") }
+        val (picture, _, pdf) = note.attachments
+        start(); button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("المرفقات على الهاتف").performScrollTo().performClick(); rule.waitForIdle(); Thread.sleep(500)
+        shot("files")
+        rule.onAllNodesWithText(pdf.name).assertCountEquals(2)
+        rule.onAllNodesWithText(pdf.name).onFirst().performClick(); rule.waitForIdle()
+        assertTrue("Next review" in editor()!!.text)
+        rule.onNodeWithText("المرفقات").performClick(); rule.waitForIdle()
+
+        rule.onAllNodesWithText(pdf.name).onFirst().performTouchInput { longClick() }; rule.waitForIdle()
+        shot("files-menu")
+        rule.onNodeWithText("مشاركة").performClick(); rule.waitForIdle()
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(activity).nextStartedActivity.action)
+        fun delete(name: String) {
+            rule.onAllNodesWithText(name).onFirst().performTouchInput { longClick() }; rule.waitForIdle()
+            rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle()
+            shot("files-delete")
+            rule.onNodeWithText("حذف").performClick(); rule.waitForIdle(); kotlinx.coroutines.runBlocking { app.store.written() }
+        }
+        // The other note still has this file.
+        delete(pdf.name)
+        assertEquals(listOf("p", "p2"), app.store.note(note.id)!!.attachments.map { it.id })
+        assertTrue(app.store.fileOf(pdf).exists())
+        assertEquals(note.body, app.store.note(note.id)!!.body)
+        delete(picture.name)
+        assertEquals(listOf("p2"), app.store.note(note.id)!!.attachments.map { it.id })
+        assertTrue("data-attachment" !in app.store.note(note.id)!!.body && "Next review" in app.store.note(note.id)!!.text)
+        assertTrue(!app.store.fileOf(picture).exists())
+        delete("p.png"); delete(pdf.name)
+        rule.onNodeWithText("لا توجد مرفقات في ملاحظاتك").assertExists()
+        rule.onNodeWithText("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("المرفقات على الهاتف").assertHasNoClickAction()
     }
 
     @Test fun `a picture is taken with the camera`() {
@@ -337,7 +414,7 @@ class ScreensTest {
         rule.onNode(hasSetTextAction()).performTextReplacement("بلا مجلد")
         rule.onNodeWithText("حفظ").performClick(); rule.waitForIdle()
         row("بلا مجلد").performClick(); rule.waitForIdle()
-        rule.onNodeWithText(app.getString(R.string.sample_title)).assertExists()
+        rule.onNodeWithText(SAMPLE_TITLE).assertExists()
     }
 
     @Test fun `labels are put on a note, a new one and before anything is written`() {

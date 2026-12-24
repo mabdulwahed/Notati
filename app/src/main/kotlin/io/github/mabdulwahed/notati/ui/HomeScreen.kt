@@ -59,7 +59,7 @@ fun HomeScreen(app: AppState) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(R.drawable.ic_ellipsis, stringResource(R.string.settings)) { app.open(Screen.Settings) }
                 GlyphButton(if (c.dark) R.drawable.ic_sun else R.drawable.ic_moon, stringResource(if (c.dark) R.string.light_mode else R.string.dark_mode)) { app.prefs.chooseDark(!c.dark) }
-                Text(if (scrolled) stringResource(R.string.app_name) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text(if (scrolled) stringResource(R.string.app_title) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 Row(
                     Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { newFolder = true }.padding(horizontal = 10.dp),
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
@@ -69,7 +69,7 @@ fun HomeScreen(app: AppState) {
                 }
             }
             LazyColumn(Modifier.weight(1f), scroll, PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)) {
-                item(key = "title") { Text(stringResource(R.string.app_name), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                item(key = "title") { Text(stringResource(R.string.app_title), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
                 item(key = "search") { SearchButton { app.open(Screen.Search) } }
                 places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open)
 
@@ -83,7 +83,7 @@ fun HomeScreen(app: AppState) {
                         before = {
                             // The arrow is narrow, to keep names in line, but takes the touch of the whole edge.
                             if (hasChildren) Box(Modifier.size(26.dp, 48.dp).clip(RoundedCornerShape(8.dp)).clickable { app.prefs.toggleFolded(folder.id) }, Alignment.Center) {
-                                Glyph(if (folded) R.drawable.ic_chevron_left else R.drawable.ic_chevron_down, stringResource(if (folded) R.string.unfold else R.string.fold), c.muted, 18.dp)
+                                Glyph(if (folded) onwards() else R.drawable.ic_chevron_down, stringResource(if (folded) R.string.unfold else R.string.fold), c.muted, 18.dp)
                             } else Spacer(Modifier.width(26.dp))
                         },
                     ) { open(Place.InFolder(folder.id)) }
@@ -148,10 +148,10 @@ fun PlaceRow(
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp).then(inside), verticalAlignment = Alignment.CenterVertically) {
             before?.invoke()
             IconTile(icon, tint, back)
-            Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), c.text, fontSize = sizeOf(name, 17), maxLines = 1, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right))
+            Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), c.text, fontSize = sizeOf(name, 17), maxLines = 1, overflow = TextOverflow.Ellipsis, style = fromSide())
             Text("$count", color = c.muted, fontSize = 16.sp)
             Spacer(Modifier.width(8.dp))
-            Glyph(R.drawable.ic_chevron_left, null, c.muted.copy(alpha = .7f), 18.dp)
+            Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)
         }
         if (!last) HorizontalDivider(Modifier.padding(start = 58.dp), color = c.line)
     }

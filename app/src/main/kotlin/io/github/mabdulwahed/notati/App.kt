@@ -28,13 +28,14 @@ class App : Application() {
         val deviceId = settings.getString("deviceId", null) ?: newKey().also { settings.edit { putString("deviceId", it) } }
         val main = Handler(Looper.getMainLooper())
         Store(Room.databaseBuilder(this, NotesDatabase::class.java, "notati.db").build(), filesDir, deviceId) { main.post(it) }
-            .also { it.load { listOf(parseHtml(SAMPLE).write().let { (html, text) -> Note(title = getString(R.string.sample_title), body = html, text = text, deviceId = deviceId) }) } }
+            .also { it.load { listOf(parseHtml(SAMPLE).write().let { (html, text) -> Note(title = SAMPLE_TITLE, body = html, text = text, deviceId = deviceId) }) } }
     }
 }
 
 private fun task(done: Boolean, text: String) =
     """<li dir="auto" data-checked="$done" data-type="taskItem"><label><input type="checkbox"${if (done) " checked=\"checked\"" else ""}><span></span></label><div><p dir="auto">$text</p></div></li>"""
 
+internal const val SAMPLE_TITLE = "جرّب المحرر من هنا"
 internal val SAMPLE = """<p dir="auto">هذه ملاحظة للتجربة، <strong>غيّر فيها ما تشاء</strong>. اضغط <strong>T</strong> في الشريط لبقية أدوات التنسيق.</p>""" +
     """<h2 dir="auto">ما يستحق التجربة</h2><ul dir="auto" data-type="taskList">""" +
     task(false, "اضغط الدائرة لإنهاء المهمة") + task(false, "اضغط زر السطر الجديد في لوحة المفاتيح لمهمة أخرى") + task(true, "مهمة منتهية تنزل إلى الأسفل") + "</ul>" +

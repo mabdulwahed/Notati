@@ -1,5 +1,6 @@
 package io.github.mabdulwahed.notati.ui
 
+import android.view.ContextThemeWrapper
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -22,10 +23,16 @@ enum class Sort(val label: Int, val order: Comparator<Note>) {
     TITLE(R.string.sort_title, compareBy(byName) { it.title.ifBlank { it.text } }),
 }
 
+/** The app's language in place of the phone's, for an activity that is just made. */
+fun ContextThemeWrapper.speak(english: Boolean) = applyOverrideConfiguration(Configuration().apply { fontScale = 0f; setLocale(Locale.forLanguageTag(if (english) "en" else "ar")) })
+
 /** What is chosen on this phone alone. */
 class Prefs(private val store: SharedPreferences) {
     /** Null follows the phone. */
     var dark by mutableStateOf(if (store.contains("dark")) store.getBoolean("dark", false) else null)
+        private set
+    /** The app's language. It is Arabic until English is chosen, also on a phone in English. */
+    var english by mutableStateOf(store.getBoolean("english", false))
         private set
     var text by mutableStateOf(TextLook(store.getBoolean("pairedFont", false), store.getInt("arabicSize", 100), store.getInt("englishSize", 100)))
         private set
@@ -52,6 +59,7 @@ class Prefs(private val store: SharedPreferences) {
     fun chooseInboxIcon(icon: String) { inboxIcon = icon; store.edit { putString("inboxIcon", icon) } }
     fun usedLabel(id: String) { recentLabels = (listOf(id) + (recentLabels - id)).take(20); store.edit { putString("recentLabels", recentLabels.joinToString(",")) } }
     fun chooseDark(on: Boolean?) { dark = on; store.edit { if (on == null) remove("dark") else putBoolean("dark", on) } }
+    fun chooseEnglish(on: Boolean) { english = on; store.edit { putBoolean("english", on) } }
     fun chooseText(to: TextLook) { text = to; store.edit { putBoolean("pairedFont", to.paired); putInt("arabicSize", to.arabic); putInt("englishSize", to.english) } }
     fun chooseSort(to: Sort) { sort = to; store.edit { putString("sort", to.name) } }
     fun toggleFolded(id: String) { folded = folded.toggled(id); store.edit { putStringSet("folded", folded) } }
@@ -84,6 +92,7 @@ sealed interface Screen {
     data object Home : Screen { override val key = "home" }
     data object Search : Screen { override val key = "search" }
     data object Settings : Screen { override val key = "settings" }
+    data object Files : Screen { override val key = "files" }
     data class Notes(val place: Place) : Screen { override val key = "notes/${place.key}" }
     data class Editor(val id: String) : Screen { override val key = "note/$id" }
 
@@ -92,6 +101,7 @@ sealed interface Screen {
             key == "home" -> Home
             key == "search" -> Search
             key == "settings" -> Settings
+            key == "files" -> Files
             key.startsWith("notes/") -> Notes(Place.of(key.removePrefix("notes/")))
             else -> Editor(key.removePrefix("note/"))
         }
@@ -170,9 +180,7 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
 
     // ---- What is done to notes. Each can be undone. ----
 
-    // The words are Arabic whatever the phone's language is, so their plurals are too.
-    private val arabic by lazy { context.createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag("ar")) }).resources }
-    fun countText(n: Int): String = arabic.getQuantityString(R.plurals.note_count, n, "$n")
+    fun countText(n: Int): String = context.resources.getQuantityString(R.plurals.note_count, n, "$n")
 
     private var showing: Job? = null
     fun say(text: String, undo: (() -> Unit)? = null) {
