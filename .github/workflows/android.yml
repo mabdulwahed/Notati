@@ -18,36 +18,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      # Downloading everything gets refused by Maven Central (429), so a changed build file starts from the last cache.
       - uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties', 'package-lock.json') }}
+            ~/.m2/repository
+          key: android-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
-            gradle-
-            setup-java-Linux-x64-gradle-
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - run: npx cap sync android
-      - run: ./gradlew assembleRelease --no-daemon
-        working-directory: android
+            android-
+            native-
+      - run: ./gradlew testDebugUnitTest lintDebug assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: notati-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: app/build/screens
+          if-no-files-found: ignore
 
-  # Install the release build on an emulator, write a note, and check that it survives the app being killed.
+  # Install the release build on Android 15, the oldest it supports, write in it, and open a backup.
   smoke-test:
     needs: build
     runs-on: ubuntu-latest
@@ -69,7 +66,7 @@ jobs:
           profile: pixel_7
           cores: 4
           ram-size: 4096M
-          script: python3 android/smoke-test.py app-release.apk
+          script: python3 smoke-test.py app-release.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

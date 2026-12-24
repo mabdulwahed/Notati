@@ -1,0 +1,180 @@
+package io.github.mabdulwahed.notati.ui
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.*
+import androidx.core.content.edit
+import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.data.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+enum class Sort(val label: Int, val order: Comparator<Note>) {
+    UPDATED(R.string.sort_updated, compareByDescending { it.updatedAt }),
+    NEWEST(R.string.sort_newest, compareByDescending { it.createdAt }),
+    OLDEST(R.string.sort_oldest, compareBy { it.createdAt }),
+    TITLE(R.string.sort_title, compareBy(byName) { it.title.ifBlank { it.text } }),
+}
+
+/** What is chosen on this phone alone. */
+class Prefs(private val store: SharedPreferences) {
+    /** Null follows the phone. */
+    var dark by mutableStateOf(if (store.contains("dark")) store.getBoolean("dark", false) else null)
+        private set
+    var sort by mutableStateOf(Sort.entries.find { it.name == store.getString("sort", null) } ?: Sort.UPDATED)
+        private set
+    /** Folded folders. */
+    var folded by mutableStateOf(store.getStringSet("folded", null).orEmpty().toSet())
+        private set
+    /** The places shown as a grid. */
+    var grids by mutableStateOf(store.getStringSet("grids", null).orEmpty().toSet())
+        private set
+
+    fun chooseDark(on: Boolean) { dark = on; store.edit { putBoolean("dark", on) } }
+    fun chooseSort(to: Sort) { sort = to; store.edit { putString("sort", to.name) } }
+    fun toggleFolded(id: String) { folded = folded.toggled(id); store.edit { putStringSet("folded", folded) } }
+    fun toggleGrid(key: String) { grids = grids.toggled(key); store.edit { putStringSet("grids", grids) } }
+}
+
+fun <T> Set<T>.toggled(item: T) = if (item in this) this - item else this + item
+
+/** A set of notes to look at. Its text form is what is kept when Android closes the app. */
+sealed interface Place {
+    val key: String
+    data object All : Place { override val key = "all" }
+    data object Inbox : Place { override val key = "inbox" }
+    data object Quick : Place { override val key = "quick" }
+    data object Todo : Place { override val key = "todo" }
+    data object Archive : Place { override val key = "archive" }
+    data object Trash : Place { override val key = "trash" }
+    data class InFolder(val id: String) : Place { override val key = "folder:$id" }
+    data class WithLabel(val id: String) : Place { override val key = "label:$id" }
+
+    companion object {
+        fun of(key: String): Place = listOf(All, Inbox, Quick, Todo, Archive, Trash).find { it.key == key }
+            ?: if (key.startsWith("label:")) WithLabel(key.substringAfter(':')) else InFolder(key.substringAfter(':'))
+    }
+}
+
+sealed interface Screen {
+    val key: String
+    data object Home : Screen { override val key = "home" }
+    data object Search : Screen { override val key = "search" }
+    data class Notes(val place: Place) : Screen { override val key = "notes/${place.key}" }
+    data class Editor(val id: String) : Screen { override val key = "note/$id" }
+
+    companion object {
+        fun of(key: String) = when {
+            key == "home" -> Home
+            key == "search" -> Search
+            key.startsWith("notes/") -> Notes(Place.of(key.removePrefix("notes/")))
+            else -> Editor(key.removePrefix("note/"))
+        }
+    }
+}
+
+@Stable
+class AppState(val context: Context, val store: Store, val prefs: Prefs, private val scope: CoroutineScope, stack: List<Screen>) {
+    var stack by mutableStateOf(stack)
+        private set
+    val snackbar = SnackbarHostState()
+    /** A note made by a button, stored once something is written in it, and dropped if it is left empty. */
+    var fresh by mutableStateOf<Note?>(null)
+        private set
+
+    fun open(screen: Screen) { if (stack.last() != screen) stack = stack + screen }
+    fun home() { stack = stack.take(1) }
+    /** `from` is the page that asks, which can be on its way out already. */
+    fun back(from: Screen = stack.last()) { if (stack.size > 1 && stack.last() == from) stack = stack.dropLast(1) }
+
+    /** The note as it is now, though it may not be stored yet. */
+    fun current(id: String) = store.note(id) ?: fresh?.takeIf { it.id == id }
+    fun keep(note: Note, touch: Boolean = true) {
+        if (store.note(note.id) == null && note.isEmpty) fresh = note else store.save(note, touch)
+    }
+
+    fun newNote(place: Place?) {
+        if (stack.last() is Screen.Editor) return // a second tap while the page slides in
+        val note = Note(
+            folderId = (place as? Place.InFolder)?.id, labels = listOfNotNull((place as? Place.WithLabel)?.id), quick = place == Place.Quick,
+        )
+        fresh = note
+        open(Screen.Editor(note.id))
+    }
+
+    /** The folder or label can be gone, as when it was deleted while its notes were open. */
+    fun nameOf(place: Place): String? = when (place) {
+        Place.All -> context.getString(R.string.all_notes)
+        Place.Inbox -> context.getString(R.string.notes)
+        Place.Quick -> context.getString(R.string.quick)
+        Place.Todo -> context.getString(R.string.todo)
+        Place.Archive -> context.getString(R.string.archive)
+        Place.Trash -> context.getString(R.string.trash)
+        is Place.InFolder -> store.folders.find { it.id == place.id }?.name
+        is Place.WithLabel -> store.labels.find { it.id == place.id }?.name
+    }
+
+    fun notesIn(place: Place): List<Note> {
+        val folders = store.folders.mapTo(HashSet()) { it.id }
+        return store.notes.filter { n ->
+            when (place) {
+                Place.Trash -> n.trashed
+                Place.Archive -> !n.trashed && n.archived
+                is Place.WithLabel -> !n.trashed && place.id in n.labels
+                Place.All -> !n.trashed && !n.archived
+                Place.Inbox -> !n.trashed && !n.archived && n.folderId !in folders
+                Place.Quick -> !n.trashed && !n.archived && n.quick
+                Place.Todo -> !n.trashed && !n.archived && n.hasOpenTask
+                is Place.InFolder -> !n.trashed && !n.archived && n.folderId == place.id
+            }
+        }
+    }
+
+    /** How many notes each folder holds, with those of the folders in it. */
+    fun folderCounts(): Map<String, Int> {
+        val own = notesIn(Place.All).groupingBy { it.folderId }.eachCount()
+        val children = childrenOf(store.folders)
+        val counts = HashMap<String, Int>()
+        fun count(id: String): Int = ((own[id] ?: 0) + children[id].orEmpty().sumOf { count(it.id) }).also { counts[id] = it }
+        children[null].orEmpty().forEach { count(it.id) }
+        return counts
+    }
+
+    // ---- What is done to notes. Each can be undone. ----
+
+    // The words are Arabic whatever the phone's language is, so their plurals are too.
+    private val arabic by lazy { context.createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag("ar")) }).resources }
+    fun countText(n: Int): String = arabic.getQuantityString(R.plurals.note_count, n, "$n")
+
+    private var showing: Job? = null
+    fun say(text: String, undo: (() -> Unit)? = null) {
+        showing?.cancel()
+        showing = scope.launch {
+            val result = snackbar.showSnackbar(text, undo?.let { context.getString(R.string.undo) }, duration = if (undo == null) SnackbarDuration.Short else SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
+
+    private fun change(notes: List<Note>, done: Int?, how: (Note) -> Note) {
+        store.save(notes.map(how))
+        if (done != null) say(context.getString(done, countText(notes.size))) {
+            // Only what was done is undone, not what was written since.
+            store.save(notes.mapNotNull { old ->
+                store.note(old.id)?.copy(folderId = old.folderId, pinned = old.pinned, archived = old.archived, trashed = old.trashed, trashedAt = old.trashedAt)?.let { if (it.body == old.body && it.title == old.title) it.copy(updatedAt = old.updatedAt) else it }
+            }, touch = false)
+        }
+    }
+
+    fun pin(notes: List<Note>, on: Boolean) = change(notes, null) { it.copy(pinned = on, archived = if (on) false else it.archived) }
+    fun color(notes: List<Note>, color: String) = change(notes, null) { it.copy(color = color) }
+    fun move(notes: List<Note>, folderId: String?) = change(notes, R.string.done_move) { it.copy(folderId = folderId) }
+    fun archive(notes: List<Note>, on: Boolean) = change(notes, if (on) R.string.done_archive else R.string.done_unarchive) { it.copy(archived = on, pinned = if (on) false else it.pinned) }
+    fun trash(notes: List<Note>) = change(notes, R.string.done_trash) { it.copy(trashed = true, trashedAt = now(), pinned = false) }
+    fun restore(notes: List<Note>) = change(notes, R.string.done_restore) { it.copy(trashed = false, trashedAt = null) }
+}
