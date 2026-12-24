@@ -47,10 +47,10 @@ fun HomeScreen(app: AppState) {
     val scroll = rememberLazyListState()
     val scrolled by remember { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
 
-    val counts = remember(store.notes, store.folders) {
+    val counts = remember(store.notes, store.folders, app.hidden) {
         listOf(Place.All, Place.Quick, Place.Todo, Place.Inbox, Place.Archive, Place.Trash).associateWith { app.notesIn(it).size } +
             app.folderCounts().mapKeys { Place.InFolder(it.key) } +
-            store.notes.filter { !it.trashed }.flatMap { it.labels }.groupingBy { Place.WithLabel(it) as Place }.eachCount()
+            app.notes.filter { !it.trashed }.flatMap { it.labels }.groupingBy { Place.WithLabel(it) as Place }.eachCount()
     }
     val tree = remember(store.folders, app.prefs.folded) { flatten(store.folders, app.prefs.folded) }
     val labels = remember(store.labels) { store.labels.sortedWith(compareBy(byName) { it.name }) }
@@ -81,7 +81,7 @@ fun HomeScreen(app: AppState) {
                     val folded = folder.id in app.prefs.folded
                     PlaceRow(
                         folderIcon(folder.icon), folder.name, counts[Place.InFolder(folder.id)] ?: 0, false, folder.id == tree.last().folder.id,
-                        Modifier.padding(start = (26 * minOf(depth, 6)).dp).animateItem(), onLong = { folderSheet = folder },
+                        Modifier.padding(start = (26 * minOf(depth, 6)).dp).animateItem(), onLong = { app.whenOpen(folder.id in app.hidden) { folderSheet = folder } }, locked = folder.id in app.hidden,
                         before = {
                             // The arrow is narrow, to keep names in line, but takes the touch of the whole edge.
                             if (hasChildren) Box(Modifier.size(26.dp, 48.dp).clip(RoundedCornerShape(8.dp)).clickable { app.prefs.toggleFolded(folder.id) }, Alignment.Center) {
@@ -167,7 +167,7 @@ private fun LazyListScope.places(list: List<Triple<Place, Int, Int>>, counts: Ma
 @Composable
 fun PlaceRow(
     icon: Int, name: String, count: Int, first: Boolean, last: Boolean, inside: Modifier = Modifier, tint: Color = LocalColors.current.accent, back: Color = LocalColors.current.soft,
-    onLong: (() -> Unit)? = null, before: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+    onLong: (() -> Unit)? = null, before: (@Composable () -> Unit)? = null, locked: Boolean = false, onClick: () -> Unit,
 ) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
@@ -176,7 +176,7 @@ fun PlaceRow(
             before?.invoke()
             IconTile(icon, tint, back)
             Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), c.text, fontSize = sizeOf(name, 17), maxLines = 1, overflow = TextOverflow.Ellipsis, style = fromSide())
-            Text("$count", color = c.muted, fontSize = 16.sp)
+            if (locked) Glyph(R.drawable.ic_lock, stringResource(R.string.folder_locked), c.muted, 18.dp) else Text("$count", color = c.muted, fontSize = 16.sp)
             Spacer(Modifier.width(8.dp))
             Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)
         }

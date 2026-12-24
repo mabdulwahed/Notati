@@ -1,5 +1,6 @@
 package io.github.mabdulwahed.notati
 
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import io.github.mabdulwahed.notati.data.Microphone
@@ -22,7 +23,9 @@ import io.github.mabdulwahed.notati.data.newKey
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.write
 import io.github.mabdulwahed.notati.sync.*
+import io.github.mabdulwahed.notati.ui.Lock
 import io.github.mabdulwahed.notati.ui.Prefs
+import io.github.mabdulwahed.notati.ui.askPhone
 import io.github.mabdulwahed.notati.ui.inAppLanguage
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -44,6 +47,8 @@ class App : Application() {
     /** Reads the pages of a PDF. Tests put another in its place. */
     internal var readPdf: (File) -> List<String> = ::textOf
     val pdfs by lazy { PdfTexts(store, MainScope()) { readPdf(it) } }
+    internal var askPhone: (Activity, String, (Boolean) -> Unit) -> Unit = ::askPhone
+    val lock by lazy { Lock(prefs) { activity, title, done -> askPhone(activity, title, done) } }
     private val network by lazy { PhoneNetwork(this) }
     /** Lets the page of an open note store what was just written in it. */
     var beforeNoteChanges: (String) -> Unit = {}

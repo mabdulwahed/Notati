@@ -555,6 +555,61 @@ class ScreensTest {
         until("finding nothing") { rule.onAllNodesWithText("العرض الفني · واتساب").fetchSemanticsNodes().isEmpty() }
     }
 
+    /** Answers for the finger. */
+    private fun finger(ok: () -> Boolean): () -> Int {
+        var asked = 0
+        app.askPhone = { _, _, done -> asked++; done(ok()) }
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
+        return { asked }
+    }
+
+    @Test fun `the notes of a locked folder are out of sight until it is opened`() {
+        var ok = true
+        val asked = finger { ok }
+        start()
+        row("اجتماعات").performTouchInput { longClick() }; rule.waitForIdle(); shot("folder-menu-lock")
+        rule.onNodeWithText("قفل المجلد").performClick(); rule.waitForIdle()
+        assertEquals(1 to setOf("meet"), asked() to app.prefs.lockedFolders)
+        shot("home-locked")
+        row("كل الملاحظات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("مهام قبل الإطلاق").assertDoesNotExist()
+        rule.onNodeWithText(SAMPLE_TITLE).assertExists()
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        ok = false
+        row("اجتماعات").performClick(); rule.waitForIdle(); shot("folder-locked")
+        assertEquals("it asks by itself, once", 2, asked())
+        ok = true
+        rule.onNodeWithText("فتح القفل").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("هذا المجلد مقفل").assertDoesNotExist()
+        row("مهام قبل الإطلاق").performClick(); rule.waitForIdle()
+        ok = false
+        rule.runOnUiThread { app.lock.close() }; rule.waitForIdle()
+        rule.onNodeWithText("هذا المجلد مقفل").assertExists() // also over an open note
+    }
+
+    @Test fun `the app locks after it was away, and stays where it was`() {
+        var ok = true
+        finger { ok }
+        start()
+        button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("قفل التطبيق").performScrollTo().performClick(); rule.waitForIdle(); shot("settings-lock")
+        assertTrue(app.prefs.lockApp && app.lock.appOpen)
+        app.prefs.chooseLockAfter(0); ok = false
+        rule.runOnUiThread { app.lock.left(); app.lock.returned() }; rule.waitForIdle(); shot("app-locked")
+        rule.onNodeWithText("نوتاتي مقفل").assertExists()
+        ok = true
+        rule.onNodeWithText("فتح القفل").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("نوتاتي مقفل").assertDoesNotExist()
+        rule.onNodeWithText("قفل التطبيق").assertExists()
+        // For minutes, by the clock
+        var now = 0L
+        app.prefs.chooseLockAfter(5)
+        val lock = Lock(app.prefs, { now }) { _, _, done -> done(true) }
+        assertTrue("a start finds it locked", !lock.appOpen)
+        lock.openApp(activity); lock.left(); now = 4 * 60_000; lock.returned(); assertTrue(lock.appOpen)
+        lock.left(); now += 5 * 60_000; lock.returned(); assertTrue(!lock.appOpen)
+    }
+
     @Test fun `a note is laid out on pages`() {
         start()
         val url = "https://example.org/some/page"

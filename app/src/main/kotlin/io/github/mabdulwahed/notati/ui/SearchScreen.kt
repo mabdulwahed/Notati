@@ -78,8 +78,8 @@ fun SearchScreen(app: AppState) {
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
 
     // Null until the first search is done.
-    val found by produceState<List<Found>?>(null, app.pdfs.pages, words, folder, label, type, store.notes, store.folders, store.labels, app.prefs.sort) {
-        val (notes, folders, labels) = Triple(store.notes, store.folders.associateBy { it.id }, store.labels.associateBy { it.id })
+    val found by produceState<List<Found>?>(null, app.pdfs.pages, words, folder, label, type, store.notes, app.hidden, store.folders, store.labels, app.prefs.sort) {
+        val (notes, folders, labels) = Triple(app.notes, store.folders.associateBy { it.id }, store.labels.associateBy { it.id })
         val order = app.prefs.sort.order
         val inbox = normalize(app.inboxName)
         val texts = app.pdfs.pages

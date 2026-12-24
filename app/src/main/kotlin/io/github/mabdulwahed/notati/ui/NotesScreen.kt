@@ -55,7 +55,7 @@ fun NotesScreen(app: AppState, place: Place) {
     if (name == null) return
 
     val gathered = place == Place.Archive || place == Place.Trash
-    val notes = remember(store.notes, store.folders, app.prefs.sort) { app.notesIn(place).sortedWith(app.prefs.sort.order) }
+    val notes = remember(store.notes, store.folders, app.hidden, app.prefs.sort) { app.notesIn(place).sortedWith(app.prefs.sort.order) }
     val (pinned, others) = remember(notes) { notes.partition { it.pinned && !gathered } }
     val grid = place.key in app.prefs.grids
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -64,7 +64,7 @@ fun NotesScreen(app: AppState, place: Place) {
     var menu by remember { mutableStateOf<Folder?>(null) }
     var clearing by remember { mutableStateOf(false) }
     val inside = remember(store.folders, place) { if (place is Place.InFolder) childrenOf(store.folders)[place.id].orEmpty() else emptyList() }
-    val counts = remember(store.notes, store.folders) { app.folderCounts() }
+    val counts = remember(store.notes, store.folders, app.hidden) { app.folderCounts() }
     val path = remember(store.folders, place) { if (place is Place.InFolder) ancestors(place.id, store.folders) else emptyList() }
     BackHandler(chosen.isNotEmpty()) { selected = emptySet() }
 
@@ -86,7 +86,7 @@ fun NotesScreen(app: AppState, place: Place) {
                         if (notes.isNotEmpty()) TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.trash_clear), color = c.red, fontSize = 16.sp) }
                     } else SearchButton { app.open(Screen.Search) }
                     if (inside.isNotEmpty()) FlowRow(Modifier.padding(bottom = 18.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                        for (f in inside) FolderButton(f, counts[f.id] ?: 0, { menu = f }) { if (chosen.isEmpty()) app.open(Screen.Notes(Place.InFolder(f.id))) }
+                        for (f in inside) FolderButton(f, counts[f.id] ?: 0, f.id in app.hidden, { app.whenOpen(f.id in app.hidden) { menu = f } }) { if (chosen.isEmpty()) app.open(Screen.Notes(Place.InFolder(f.id))) }
                     }
                 }
             }
@@ -135,7 +135,7 @@ fun NotesScreen(app: AppState, place: Place) {
 
 /** A folder in a folder. It has a frame and no card, so that it is not taken for a note. */
 @Composable
-private fun FolderButton(folder: Folder, count: Int, onLong: () -> Unit, onClick: () -> Unit) {
+private fun FolderButton(folder: Folder, count: Int, locked: Boolean, onLong: () -> Unit, onClick: () -> Unit) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(14.dp)
@@ -147,7 +147,7 @@ private fun FolderButton(folder: Folder, count: Int, onLong: () -> Unit, onClick
     ) {
         Glyph(folderIcon(folder.icon), null, c.accent, 20.dp)
         Text(folder.name, Modifier.weight(1f, fill = false), c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("$count", color = c.muted, fontSize = 15.sp)
+        if (locked) Glyph(R.drawable.ic_lock, stringResource(R.string.folder_locked), c.muted, 16.dp) else Text("$count", color = c.muted, fontSize = 15.sp)
     }
 }
 

@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import android.app.Activity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -150,6 +152,7 @@ private enum class Step { MENU, RENAME, LOOK, SUBFOLDER, MOVE, ARRANGE, DELETE }
 /** Everything that can be done to a folder. */
 @Composable
 fun FolderSheet(app: AppState, folder: Folder, onClose: () -> Unit) {
+    val context = LocalContext.current
     val c = LocalColors.current
     var step by remember { mutableStateOf(Step.MENU) }
     val siblings = remember { childrenOf(app.store.folders).values.first { list -> list.any { it.id == folder.id } } }
@@ -170,6 +173,13 @@ fun FolderSheet(app: AppState, folder: Folder, onClose: () -> Unit) {
                 MenuRow(folderIcon(folder.icon), stringResource(R.string.change_icon)) { step = Step.LOOK }
                 MenuRow(R.drawable.ic_folder_plus, stringResource(R.string.new_subfolder)) { step = Step.SUBFOLDER }
                 if (up != null || room.isNotEmpty()) MenuRow(R.drawable.ic_folder_input, stringResource(R.string.move_to)) { step = Step.MOVE }
+                val locked = folder.id in app.prefs.lockedFolders
+                // One in a locked folder is locked with it.
+                if (locked || folder.id !in app.lock.locked(app.store.folders)) MenuRow(if (locked) R.drawable.ic_lock_open else R.drawable.ic_lock, stringResource(if (locked) R.string.unlock_folder else R.string.lock_folder)) {
+                    if (!locked && !context.hasScreenLock()) context.toast(R.string.no_screen_lock)
+                    else app.lock.ask(context as Activity, folder.name) { app.lock.lock(folder, !locked); if (!locked) app.lock.close(); context.toast(if (locked) R.string.folder_unlocked else R.string.folder_now_locked) }
+                    onClose()
+                }
                 if (siblings.size > 1) MenuRow(R.drawable.ic_arrow_up_down, stringResource(R.string.arrange)) { step = Step.ARRANGE }
                 MenuRow(R.drawable.ic_trash_2, stringResource(R.string.delete), c.red) { step = Step.DELETE }
             }
@@ -295,9 +305,9 @@ fun FolderPicker(app: AppState, title: String, now: Set<String?>, onClose: () ->
 }
 
 @Composable
-fun PickRow(icon: Int?, text: String, on: Boolean, depth: Int = 0, tint: Color = LocalColors.current.accent, hint: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+fun PickRow(icon: Int?, text: String, on: Boolean, depth: Int = 0, tint: Color = LocalColors.current.accent, hint: String? = null, enabled: Boolean = true, role: Role = Role.RadioButton, onClick: () -> Unit) {
     val c = LocalColors.current
-    Row(Modifier.fillMaxWidth().selectable(on, enabled, Role.RadioButton, onClick = onClick).heightIn(min = 52.dp).padding(start = (16 + 24 * minOf(depth, 6)).dp, end = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().selectable(on, enabled, role, onClick = onClick).heightIn(min = 52.dp).padding(start = (16 + 24 * minOf(depth, 6)).dp, end = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         if (icon != null) Glyph(icon, null, tint, 22.dp)
         Column(Modifier.weight(1f)) {
             Text(text, color = if (enabled) c.text else c.muted, fontSize = 17.sp, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)

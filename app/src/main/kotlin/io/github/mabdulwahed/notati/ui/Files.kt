@@ -110,7 +110,7 @@ private class Placed(val note: Note, val att: Attachment) { val key = "${note.id
 fun FilesScreen(app: AppState) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
-    val all = remember(app.store.notes) { app.store.notes.sortedByDescending { it.updatedAt }.flatMap { n -> n.attachments.map { Placed(n, it) } } }
+    val all = remember(app.store.notes, app.hidden) { app.notes.sortedByDescending { it.updatedAt }.flatMap { n -> n.attachments.map { Placed(n, it) } } }
     var held by remember { mutableStateOf<Placed?>(null) }
     Column(Modifier.fillMaxSize().background(c.page).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

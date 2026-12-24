@@ -14,6 +14,7 @@ import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -63,9 +64,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) (application as App).lock.left()
         // After the open note is stored
         window.decorView.post { (application as App).sync.sync() }
     }
+
+    override fun onStart() { super.onStart(); (application as App).lock.returned() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -95,7 +99,7 @@ private fun Screens(application: App) {
     val scope = rememberCoroutineScope()
     val store = application.store
     var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
-    val app = remember { AppState(context, store, application.prefs, application.previews, application.pdfs, application.sync, scope, kept) }
+    val app = remember { AppState(context, store, application.prefs, application.previews, application.pdfs, application.sync, application.lock, scope, kept) }
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
     LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }
@@ -104,7 +108,14 @@ private fun Screens(application: App) {
     // Not while a note is being written, when each moment has notes of its own.
     LaunchedEffect(store.notes, store.fetched) { delay(3000); app.pdfs.look() }
 
-    if (!store.loaded) return Box(Modifier.fillMaxSize().background(c.page))
+    val lock = app.lock
+    val activity = LocalActivity.current!!
+    // The list of recent apps shows no picture of a locked one.
+    LaunchedEffect(app.prefs.lockApp, app.prefs.lockedFolders) { activity.setRecentsScreenshotEnabled(!app.prefs.lockApp && app.prefs.lockedFolders.isEmpty()) }
+    // Once it was open it stays under the lock, as a note may wait there for a picture from the camera.
+    var opened by remember { mutableStateOf(lock.appOpen) }
+    if (lock.appOpen) opened = true else LockPage(null, stringResource(R.string.app_locked), { activity.moveTaskToBack(true) }) { lock.openApp(activity) }
+    if (!store.loaded || !opened) return Box(Modifier.fillMaxSize().background(c.page))
     BackHandler(app.stack.size > 1) { app.back() }
     val pages = rememberSaveableStateHolder()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -124,13 +135,19 @@ private fun Screens(application: App) {
                 when (val screen = stack.last()) {
                     Screen.Home -> HomeScreen(app)
                     Screen.Search -> SearchScreen(app)
-                    Screen.Settings -> SettingsScreen(app, backup.save, backup.open)
+                    Screen.Settings -> SettingsScreen(app, { app.whenOpen { backup.save() } }, backup.open)
                     Screen.Files -> FilesScreen(app)
                     is Screen.Notes -> NotesScreen(app, screen.place)
                     is Screen.Editor -> EditorScreen(app, screen.id, stack.getOrNull(stack.size - 2))
                 }
             }
         }
+        // The place of the page can be in a locked folder.
+        val top = app.stack.last()
+        val folder = when (top) { is Screen.Notes -> (top.place as? Place.InFolder)?.id; is Screen.Editor -> app.current(top.id)?.folderId; else -> null }
+        val closed = folder != null && folder in app.hidden
+        if (closed || !lock.appOpen) Box(Modifier.fillMaxSize().background(c.page))
+        if (closed && lock.appOpen) key(top.key) { LockPage(app.nameOf(Place.InFolder(folder)).orEmpty(), stringResource(R.string.folder_locked), { app.back(top) }) { lock.openFolders(activity) } }
         // A page that was left starts from its top when it is opened again.
         LaunchedEffect(app.stack) {
             val open = app.stack.indices.map { pageKey(app.stack.take(it + 1)) }.toSet()

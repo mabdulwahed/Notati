@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
 import android.view.ContextThemeWrapper
+import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -74,6 +75,17 @@ class Prefs(private val store: SharedPreferences) {
     var keepUnder by mutableIntStateOf(store.getInt("keepUnder", 10))
         private set
     fun chooseKeepUnder(size: Int) { keepUnder = size; store.edit { putInt("keepUnder", size) } }
+
+    /** The lock. After how many minutes away it closes, and the folders that have one of their own. */
+    var lockApp by mutableStateOf(store.getBoolean("lockApp", false))
+        private set
+    var lockAfter by mutableIntStateOf(store.getInt("lockAfter", 1))
+        private set
+    var lockedFolders by mutableStateOf(store.getStringSet("lockedFolders", null).orEmpty().toSet())
+        private set
+    fun chooseLockApp(on: Boolean) { lockApp = on; store.edit { putBoolean("lockApp", on) } }
+    fun chooseLockAfter(minutes: Int) { lockAfter = minutes; store.edit { putInt("lockAfter", minutes) } }
+    fun toggleLocked(id: String) { lockedFolders = lockedFolders.toggled(id); store.edit { putStringSet("lockedFolders", lockedFolders) } }
 
     // ---- The drawing page: which colour and width each tool had last ----
     var penColor by mutableIntStateOf(store.getInt("penColor", 0))
@@ -154,7 +166,7 @@ sealed interface Screen {
 }
 
 @Stable
-class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val pdfs: PdfTexts, val sync: Syncer, private val scope: CoroutineScope, stack: List<Screen>) {
+class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val pdfs: PdfTexts, val sync: Syncer, val lock: Lock, private val scope: CoroutineScope, stack: List<Screen>) {
     var stack by mutableStateOf(stack)
         private set
     val snackbar = SnackbarHostState()
@@ -197,9 +209,17 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
         is Place.WithLabel -> store.labels.find { it.id == place.id }?.name
     }
 
+    /** The folders whose notes are out of sight until they are unlocked. */
+    val hidden: Set<String> get() = if (lock.foldersOpen) emptySet() else lock.locked(store.folders)
+    /** The notes that may be seen now. */
+    val notes: List<Note> get() = hidden.let { h -> if (h.isEmpty()) store.notes else store.notes.filter { it.folderId !in h } }
+
+    /** Does `work` once the locked folders are open, if any is concerned. */
+    fun whenOpen(concerned: Boolean = hidden.isNotEmpty(), work: () -> Unit) { if (concerned) lock.openFolders(context as Activity, work) else work() }
+
     fun notesIn(place: Place): List<Note> {
         val folders = store.folders.mapTo(HashSet()) { it.id }
-        return store.notes.filter { n ->
+        return (if (place is Place.InFolder) store.notes else notes).filter { n ->
             when (place) {
                 Place.Trash -> n.trashed
                 Place.Archive -> !n.trashed && n.archived

@@ -20,6 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import io.github.mabdulwahed.notati.data.flatten
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +98,8 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 GroupTitle(stringResource(R.string.drawing_page))
                 CardColumn { SwitchRow(R.drawable.ic_pen_line, stringResource(R.string.pen_opens), stringResource(R.string.pen_opens_what), prefs.penOpens, prefs::choosePenOpens) }
             }
+
+            LockCard(app)
 
             GroupTitle(stringResource(R.string.backup))
             CardColumn {
@@ -182,6 +189,55 @@ private fun AccountCard(app: AppState) {
     }
     Text(syncText(context, sync, app.prefs.wifiOnly), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), if (sync.reason.isNotEmpty() || sync.expired) c.red else c.muted, fontSize = 14.sp, lineHeight = 21.sp)
     if (leaving) Confirm(stringResource(R.string.sign_out_confirm), stringResource(R.string.sign_out_what), stringResource(R.string.sign_out), { leaving = false }, sync::signOut)
+}
+
+@Composable
+private fun LockCard(app: AppState) {
+    val c = LocalColors.current
+    val activity = LocalContext.current as Activity
+    val prefs = app.prefs
+    val lock = app.lock
+    var after by remember { mutableStateOf(false) }
+    var folders by remember { mutableStateOf(false) }
+    fun guarded(title: Int, work: () -> Unit) = if (activity.hasScreenLock()) lock.ask(activity, activity.getString(title), work) else activity.toast(R.string.no_screen_lock)
+    GroupTitle(stringResource(R.string.lock))
+    CardColumn {
+        SwitchRow(R.drawable.ic_fingerprint, stringResource(R.string.lock_app), stringResource(R.string.lock_app_what), prefs.lockApp) { on -> guarded(R.string.lock_app) { prefs.chooseLockApp(on) } }
+        Line()
+        val names = app.store.folders.filter { it.id in prefs.lockedFolders }.joinToString(if (prefs.english) ", " else "، ") { it.name }
+        LeadRow(R.drawable.ic_lock, stringResource(R.string.locked_folders), names.ifEmpty { stringResource(R.string.locked_none) }) { if (app.store.folders.isEmpty()) activity.toast(R.string.no_folders) else guarded(R.string.locked_folders) { folders = true } }
+        if (prefs.lockApp || names.isNotEmpty()) { Line(); LeadRow(R.drawable.ic_history, stringResource(R.string.lock_after), afterText(prefs.lockAfter)) { after = true } }
+    }
+    Text(stringResource(R.string.lock_what), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+    if (after) Sheet(stringResource(R.string.lock_after), { after = false }) {
+        CardColumn { for (m in Lock.AFTER) { if (m != Lock.AFTER.first()) Line(16); PickRow(null, afterText(m), m == prefs.lockAfter) { prefs.chooseLockAfter(m); after = false } } }
+    }
+    if (folders) Sheet(stringResource(R.string.locked_folders), { folders = false; lock.close() }) {
+        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(c.card).verticalScroll(rememberScrollState())) {
+            for ((folder, depth) in flatten(app.store.folders)) {
+                val own = folder.id in prefs.lockedFolders
+                val within = !own && folder.id in lock.locked(app.store.folders)
+                PickRow(folderIcon(folder.icon), folder.name, own || within, depth, hint = if (within) stringResource(R.string.locked_with) else null, enabled = !within, role = Role.Checkbox) { lock.lock(folder, !own) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun afterText(minutes: Int) = if (minutes == 0) stringResource(R.string.lock_at_once) else pluralStringResource(R.plurals.lock_minutes, minutes, "$minutes")
+
+/** A row that opens a choice, with what is chosen under its name. */
+@Composable
+private fun LeadRow(icon: Int, text: String, value: String, onClick: () -> Unit) {
+    val c = LocalColors.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(16.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Glyph(icon, null, c.accent, 22.dp)
+        Column(Modifier.weight(1f)) {
+            Text(text, color = c.text, fontSize = 17.sp)
+            Text(value, color = c.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)
+    }
 }
 
 private fun roomText(context: Context, bytes: Long) = if (bytes == 0L) context.getString(R.string.size_none) else sizeText(context, bytes)
