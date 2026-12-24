@@ -1,5 +1,6 @@
 package io.github.mabdulwahed.notati.ui
 
+import android.view.ContextThemeWrapper
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -10,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.draw.Tool
+import io.github.mabdulwahed.notati.sync.Syncer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -22,10 +25,21 @@ enum class Sort(val label: Int, val order: Comparator<Note>) {
     TITLE(R.string.sort_title, compareBy(byName) { it.title.ifBlank { it.text } }),
 }
 
+/** The app's language in place of the phone's, for an activity that is just made. */
+fun ContextThemeWrapper.speak(english: Boolean) = applyOverrideConfiguration(spoken(english))
+/** The same for what is not an activity, only to read its words. */
+fun Context.inAppLanguage(english: Boolean): Context = createConfigurationContext(spoken(english))
+private fun spoken(english: Boolean) = Configuration().apply { fontScale = 0f; setLocale(Locale.forLanguageTag(if (english) "en" else "ar")) }
+
 /** What is chosen on this phone alone. */
 class Prefs(private val store: SharedPreferences) {
     /** Null follows the phone. */
     var dark by mutableStateOf(if (store.contains("dark")) store.getBoolean("dark", false) else null)
+        private set
+    /** The app's language. It is Arabic until English is chosen, also on a phone in English. */
+    var english by mutableStateOf(store.getBoolean("english", false))
+        private set
+    var text by mutableStateOf(TextLook(store.getBoolean("pairedFont", false), store.getInt("arabicSize", 100), store.getInt("englishSize", 100)))
         private set
     var sort by mutableStateOf(Sort.entries.find { it.name == store.getString("sort", null) } ?: Sort.UPDATED)
         private set
@@ -46,10 +60,42 @@ class Prefs(private val store: SharedPreferences) {
     var inboxIcon by mutableStateOf(store.getString("inboxIcon", null))
         private set
 
+    /** Large files wait for Wi-Fi. */
+    var wifiOnly by mutableStateOf(store.getBoolean("wifiOnly", true))
+        private set
+    fun chooseWifiOnly(on: Boolean) { wifiOnly = on; store.edit { putBoolean("wifiOnly", on) } }
+
+    // ---- The drawing page: which colour and width each tool had last ----
+    var penColor by mutableIntStateOf(store.getInt("penColor", 0))
+        private set
+    var markerColor by mutableIntStateOf(store.getInt("markerColor", 0))
+        private set
+    var penWidth by mutableIntStateOf(store.getInt("penWidth", 1))
+        private set
+    var markerWidth by mutableIntStateOf(store.getInt("markerWidth", 1))
+        private set
+    var eraserWidth by mutableIntStateOf(store.getInt("eraserWidth", 1))
+        private set
+    /** Null until it is chosen: it depends on whether the phone has a pen. */
+    var fingerDraws by mutableStateOf(if (store.contains("fingerDraws")) store.getBoolean("fingerDraws", false) else null)
+        private set
+    /** Pulling the pen out of the phone opens a page to draw on. */
+    var penOpens by mutableStateOf(store.getBoolean("penOpens", true))
+        private set
+    fun chooseInk(marker: Boolean, i: Int) { if (marker) markerColor = i else penColor = i; store.edit { putInt(if (marker) "markerColor" else "penColor", i) } }
+    fun chooseWidth(tool: Tool, i: Int) {
+        val key = when (tool) { Tool.HIGHLIGHTER -> { markerWidth = i; "markerWidth" } Tool.ERASER -> { eraserWidth = i; "eraserWidth" } else -> { penWidth = i; "penWidth" } }
+        store.edit { putInt(key, i) }
+    }
+    fun chooseFinger(on: Boolean) { fingerDraws = on; store.edit { putBoolean("fingerDraws", on) } }
+    fun choosePenOpens(on: Boolean) { penOpens = on; store.edit { putBoolean("penOpens", on) } }
+
     fun nameInbox(name: String) { inboxName = name; store.edit { putString("inboxName", name) } }
     fun chooseInboxIcon(icon: String) { inboxIcon = icon; store.edit { putString("inboxIcon", icon) } }
     fun usedLabel(id: String) { recentLabels = (listOf(id) + (recentLabels - id)).take(20); store.edit { putString("recentLabels", recentLabels.joinToString(",")) } }
-    fun chooseDark(on: Boolean) { dark = on; store.edit { putBoolean("dark", on) } }
+    fun chooseDark(on: Boolean?) { dark = on; store.edit { if (on == null) remove("dark") else putBoolean("dark", on) } }
+    fun chooseEnglish(on: Boolean) { english = on; store.edit { putBoolean("english", on) } }
+    fun chooseText(to: TextLook) { text = to; store.edit { putBoolean("pairedFont", to.paired); putInt("arabicSize", to.arabic); putInt("englishSize", to.english) } }
     fun chooseSort(to: Sort) { sort = to; store.edit { putString("sort", to.name) } }
     fun toggleFolded(id: String) { folded = folded.toggled(id); store.edit { putStringSet("folded", folded) } }
     fun toggleGrid(key: String) { grids = grids.toggled(key); store.edit { putStringSet("grids", grids) } }
@@ -80,6 +126,8 @@ sealed interface Screen {
     val key: String
     data object Home : Screen { override val key = "home" }
     data object Search : Screen { override val key = "search" }
+    data object Settings : Screen { override val key = "settings" }
+    data object Files : Screen { override val key = "files" }
     data class Notes(val place: Place) : Screen { override val key = "notes/${place.key}" }
     data class Editor(val id: String) : Screen { override val key = "note/$id" }
 
@@ -87,6 +135,8 @@ sealed interface Screen {
         fun of(key: String) = when {
             key == "home" -> Home
             key == "search" -> Search
+            key == "settings" -> Settings
+            key == "files" -> Files
             key.startsWith("notes/") -> Notes(Place.of(key.removePrefix("notes/")))
             else -> Editor(key.removePrefix("note/"))
         }
@@ -94,7 +144,7 @@ sealed interface Screen {
 }
 
 @Stable
-class AppState(val context: Context, val store: Store, val prefs: Prefs, private val scope: CoroutineScope, stack: List<Screen>) {
+class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val sync: Syncer, private val scope: CoroutineScope, stack: List<Screen>) {
     var stack by mutableStateOf(stack)
         private set
     val snackbar = SnackbarHostState()
@@ -165,9 +215,7 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, private
 
     // ---- What is done to notes. Each can be undone. ----
 
-    // The words are Arabic whatever the phone's language is, so their plurals are too.
-    private val arabic by lazy { context.createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag("ar")) }).resources }
-    fun countText(n: Int): String = arabic.getQuantityString(R.plurals.note_count, n, "$n")
+    fun countText(n: Int): String = context.resources.getQuantityString(R.plurals.note_count, n, "$n")
 
     private var showing: Job? = null
     fun say(text: String, undo: (() -> Unit)? = null) {

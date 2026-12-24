@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">نوتاتي</string>
+    <!-- The name under the icon, which the phone shows whatever the app's language is -->
+    <string name="app_name" translatable="false">نوتاتي</string>
+    <string name="app_title">نوتاتي</string>
     <string name="notes">الملاحظات</string>
     <string name="new_note">ملاحظة جديدة</string>
     <string name="not_a_backup">هذا الملف ليس نسخة احتياطية من نوتاتي.</string>
@@ -16,17 +18,38 @@
     <string name="done">تم</string>
     <string name="today">اليوم، %1$s</string>
     <string name="yesterday">أمس، %1$s</string>
+    <string name="date_time">%1$s، %2$s</string>
     <string name="yesterday_short">أمس</string>
     <string name="last_edit">آخر تعديل: %1$s</string>
     <string name="counts">الكلمات: %1$s • الأحرف: %2$s</string>
     <string name="picture_in_note">صورة في الملاحظة</string>
+    <string name="a_label">وسم</string>
+    <string name="open">فتح</string>
+    <string name="remove_attachment">حذف من الملاحظة</string>
+    <string name="remove_picture_confirm">حذف هذه الصورة من الملاحظة؟</string>
+    <string name="remove_file_confirm">حذف هذا الملف من الملاحظة؟</string>
     <string name="add_label">إضافة وسم</string>
     <string name="labels_recent">آخر ما استعملته</string>
     <string name="labels_other">بقية الوسوم</string>
     <string name="files">الملفات المرفقة</string>
     <string name="attach">إرفاق</string>
     <string name="attach_picture">صورة</string>
+    <string name="attach_camera">التقاط صورة</string>
     <string name="attach_file">ملف</string>
+    <string name="attach_record">تسجيل صوتي</string>
+    <string name="record">التسجيل الصوتي</string>
+    <string name="recording">يجري التسجيل</string>
+    <string name="recording_paused">التسجيل متوقف مؤقتاً</string>
+    <string name="recording_name">تسجيل %1$s</string>
+    <string name="record_pause">إيقاف مؤقت</string>
+    <string name="record_resume">متابعة التسجيل</string>
+    <string name="record_cancel">حذف التسجيل</string>
+    <string name="record_cancel_confirm">حذف هذا التسجيل؟</string>
+    <string name="record_failed">تعذر التسجيل. قد يكون الميكروفون مستخدماً في تطبيق آخر.</string>
+    <string name="record_empty">لم يُسجَّل شيء</string>
+    <string name="mic_denied">اسمح لنوتاتي باستعمال الميكروفون من إعدادات الهاتف</string>
+    <string name="play">تشغيل</string>
+    <string name="play_position">موضع التشغيل</string>
     <string name="picture_place">تظهر داخل النص</string>
     <string name="file_place">يظهر أسفل الملاحظة</string>
     <string name="attach_failed">تعذر إرفاق الملف</string>
@@ -72,12 +95,10 @@
     <string name="new_folder">مجلد جديد</string>
     <string name="new_subfolder">مجلد فرعي جديد</string>
     <string name="new_label">وسم جديد</string>
-    <string name="dark_mode">الوضع الداكن</string>
-    <string name="light_mode">الوضع الفاتح</string>
-    <string name="more">خيارات أخرى</string>
+    <string name="settings">الإعدادات</string>
     <string name="fold">طي المجلد</string>
     <string name="unfold">فتح المجلد</string>
-    <string name="local_only">ملاحظاتك محفوظة على هذا الهاتف فقط، دون مزامنة. احفظ نسخة احتياطية من قائمة الخيارات.</string>
+    <string name="local_only">ملاحظاتك محفوظة على هذا الهاتف فقط. اضغط السحابة لمزامنتها مع OneDrive.</string>
     <string name="save_failed">لم يُحفظ آخر تعديل. تأكد من وجود مساحة على الهاتف.</string>
 
     <!-- Folders and labels -->
@@ -183,5 +204,93 @@
     <string name="backup_same">موجودة من قبل: %1$s</string>
     <string name="backup_in_history">موجودة بنص مختلف: %1$s. بقي نص الهاتف كما هو.</string>
     <string name="backup_missing">مرفقات لم يوجد ملفها: %1$s</string>
-    <string name="sample_title">جرّب المحرر من هنا</string>
+
+    <!-- Sharing to the app -->
+    <string name="save_to">حفظ في نوتاتي</string>
+    <string name="shared_files">المرفقات: %1$s</string>
+    <string name="saving">جارٍ الحفظ…</string>
+    <string name="saved_in">حُفظت في «%1$s»</string>
+    <string name="nothing_shared">لا يوجد ما يُحفظ</string>
+    <string name="share_failed">تعذر الحفظ. تأكد من وجود مساحة على الهاتف.</string>
+
+    <!-- Settings -->
+    <string name="appearance">المظهر</string>
+    <string name="as_phone">حسب الجهاز</string>
+    <string name="light">فاتح</string>
+    <string name="dark">داكن</string>
+    <string name="language">اللغة</string>
+    <string name="in_arabic" translatable="false">العربية</string>
+    <string name="in_english" translatable="false">English</string>
+    <string name="font">الخط</string>
+    <string name="phone_font">خط الجهاز</string>
+    <string name="paired_font" translatable="false">Inter + IBM Plex Sans Arabic</string>
+    <string name="font_sample" translatable="false">أفكار اليوم 2026 Notes</string>
+    <string name="text_size">حجم النص</string>
+    <string name="arabic_size">النص العربي</string>
+    <string name="english_size">النص الإنجليزي</string>
+    <string name="arabic_sample" translatable="false">هكذا تظهر ملاحظاتك بالعربية</string>
+    <string name="english_sample" translatable="false">This is how English notes look</string>
+    <string name="usual_size">الحجم المعتاد</string>
+    <string name="storage">المرفقات والتخزين</string>
+    <string name="attachments_size">المرفقات على الهاتف</string>
+    <string name="no_files">لا توجد مرفقات في ملاحظاتك</string>
+    <string name="no_attachments">لا توجد</string>
+    <string name="clear_previews">مسح معاينات الروابط</string>
+    <string name="backup">النسخ الاحتياطي</string>
+    <string name="about">حول التطبيق</string>
+    <string name="version">الإصدار</string>
+    <string name="font_licences">رخص الخطوط</string>
+
+    <!-- Sync -->
+    <string name="account">الحساب والمزامنة</string>
+    <string name="sign_in">تسجيل الدخول بحساب Microsoft</string>
+    <string name="sign_in_failed">تعذر تسجيل الدخول</string>
+    <string name="sign_in_again">سجّل الدخول من جديد</string>
+    <string name="sync_what">تُحفظ ملاحظاتك ومرفقاتها في مجلد خاص بنوتاتي في OneDrive، ولا يصل التطبيق إلى بقية ملفاتك هناك.</string>
+    <string name="sync_expired">انتهت صلاحية الدخول. سجّل الدخول من جديد لتستمر المزامنة، وملاحظاتك محفوظة على الهاتف.</string>
+    <string name="sync_now">زامن الآن</string>
+    <string name="sync_is_off">المزامنة متوقفة</string>
+    <string name="synced">تمت المزامنة</string>
+    <string name="syncing">تجري المزامنة…</string>
+    <string name="sync_offline">لا يوجد اتصال. ستُزامن ملاحظاتك عند عودته.</string>
+    <string name="sync_failed">تعذرت المزامنة</string>
+    <string name="sync_sending">يُرفع %1$s</string>
+    <string name="sync_last">آخر مزامنة: %1$s</string>
+    <string name="wifi_only">الملفات الكبيرة عبر Wi-Fi فقط</string>
+    <string name="wifi_only_what">الفيديو وما زاد على 10 م.ب</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="sign_out_confirm">هل تريد تسجيل الخروج؟</string>
+    <string name="sign_out_what">تتوقف المزامنة، وتبقى ملاحظاتك على الهاتف وفي OneDrive.</string>
+    <string name="conflict_copy">%1$s (نسخة متعارضة)</string>
+    <string name="file_coming">يُنزّل الملف من OneDrive…</string>
+    <string name="file_not_brought">تعذر تنزيل الملف. تأكد من الاتصال.</string>
+    <plurals name="wait_for_wifi">
+        <item quantity="zero">%1$s ملف ينتظر Wi-Fi</item>
+        <item quantity="one">ملف واحد كبير ينتظر Wi-Fi</item>
+        <item quantity="two">ملفان كبيران ينتظران Wi-Fi</item>
+        <item quantity="few">%1$s ملفات كبيرة تنتظر Wi-Fi</item>
+        <item quantity="many">%1$s ملفًا كبيرًا ينتظر Wi-Fi</item>
+        <item quantity="other">%1$s ملف كبير ينتظر Wi-Fi</item>
+    </plurals>
+
+    <!-- Drawing -->
+    <string name="draw">رسم</string>
+    <string name="drawing">رسم</string>
+    <string name="drawing_page">الرسم</string>
+    <string name="pen">قلم</string>
+    <string name="highlighter">قلم تظليل</string>
+    <string name="eraser">ممحاة</string>
+    <string name="select_part">تحديد</string>
+    <string name="thin">رفيع</string>
+    <string name="medium">متوسط</string>
+    <string name="thick">عريض</string>
+    <string name="finger_draws">الرسم بالإصبع</string>
+    <string name="draw_hint_pen">ارسم بالقلم، وحرّك الصفحة بإصبعك</string>
+    <string name="draw_hint_finger">ارسم بإصبعك، وحرّك الصفحة بإصبعين</string>
+    <string name="eraser_hint">مرّر على ما تريد مسحه</string>
+    <string name="select_hint">أحط بخط ما تريد نقله أو حذفه</string>
+    <string name="move_hint">اسحب الجزء المحدد لنقله</string>
+    <string name="pen_opens">فتح صفحة الرسم عند إخراج القلم</string>
+    <string name="pen_opens_what">عندما تكون داخل ملاحظة</string>
+    <string name="color_black">أسود</string>
 </resources>

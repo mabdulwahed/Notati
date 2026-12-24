@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -31,10 +32,11 @@ import io.github.mabdulwahed.notati.data.Folder
 import io.github.mabdulwahed.notati.data.Label
 import io.github.mabdulwahed.notati.data.byName
 import io.github.mabdulwahed.notati.data.flatten
+import io.github.mabdulwahed.notati.sync.SyncState
 
 /** The folders, the labels, and the places that gather notes from all of them. */
 @Composable
-fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit) {
+fun HomeScreen(app: AppState) {
     val c = LocalColors.current
     val store = app.store
     var folderSheet by remember { mutableStateOf<Folder?>(null) }
@@ -42,7 +44,6 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
     var inboxSheet by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf(false) }
     var newLabel by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
     val scroll = rememberLazyListState()
     val scrolled by remember { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
 
@@ -58,9 +59,9 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
     Box(Modifier.fillMaxSize().background(c.page).statusBarsPadding()) {
         Column {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(R.drawable.ic_ellipsis, stringResource(R.string.more)) { more = true }
-                GlyphButton(if (c.dark) R.drawable.ic_sun else R.drawable.ic_moon, stringResource(if (c.dark) R.string.light_mode else R.string.dark_mode)) { app.prefs.chooseDark(!c.dark) }
-                Text(if (scrolled) stringResource(R.string.app_name) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                GlyphButton(R.drawable.ic_ellipsis, stringResource(R.string.settings)) { app.open(Screen.Settings) }
+                CloudButton(app)
+                Text(if (scrolled) stringResource(R.string.app_title) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 Row(
                     Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { newFolder = true }.padding(horizontal = 10.dp),
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
@@ -70,7 +71,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
                 }
             }
             LazyColumn(Modifier.weight(1f), scroll, PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)) {
-                item(key = "title") { Text(stringResource(R.string.app_name), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                item(key = "title") { Text(stringResource(R.string.app_title), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
                 item(key = "search") { SearchButton { app.open(Screen.Search) } }
                 places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open)
 
@@ -84,7 +85,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
                         before = {
                             // The arrow is narrow, to keep names in line, but takes the touch of the whole edge.
                             if (hasChildren) Box(Modifier.size(26.dp, 48.dp).clip(RoundedCornerShape(8.dp)).clickable { app.prefs.toggleFolded(folder.id) }, Alignment.Center) {
-                                Glyph(if (folded) R.drawable.ic_chevron_left else R.drawable.ic_chevron_down, stringResource(if (folded) R.string.unfold else R.string.fold), c.muted, 18.dp)
+                                Glyph(if (folded) onwards() else R.drawable.ic_chevron_down, stringResource(if (folded) R.string.unfold else R.string.fold), c.muted, 18.dp)
                             } else Spacer(Modifier.width(26.dp))
                         },
                     ) { open(Place.InFolder(folder.id)) }
@@ -106,24 +107,42 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
 
                 item(key = "gap") { Spacer(Modifier.height(18.dp)) }
                 places(listOf(Triple(Place.Archive, R.drawable.ic_archive, R.string.archive), Triple(Place.Trash, R.drawable.ic_trash_2, R.string.trash)), counts, ::open)
-                item(key = "local") { Text(stringResource(R.string.local_only), Modifier.padding(8.dp, 18.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp) }
+                if (app.sync.state == SyncState.SIGNED_OUT) item(key = "local") { Text(stringResource(R.string.local_only), Modifier.padding(8.dp, 18.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp) }
             }
         }
         NewNoteButton(Modifier.align(Alignment.BottomEnd)) { app.newNote(null) }
     }
 
-    if (more) Sheet(null, { more = false }) {
-        CardColumn {
-            MenuRow(R.drawable.ic_save, stringResource(R.string.backup_save)) { more = false; onSaveBackup() }
-            HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-            MenuRow(R.drawable.ic_folder_open, stringResource(R.string.backup_open)) { more = false; onOpenBackup() }
-        }
-    }
     if (newFolder) NewFolderSheet(app, null) { newFolder = false }
     if (newLabel) NewLabelSheet(app, { newLabel = false })
     if (inboxSheet) InboxSheet(app) { inboxSheet = false }
     folderSheet?.let { FolderSheet(app, it) { folderSheet = null } }
     labelSheet?.let { LabelSheet(app, it) { labelSheet = null } }
+}
+
+/** Shows how syncing stands, and syncs. */
+@Composable
+private fun CloudButton(app: AppState) {
+    val c = LocalColors.current
+    val context = LocalContext.current
+    val sync = app.sync
+    // What went wrong is said only to who asked.
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(sync.state) {
+        if (!asked || sync.state == SyncState.SYNCING) return@LaunchedEffect
+        asked = false
+        app.say(syncText(context, sync, app.prefs.wifiOnly))
+    }
+    val (icon, name) = when (sync.state) {
+        SyncState.SIGNED_OUT -> if (sync.expired) R.drawable.ic_cloud_alert to R.string.sign_in_again else R.drawable.ic_cloud to R.string.sync_is_off
+        SyncState.SYNCED -> R.drawable.ic_cloud_check to R.string.synced
+        SyncState.SYNCING -> R.drawable.ic_cloud_sync to R.string.syncing
+        SyncState.OFFLINE -> R.drawable.ic_cloud_off to R.string.sync_offline
+        SyncState.FAILED -> R.drawable.ic_cloud_alert to R.string.sync_failed
+    }
+    GlyphButton(icon, stringResource(name), tint = if (icon == R.drawable.ic_cloud_alert) c.red else if (icon == R.drawable.ic_cloud_off) c.muted else c.accent) {
+        if (sync.state == SyncState.SIGNED_OUT) app.open(Screen.Settings) else if (sync.state != SyncState.SYNCING) { asked = true; sync.sync() }
+    }
 }
 
 @Composable
@@ -156,10 +175,10 @@ fun PlaceRow(
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp).then(inside), verticalAlignment = Alignment.CenterVertically) {
             before?.invoke()
             IconTile(icon, tint, back)
-            Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right))
+            Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), c.text, fontSize = sizeOf(name, 17), maxLines = 1, overflow = TextOverflow.Ellipsis, style = fromSide())
             Text("$count", color = c.muted, fontSize = 16.sp)
             Spacer(Modifier.width(8.dp))
-            Glyph(R.drawable.ic_chevron_left, null, c.muted.copy(alpha = .7f), 18.dp)
+            Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)
         }
         if (!last) HorizontalDivider(Modifier.padding(start = 58.dp), color = c.line)
     }

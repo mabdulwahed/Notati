@@ -1,5 +1,13 @@
 package io.github.mabdulwahed.notati
 
+import android.content.Context
+import android.content.Intent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.mabdulwahed.notati.ui.speak
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -43,10 +51,27 @@ import java.io.File
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        speak((base.applicationContext as App).prefs.english)
+    }
+
+    /** The browser comes back here from Microsoft's page. */
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); signedIn(intent) }
+    private fun signedIn(intent: Intent?) { intent?.data?.let((application as App).sync::returned) }
+
+    override fun onStop() {
+        super.onStop()
+        // After the open note is stored
+        window.decorView.post { (application as App).sync.sync() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as App
+        if (savedInstanceState == null) signedIn(intent)
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.syncInView() } }
         setContent {
             val dark = app.prefs.dark ?: isSystemInDarkTheme()
             LaunchedEffect(dark) {
@@ -55,7 +80,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
                 window.decorView.setBackgroundColor((if (dark) Dark else Light).page.toArgb())
             }
-            NotatiTheme(dark) { Screens(app) }
+            NotatiTheme(dark, app.prefs.text) { Screens(app) }
         }
     }
 }
@@ -69,7 +94,7 @@ private fun Screens(application: App) {
     val scope = rememberCoroutineScope()
     val store = application.store
     var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
-    val app = remember { AppState(context, store, application.prefs, scope, kept) }
+    val app = remember { AppState(context, store, application.prefs, application.previews, application.sync, scope, kept) }
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
     LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }
@@ -78,20 +103,25 @@ private fun Screens(application: App) {
     if (!store.loaded) return Box(Modifier.fillMaxSize().background(c.page))
     BackHandler(app.stack.size > 1) { app.back() }
     val pages = rememberSaveableStateHolder()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val shown = remember { HashSet<String>() }
-    Box(Modifier.fillMaxSize().background(c.page)) {
+    // On its side, the phone has its camera, and may have its buttons, at the sides of the page.
+    Box(Modifier.fillMaxSize().background(c.page).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         AnimatedContent(app.stack, transitionSpec = {
-            // A page comes in from the left and goes back there, as Arabic is read.
+            // A page comes in from the side that lines end at, and goes back there.
             val on = targetState.size > initialState.size
-            (slideInHorizontally(tween(260)) { if (on) -it else it / 4 } togetherWith slideOutHorizontally(tween(260)) { if (on) it / 4 else -it })
+            val side = if (rtl) -1 else 1
+            (slideInHorizontally(tween(260)) { if (on) side * it else -side * it / 4 } togetherWith slideOutHorizontally(tween(260)) { if (on) -side * it / 4 else side * it })
                 .apply { targetContentZIndex = targetState.size.toFloat() }
         }, contentKey = ::pageKey) { stack ->
             val key = pageKey(stack)
             shown += key
             pages.SaveableStateProvider(key) {
                 when (val screen = stack.last()) {
-                    Screen.Home -> HomeScreen(app, backup.save, backup.open)
+                    Screen.Home -> HomeScreen(app)
                     Screen.Search -> SearchScreen(app)
+                    Screen.Settings -> SettingsScreen(app, backup.save, backup.open)
+                    Screen.Files -> FilesScreen(app)
                     is Screen.Notes -> NotesScreen(app, screen.place)
                     is Screen.Editor -> EditorScreen(app, screen.id, stack.getOrNull(stack.size - 2))
                 }
@@ -100,7 +130,11 @@ private fun Screens(application: App) {
         // A page that was left starts from its top when it is opened again.
         LaunchedEffect(app.stack) {
             val open = app.stack.indices.map { pageKey(app.stack.take(it + 1)) }.toSet()
-            for (key in shown - open) { pages.removeState(key); shown -= key }
+            for (key in shown - open) {
+                // Once for the page on its way out, which must not keep its state, and once for what was kept when the app went to the background.
+                repeat(2) { pages.removeState(key) }
+                shown -= key
+            }
         }
         SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (app.stack.last() is Screen.Editor) 56.dp else 84.dp)) { Snackbar(it, Modifier.padding(horizontal = 6.dp), shape = RoundedCornerShape(14.dp), actionColor = Color(0xfff2b71f)) }
     }
@@ -152,11 +186,11 @@ private fun rememberBackup(app: AppState): Backup {
     }
 
     busy?.let {
-        AlertDialog({}, {}, text = { Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(); Text(stringResource(it)) } })
+        AlertDialog({}, {}, text = { AsOnPage { Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(); Text(stringResource(it)) } } })
     }
     result?.let { (title, text) ->
         val close = { result = null }
-        AlertDialog(close, { TextButton(close) { Text(stringResource(R.string.ok)) } }, title = title?.let { { Text(it) } }, text = { Text(text) })
+        AlertDialog(close, { TextButton(close) { AsOnPage { Text(stringResource(R.string.ok)) } } }, title = title?.let { { AsOnPage { Text(it) } } }, text = { AsOnPage { Text(text) } })
     }
     return Backup({ saver.launch("notati-${LocalDate.now()}.zip") }) { opener.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
 }

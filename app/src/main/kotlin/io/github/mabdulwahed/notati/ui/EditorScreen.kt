@@ -1,7 +1,15 @@
 package io.github.mabdulwahed.notati.ui
 
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -14,6 +22,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
@@ -28,9 +37,16 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.TakePicture
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import android.Manifest
+import android.app.Activity
+import android.provider.Settings
+import io.github.mabdulwahed.notati.App
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +63,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,17 +76,24 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Note
+import io.github.mabdulwahed.notati.data.linksOf
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.editor.EditorState
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 
 private enum class Panel { NONE, ATTACH, FORMAT }
 
@@ -78,6 +103,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private val id = note.id
     private val store = app.store
     private val readOnly = note.trashed
+    private val look = app.prefs.text
     var attachments by mutableStateOf(note.attachments)
         private set
     var state by mutableStateOf(EditorState())
@@ -92,11 +118,12 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private var bodyChanged = false
     /** The text as it was last saved. */
     private var stored = Doc()
+    private val pageRtl = context.resources.getBoolean(R.bool.rtl)
     private val density = context.resources.displayMetrics.density
     private val loading = HashSet<String>()
 
     val title = EditText(context)
-    val body = NoteEditText(context, colors.editor)
+    val body = NoteEditText(context, colors.editor, look)
     val view = ScrollView(context)
 
     init {
@@ -104,31 +131,32 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         title.apply {
             background = null
             setPadding(0, 0, 0, dp(6))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            sizeTitle(note.title)
+            if (look.paired) typeface = pairedTypeface(context, 700) else setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(colors.editor.text); setHintTextColor(colors.editor.faint)
             hint = context.getString(R.string.title)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
             setHorizontallyScrolling(false); maxLines = 6
             imeOptions = EditorInfo.IME_ACTION_NEXT or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            textDirection = if (pageRtl) View.TEXT_DIRECTION_FIRST_STRONG_RTL else View.TEXT_DIRECTION_FIRST_STRONG_LTR
             gravity = Gravity.START
             setText(note.title)
             if (readOnly) { keyListener = null; showSoftInputOnFocus = false; isCursorVisible = false }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence, a: Int, b: Int, c: Int) = Unit
                 override fun onTextChanged(s: CharSequence, a: Int, b: Int, c: Int) = Unit
-                override fun afterTextChanged(s: Editable) { body.startRtl = rtlOf(s); changes++ }
+                override fun afterTextChanged(s: Editable) { sizeTitle(s); body.startRtl = rtlOf(s); changes++ }
             })
             setOnEditorActionListener { _, _, _ -> body.requestFocus(); body.setSelection(0); true }
         }
         body.apply {
             startRtl = rtlOf(note.title)
             pictureOf = ::picture
-            onEdit = { this@OpenNote.doc = it; bodyChanged = true; changes++ }
+            onEdit = { this@OpenNote.doc = it; bodyChanged = true; bringBack(); changes++ }
             onState = { this@OpenNote.state = it }
-            onOpenLink = { open(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
-            onOpenPicture = { id -> attachments.find { it.id == id }?.let(::open) }
+            onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
+            onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> if (att.isDrawing && !this@OpenNote.readOnly) onDraw(att) else context.openFile(store, att) } }
+            onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
             load(parseHtml(note.body, ::inText))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
             readOnly = note.trashed
@@ -138,21 +166,23 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         title.onFocusChangeListener = focus; body.onFocusChangeListener = focus
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(18), dp(12), dp(18), dp(24))
             // Focus rests here, so opening a note does not bring up the keyboard.
             isFocusableInTouchMode = true
             // A tap on the empty part of the page writes at the end.
             setOnClickListener { body.requestFocus(); body.setSelection(body.doc.text.length); if (!readOnly) keyboard(true) }
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(title, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark) { Column { Labels(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Links(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
-        view.apply { isFillViewport = true; layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(column, MATCH_PARENT, WRAP_CONTENT) }
+        view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
 
-    private fun rtlOf(s: CharSequence) = s.firstNotNullOfOrNull { io.github.mabdulwahed.notati.editor.isRtl(it) } ?: true
+    private fun rtlOf(s: CharSequence) = s.firstNotNullOfOrNull { io.github.mabdulwahed.notati.editor.isRtl(it) } ?: pageRtl
+    private fun sizeTitle(s: CharSequence) = title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * (if (rtlOf(s)) look.arabic else look.english) / 100)
     private fun inText(id: String) = attachments.any { it.id == id && it.isPicture }
 
     @Composable
@@ -169,16 +199,31 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     /** Asks for the sheet where the note's labels are chosen. */
     var onLabels: () -> Unit = {}
 
+    /** The note's labels, and a button to add one, under its title. */
     @Composable
     private fun Labels() {
         val c = LocalColors.current
         val mine = app.current(id)?.labels.orEmpty()
         val labels = store.labels.filter { it.id in mine }
-        if (labels.isEmpty()) return
+        if (labels.isEmpty() && readOnly) return
+        val add = stringResource(R.string.add_label)
+        // The row takes the touch, as the labels are smaller than a finger.
         FlowRow(
-            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.heightIn(min = 48.dp),
+            Modifier.clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.then(if (readOnly) Modifier else Modifier.semantics { contentDescription = add }).heightIn(min = 48.dp),
             Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterVertically,
-        ) { for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f)) }
+        ) {
+            for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f))
+            if (!readOnly) Chip(R.drawable.ic_plus, stringResource(R.string.a_label), c.text, c.muted.copy(alpha = .14f))
+        }
+    }
+
+    /** The pages the text leads to. */
+    @Composable
+    private fun Links() {
+        val links = remember(doc) { linksOf(doc) }
+        if (links.isEmpty()) return
+        LaunchedEffect(links) { if (writing) delay(2000); app.previews.want(links) } // an address may still be being typed
+        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) { for (l in links) LinkCard(l, app.previews[l]) { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(l.url))) } }
     }
 
     @Composable
@@ -193,12 +238,11 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
                 Text(stringResource(R.string.files), color = c.muted, fontSize = 15.sp)
             }
             for (att in files) Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).clickable { open(att) }.padding(12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).combinedClickable(onLongClick = { hold(att) }) { if (att.isSound) play(att) else context.openFile(store, att) }.padding(12.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(40.dp).background(c.soft, RoundedCornerShape(10.dp)), Alignment.Center) {
-                    Glyph(when { att.isPicture -> R.drawable.ic_image; att.type == "video" -> R.drawable.ic_film; att.mime.startsWith("audio/") -> R.drawable.ic_music; att.mime == "application/pdf" -> R.drawable.ic_file_text; else -> R.drawable.ic_file }, null, c.accent)
-                }
+                if (att.isSound) { SoundRow(player, att) { play(att) }; return@Row }
+                FileIcon(att)
                 Column(Modifier.weight(1f)) {
                     Text(att.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     Text(sizeText(LocalContext.current, att.size), color = c.muted, fontSize = 13.sp)
@@ -206,6 +250,78 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             }
         }
     }
+
+    private val player = (context.applicationContext as App).player
+    private val recorder = (context.applicationContext as App).recorder
+
+    private fun play(att: Attachment) {
+        if (recorder.noteId != null) return context.toast(R.string.recording) // it would be recorded too
+        // Another app may play what the phone can't by itself.
+        context.withFile(store, att) { if (!player.toggle(att.id, it)) context.openFile(store, att) }
+    }
+
+    fun record() {
+        player.pause()
+        storeEmpty()
+        val at = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT))
+        if (!recorder.start(id, context.getString(R.string.recording_name, at) + ".m4a")) context.toast(R.string.record_failed)
+    }
+
+    fun endRecording() { if (recorder.noteId == id && !recorder.finish()) context.toast(R.string.record_empty) }
+
+    fun add(att: Attachment) {
+        attachments = attachments + att
+        changes++
+        // The files are at the end, which can be far below a long text.
+        view.postDelayed({ view.smoothScrollTo(0, view.getChildAt(0).height) }, 200)
+    }
+
+    /** Asks for the page to draw on, with a drawing of this note. */
+    var onDraw: (Attachment) -> Unit = {}
+
+    /** Puts a drawing in the text, in the place of the one it was made from. Null if everything in that was rubbed out. */
+    suspend fun putDrawing(old: Attachment?, strokes: List<Stroke>): Attachment? {
+        if (strokes.isEmpty()) { old?.let(::remove); save(); return null }
+        val new = withContext(Dispatchers.IO) {
+            val file = File(context.cacheDir, "drawing.png")
+            savePicture(strokes, file)
+            // It has a new id, as files are never changed once they are stored: OneDrive and undoing rely on that.
+            store.adopt(file, context.getString(R.string.drawing) + ".png", "image/png", mapOf("type" to JsonPrimitive("image"), "drawing" to JsonPrimitive(true)))
+        }
+        val at = attachments.indexOfFirst { it.id == old?.id }
+        attachments = if (at < 0) attachments + new else attachments.toMutableList().also { it[at] = new }
+        if (old != null && at >= 0) removed += old
+        if (doc.lines.any { it.attachment != null && it.attachment == old?.id }) body.edit { d, a, b -> Edited(d.copy(lines = d.lines.map { if (it.attachment == old?.id) it.copy(attachment = new.id) else it }), a, b) }
+        else if (at < 0) body.edit { d, _, end -> d.insertPictures(listOf(new.id), end) }
+        changes++
+        save()
+        return new
+    }
+
+    /** Asks for the menu of a picture or file. */
+    var onHold: (Attachment) -> Unit = {}
+    private fun hold(att: Attachment) { if (!readOnly) onHold(att) }
+
+    /** Taken out of the note while it is open. Undoing brings a picture back into the text, and it is there again. */
+    private val removed = ArrayList<Attachment>()
+
+    fun remove(att: Attachment) {
+        if (player.id == att.id) player.stop()
+        removed += att
+        attachments = attachments.filter { it.id != att.id }
+        val line = doc.lines.indexOfFirst { it.attachment == att.id }
+        if (line >= 0) body.change { d, _, _ -> d.withoutPicture(att.id) }
+        changes++
+    }
+
+    private fun bringBack() {
+        if (removed.isEmpty()) return
+        val placed = doc.lines.mapNotNull { it.attachment }
+        val back = removed.filter { it.id in placed }
+        if (back.isNotEmpty()) { removed -= back.toSet(); attachments = attachments + back.map { it.placed(null) } } // it may be gone from OneDrive
+    }
+
+    fun close() { player.pause(); save(); store.deleteFiles(removed) }
 
     private fun picture(id: String): Bitmap? {
         cache[id]?.let { return it }
@@ -220,21 +336,23 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         return null
     }
 
-    private fun open(att: Attachment) {
-        val file = store.fileOf(att)
-        if (!file.exists()) return say(R.string.file_missing)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, att.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    /** An empty file for the camera app to write a picture to. */
+    fun fileForCamera(): File {
+        storeEmpty()
+        val dir = File(context.cacheDir, "camera").apply { deleteRecursively(); mkdirs() }
+        return File(dir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT)) + ".jpg")
     }
 
-    private fun open(intent: Intent) = try { context.startActivity(intent) } catch (e: ActivityNotFoundException) { say(R.string.no_app) }
-    private fun say(text: Int) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    /** A note that is still empty is only in memory, and the phone may close the app while its camera is open or while it records. */
+    private fun storeEmpty() { app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) } }
 
-    fun attach(uris: List<Uri>) {
+    fun attachFromCamera(file: File) = attach(listOf(context.uriFor(file))) { file.delete() }
+
+    fun attach(uris: List<Uri>, copied: () -> Unit = {}) {
         if (uris.isEmpty()) return
         scope.launch {
-            val added = withContext(Dispatchers.IO) { uris.map { uri -> runCatching { store.add(context.contentResolver, uri) }.getOrNull() } }
-            if (added.any { it == null }) say(R.string.attach_failed)
+            val added = withContext(Dispatchers.IO) { uris.map { uri -> runCatching { store.add(context.contentResolver, uri) }.getOrNull() }.also { copied() } }
+            if (added.any { it == null }) context.toast(R.string.attach_failed)
             val good = added.filterNotNull()
             if (good.isEmpty()) return@launch
             attachments = attachments + good
@@ -246,7 +364,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     fun share() {
         val text = listOf(title.text.toString(), doc.text.replace(ATOM.toString(), "")).filter { it.isNotBlank() }.joinToString("\n\n")
-        open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     }
 
     fun keyboard(show: Boolean) {
@@ -262,10 +380,20 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         keyboard(true)
     }
 
+    /** Pictures that were not here may be now. */
+    fun lookAgain() {
+        for (att in attachments) if (att.isPicture && cache[att.id] == null && loading.remove(att.id)) body.pictureReady(att.id)
+    }
+
+    private val arrival = store.arrivals[id]
+
     fun save() {
-        if (changes == saved) return
+        // Once the note was replaced from OneDrive, what is here is of the one before it, and was stored before that.
+        if (changes == saved || store.arrivals[id] != arrival) return
         saved = changes
         val before = app.current(id) ?: return
+        // Where a file is in OneDrive becomes known while the note is open.
+        attachments = attachments.map { a -> before.attachments.find { it.id == a.id } ?: a }
         var after = before.copy(title = title.text.toString(), attachments = attachments)
         var edited = after != before
         if (bodyChanged) {
@@ -292,27 +420,88 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val scope = rememberCoroutineScope()
     val me = Screen.Editor(id)
     val note = app.current(id)
-    val fresh = remember { app.fresh?.id == id && app.store.note(id) == null }
+    val fresh = rememberSaveable { app.fresh?.id == id && app.store.note(id) == null }
     // In other colours the views are made again, from what was written until then.
     val last = remember { arrayOfNulls<OpenNote>(1) }
-    val open = remember(c) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
+    val open = remember(c, app.prefs.text, app.store.arrivals[id]) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
     // After a while in the background, an empty new note is gone.
-    LaunchedEffect(open == null) { if (open == null) app.back(me) }
+    val gone = open == null || note == null
+    LaunchedEffect(gone) { if (gone) app.back(me) }
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))
     if (fresh) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
-    var labels by remember { mutableStateOf(false) }
-    SideEffect { open.onLabels = { open.save(); open.keyboard(false); labels = true } }
     var panel by remember { mutableStateOf(Panel.NONE) }
+    var labels by remember { mutableStateOf(false) }
+    SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
+    var held by remember { mutableStateOf<Attachment?>(null) }
+    SideEffect { open.onHold = { held = it } }
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
+    var taken by rememberSaveable { mutableStateOf("") }
+    val camera = rememberLauncherForActivityResult(Camera) { done -> if (done) open.attachFromCamera(File(taken)) }
+    fun takePicture() {
+        panel = Panel.NONE
+        val file = open.fileForCamera()
+        taken = file.path
+        try { camera.launch(context.uriFor(file)) } catch (e: ActivityNotFoundException) { context.toast(R.string.no_app) }
+    }
 
+    val recorder = (context.applicationContext as App).recorder
+    val microphone = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
+        if (allowed) open.record()
+        else {
+            context.toast(R.string.mic_denied)
+            // Android does not ask again after a second no.
+            if ((context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false) context.start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }
+    }
+    DisposableEffect(open) {
+        val into = { note: String, att: Attachment -> (note == id).also { if (it) open.add(att) } }
+        recorder.intoOpenNote = into
+        onDispose { if (recorder.intoOpenNote === into) recorder.intoOpenNote = null }
+    }
+
+    DisposableEffect(open) {
+        val application = context.applicationContext as App
+        val store = { changed: String -> if (changed == id) open.save() }
+        application.beforeNoteChanges = store
+        application.sync.writing = true
+        onDispose { if (application.beforeNoteChanges === store) { application.beforeNoteChanges = {}; application.sync.writing = false } }
+    }
+    // The page to draw on, and the picture it was opened from or last stored as.
+    var sketch by remember { mutableStateOf<Sketch?>(null) }
+    var drawn by remember { mutableStateOf<Attachment?>(null) }
+    var kept by remember { mutableStateOf(emptyList<Stroke>()) }
+    fun draw(att: Attachment?) {
+        if (sketch != null) return
+        panel = Panel.NONE
+        open.save(); open.rest()
+        if (att == null) { drawn = null; kept = emptyList(); sketch = Sketch(kept); return }
+        context.withFile(app.store, att) { file -> scope.launch {
+            val strokes = withContext(Dispatchers.IO) { readDrawing(file) } ?: return@launch context.openFile(app.store, att)
+            drawn = att; kept = strokes; sketch = Sketch(strokes)
+        } }
+    }
+    val now by rememberUpdatedState(open)
+    val keeping = remember { Mutex() }
+    var storing by remember { mutableStateOf<Job?>(null) }
+    /** Stores what is on the page, also when the app is left with it open. */
+    fun keepDrawing() {
+        val strokes = sketch?.strokes ?: return
+        storing = scope.launch { keeping.withLock { if (strokes !== kept) { drawn = now.putDrawing(drawn, strokes); kept = strokes } } }
+    }
+    SideEffect { open.onDraw = ::draw }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepDrawing() }
+    if (!note.trashed && app.prefs.penOpens) PenPulled { out -> if (out) draw(null) else if (sketch?.strokes?.isEmpty() == true && drawn == null) sketch = null }
+    LaunchedEffect(open, app.store.fetched) { open.lookAgain() }
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { open.save() }
-    DisposableEffect(open) { onDispose { open.save() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { (context.applicationContext as App).player.pause(); open.save() }
+    DisposableEffect(open) { onDispose { open.close() } }
     fun leave() {
+        storing?.takeIf { it.isActive }?.let { job -> scope.launch { job.join(); leave() }; return } // a drawing that was just finished
+        open.endRecording()
         open.save()
         open.keyboard(false)
         app.back(me)
@@ -324,10 +513,12 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     }
     BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else leave() }
 
-    Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
+    val sketching = sketch
+    if (sketching != null) DrawPage(sketching, app.prefs) { keepDrawing(); sketch = null }
+    else Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place
-            BackButton(place?.let { app.nameOf(it) } ?: stringResource(if (behind == Screen.Search) R.string.search_results else R.string.app_name), Modifier.weight(1f), ::leave)
+            BackButton(place?.let { app.nameOf(it) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
             if (note.trashed) {
                 GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(listOf(note)); leave() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }
@@ -339,6 +530,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 }
                 GlyphButton(R.drawable.ic_share, stringResource(R.string.share)) { open.share() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete), tint = c.red) {
+                    open.endRecording()
                     open.save()
                     app.store.note(id)?.takeIf { !it.isEmpty }?.let { app.trash(listOf(it)) }
                     leave()
@@ -348,35 +540,42 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         }
         HorizontalDivider(color = c.line)
         Box(Modifier.weight(1f).clipToBounds()) {
-            AndroidView({ open.view }, Modifier.fillMaxSize(), update = {
-                @SuppressLint("ClickableViewAccessibility")
-                val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
-                open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
-            })
+            key(open) {
+                AndroidView({ (open.view.parent as? ViewGroup)?.removeView(open.view); open.view }, Modifier.fillMaxSize(), update = {
+                    @SuppressLint("ClickableViewAccessibility")
+                    val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
+                    open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
+                })
+            }
         }
         if (!note.trashed) {
             if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
             if (panel == Panel.ATTACH) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                ::takePicture,
+                { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
             )
             HorizontalDivider(color = c.line)
+            if (recorder.noteId == id) { RecordingBar(recorder, open::endRecording); HorizontalDivider(color = c.line) }
             Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
                 val s = open.state
                 val body = open.body
-                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
-                // Italic is in the panel only: eight buttons do not fit a narrow phone.
-                GlyphButton(R.drawable.ic_tag, stringResource(R.string.add_label), on = note.labels.isNotEmpty()) { panel = Panel.NONE; open.onLabels() }
-                GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
-                GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
-                GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
-                GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
-                GlyphButton(R.drawable.ic_type, stringResource(R.string.format), on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }
+                val fit = Modifier.weight(1f, fill = false) // narrower than usual where eight do not fit
+                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), fit, on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
+                GlyphButton(R.drawable.ic_signature, stringResource(R.string.draw), fit, tint = c.text) { draw(null) }
+                GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), fit, on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
+                GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), fit, on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
+                GlyphButton(R.drawable.ic_italic, stringResource(R.string.italic), fit, on = Style.ITALIC in s.styles, tint = c.text) { body.start(); body.toggle(Style.ITALIC) }
+                GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), fit, on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
+                GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), fit, on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
+                GlyphButton(R.drawable.ic_type, stringResource(R.string.format), fit, on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }
             }
         }
     }
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
+    held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false
@@ -395,14 +594,41 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
 /** A tool pressed before the text was touched works at its end. */
 private fun NoteEditText.start() { if (!hasFocus()) { requestFocus() } }
 
+/** Hears when a Samsung phone's pen is pulled out of it or put back. Samsung does not document this, so another phone, or a later one, may say nothing. */
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onFile: () -> Unit) {
+private fun PenPulled(onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val now by rememberUpdatedState(onChange)
+    LifecycleResumeEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { if (!isInitialStickyBroadcast && i.hasExtra("penInsert")) now(!i.getBooleanExtra("penInsert", true)) }
+        }
+        context.registerReceiver(receiver, IntentFilter("com.samsung.pen.INSERT"), Context.RECEIVER_EXPORTED)
+        onPauseOrDispose { context.unregisterReceiver(receiver) }
+    }
+}
+
+/** The phone's own camera app, which needs no permission here. It is allowed to write to the one file it is given. */
+private object Camera : TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).apply {
+        clipData = ClipData.newRawUri(null, input)
+        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
+@Composable
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
     val c = LocalColors.current
     Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
-            for ((i, row) in listOf(listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place), listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place)).withIndex()) {
-                if (i == 1) HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-                Row(Modifier.fillMaxWidth().clickable(onClick = if (i == 0) onPicture else onFile).heightIn(min = 56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            for ((row, onClick) in listOf(
+                listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
+                listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
+                listOf(R.drawable.ic_mic, R.string.attach_record, R.string.file_place) to onRecord,
+                listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
+            )) {
+                if (onClick !== onPicture) HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Glyph(row[0], null, c.accent)
                     Text(stringResource(row[1]), Modifier.weight(1f), c.text, fontSize = 17.sp)
                     Text(stringResource(row[2]), color = c.muted, fontSize = 14.sp)

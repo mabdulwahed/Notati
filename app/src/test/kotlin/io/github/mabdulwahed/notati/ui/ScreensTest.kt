@@ -1,12 +1,16 @@
 package io.github.mabdulwahed.notati.ui
 
+import androidx.activity.ComponentActivity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.core.graphics.withTranslation
@@ -15,6 +19,8 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.mabdulwahed.notati.*
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.draw.DrawView
+import io.github.mabdulwahed.notati.draw.readDrawing
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.sameHtml
@@ -32,7 +38,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
@@ -42,9 +52,15 @@ import java.time.Instant
 class ScreensTest {
     @get:Rule val rule = createEmptyComposeRule()
     private val app = ApplicationProvider.getApplicationContext<App>()
-    private lateinit var activity: MainActivity
+    private lateinit var activity: ComponentActivity
+    private fun activity(to: ComponentActivity) { activity = to }
+
+    private val pages = HashMap<String, Loaded>()
 
     @Before fun load() {
+        // It keeps the folders of the first test that shares a file, and each test has folders of its own.
+        androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
+        app.loadPage = { url, _ -> pages[url] ?: throw IOException("offline") }
         val until = System.currentTimeMillis() + 10_000
         while (!app.store.loaded && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
         val store = app.store
@@ -67,8 +83,9 @@ class ScreensTest {
 
     private fun start() { ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle() }
 
-    private fun shot(name: String) {
-        rule.waitForIdle()
+    private fun shot(name: String) { rule.waitForIdle(); picture(name) }
+    /** Without waiting for a page that never rests. */
+    private fun picture(name: String) {
         val root = activity.window.decorView
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread {
@@ -102,8 +119,131 @@ class ScreensTest {
         return note
     }
 
+    @Test fun `a picture held down has a menu, and can be taken out and brought back`() {
+        val note = pictured()
+        val file = app.store.fileOf(note.attachments[0])
+        start(); openMeetings()
+        rule.onNodeWithText(note.title).performClick()
+        rule.waitForIdle(); Thread.sleep(500)
+        fun hold() {
+            val body = editor()!!
+            rule.runOnUiThread {
+                val line = body.layout.getLineForOffset(body.doc.startOf(body.doc.lines.indexOfFirst { it.attachment == "p" }))
+                val y = (body.layout.getLineTop(line) + body.layout.getLineBottom(line)) / 2f
+                val now = android.os.SystemClock.uptimeMillis()
+                fun send(action: Int, at: Long) = body.dispatchTouchEvent(android.view.MotionEvent.obtain(now, at, action, body.width / 2f, y, 0))
+                send(android.view.MotionEvent.ACTION_DOWN, now)
+                body.performLongClick()
+                send(android.view.MotionEvent.ACTION_UP, now + 900)
+            }
+            rule.waitForIdle()
+            assertEquals("nothing is selected", body.selectionStart, body.selectionEnd)
+        }
+        hold(); shot("picture-menu")
+        rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
+        assertTrue(editor()!!.doc.lines.none { it.attachment == "p" })
+        rule.runOnUiThread { editor()!!.undo() }
+        rule.waitForIdle()
+        assertTrue(editor()!!.doc.lines.any { it.attachment == "p" })
+        hold()
+        rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+        assertEquals(listOf("p2", "f"), app.store.note(note.id)!!.attachments.map { it.id })
+        val until = System.currentTimeMillis() + 5000
+        while (file.exists() && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
+        assertTrue("its file is gone", !file.exists())
+    }
+
+    @Test fun `a link shows the picture, title and site of its page`() {
+        val url = "https://www.example.com/long-address-of-an-article/?taid=6b2bf015ee45b30001cc564e&utm_campaign=trueanthem"
+        pages[url] = Loaded("""<html><head><title>x</title><meta property="og:title" content="I replaced one app &amp; never looked back"><meta property="og:image" content="/a.png"></head>""".toByteArray(), "text/html; charset=utf-8", url)
+        val picture = Bitmap.createBitmap(1200, 630, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(60, 110, 160)) }
+        pages["https://www.example.com/a.png"] = Loaded(ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), "image/png", url)
+        val html = url.replace("&", "&amp;")
+        app.store.save(listOf(
+            Note("link", "مقال للقراءة", "<p>أول سطر</p><p>$html</p><p>https://other.example.org/page</p>", "أول سطر\n$url\nhttps://other.example.org/page", "meet", createdAt = now(), updatedAt = now()),
+            Note("bare", "", "<p>$html</p>", url, "meet", createdAt = now(), updatedAt = now()),
+        ), touch = false)
+        start(); openMeetings()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("I replaced one app & never looked back").fetchSemanticsNodes().size == 2 }
+        Thread.sleep(300); shot("links")
+        rule.onAllNodesWithText("example.com").assertCountEquals(2)
+        rule.onAllNodesWithText("taid", substring = true).assertCountEquals(0)
+        button("عرض شبكي").performClick(); rule.waitForIdle(); Thread.sleep(500); shot("links-grid")
+        rule.onNodeWithText("مقال للقراءة").performClick(); rule.waitForIdle(); Thread.sleep(300)
+        shot("link-note")
+        rule.onNodeWithText("other.example.org").assertExists()
+    }
+
+    private fun share(intent: Intent) { ActivityScenario.launch<ShareActivity>(intent.setClass(app, ShareActivity::class.java)).onActivity { shared = it }; rule.waitForIdle() }
+    private lateinit var shared: ShareActivity
+
+    private fun saveShare(): Note {
+        val before = app.store.notes.map { it.id }.toSet()
+        rule.onNodeWithText("حفظ").performClick()
+        val until = System.currentTimeMillis() + 10_000
+        while (!shared.isFinishing && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
+        assertTrue("the window closes", shared.isFinishing)
+        return app.store.notes.single { it.id !in before }
+    }
+
+    @Test fun `a page shared from another app is saved in the chosen folder`() {
+        share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Example page").putExtra(Intent.EXTRA_TEXT, "سطر أول\nhttps://example.com/a?b=1&c=2"))
+        activity(shared); shot("share")
+        row("اجتماعات").performClick()
+        shot("share-folder")
+        val note = saveShare()
+        assertEquals("Example page" to "meet", note.title to note.folderId)
+        assertTrue(note.body, sameHtml("""<p>سطر أول</p><p><a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a></p>""", note.body))
+        assertEquals("حُفظت في «اجتماعات»", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `shared files go to the inbox when no folder is chosen`() {
+        val uri = Uri.parse("content://other.app/1")
+        shadowOf(app.contentResolver).registerInputStream(uri, ByteArrayInputStream(ByteArray(2000)))
+        shadowOf(app.contentResolver).registerInputStream(Uri.parse("content://other.app/2"), ByteArrayInputStream(ByteArray(10)))
+        share(Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(uri, Uri.parse("content://other.app/2"), Uri.parse("file:///data/data/x/notati.db"))))
+        activity(shared); shot("share-files")
+        val note = saveShare()
+        assertEquals(listOf(2000L, 10L), note.attachments.map { app.store.fileOf(it).length() })
+        assertNull(note.folderId)
+    }
+
+    @Test fun `text follows the settings`() {
+        val note = pictured()
+        start()
+        button("الإعدادات").performClick()
+        shot("settings")
+        rule.onNodeWithText("Inter + IBM Plex Sans Arabic").performClick()
+        shot("settings-font")
+        rule.onNodeWithContentDescription("النص العربي").performSemanticsAction(SemanticsActions.SetProgress) { it(125f) }
+        rule.onNodeWithContentDescription("النص الإنجليزي").performSemanticsAction(SemanticsActions.SetProgress) { it(90f) }
+        assertEquals(TextLook(true, 125, 90), app.prefs.text)
+        assertEquals("kept for the next time", TextLook(true, 125, 90), Prefs(app.getSharedPreferences("app", 0)).text)
+        shot("settings-sizes")
+        rule.onNodeWithText("رخص الخطوط").performScrollTo()
+        shot("settings-end")
+        rule.onNodeWithText("رخص الخطوط").performClick()
+        shot("licences")
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst().performSemanticsAction(SemanticsActions.Dismiss)
+        rule.waitForIdle()
+        rule.onNodeWithText("داكن").performScrollTo().performClick()
+        assertEquals(true, app.prefs.dark)
+        shot("settings-dark")
+        rule.onNodeWithText("حسب الجهاز").performScrollTo().performClick()
+        assertEquals(null, app.prefs.dark)
+        rule.onNodeWithText("نوتاتي").performClick()
+        shot("home-font"); openMeetings(); shot("notes-font")
+        rule.onNodeWithText(note.title).performClick()
+        rule.waitForIdle(); Thread.sleep(500); shot("note-font")
+        val sp = activity.resources.displayMetrics.scaledDensity
+        assertEquals(17 * 1.25f * sp, editor()!!.textSize, .5f)
+    }
+
     @Test fun `the first note is shown, edited and saved`() {
-        val sample = app.store.notes.first { it.title == app.getString(R.string.sample_title) }
+        val sample = app.store.notes.first { it.title == SAMPLE_TITLE }
         assertTrue(sameHtml(SAMPLE, sample.body))
         start()
         row("الوارد").performClick()
@@ -138,7 +278,7 @@ class ScreensTest {
         rule.onNodeWithText("اجتماعات").performClick()
         assertEquals(count, app.store.notes.size)
 
-        val sample = app.store.notes.first { it.title == app.getString(R.string.sample_title) }
+        val sample = app.store.notes.first { it.title == SAMPLE_TITLE }
         button("ملاحظة جديدة").performClick(); rule.waitForIdle()
         val body = editor()!!
         rule.runOnUiThread { body.text.insert(0, "نص") }
@@ -160,6 +300,174 @@ class ScreensTest {
         assertEquals(sample.updatedAt, folded.updatedAt)
     }
 
+    @Test fun `the interface can be in English, and stays so`() {
+        val note = pictured()
+        val scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
+        button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("English").performScrollTo().performClick(); rule.waitForIdle()
+        scenario.onActivity { activity = it }; rule.waitForIdle()
+        // Still on the settings page
+        rule.onNodeWithText("Appearance").assertExists()
+        shot("en-settings")
+        assertTrue(Prefs(app.getSharedPreferences("app", 0)).english)
+        fun left(name: String) = rule.onNodeWithText(name).getUnclippedBoundsInRoot().left.value
+        assertTrue("the back button is on the left", left("Notati") < 60)
+        rule.onNodeWithText("Notati").performClick(); rule.waitForIdle()
+        shot("en-home")
+        rule.onNodeWithText("My folders").assertExists()
+        openMeetings(); Thread.sleep(300)
+        shot("en-notes")
+        rule.onNodeWithText(note.title).performClick(); rule.waitForIdle(); Thread.sleep(500)
+        shot("en-note")
+        rule.onNodeWithText("Edited: Today", substring = true).assertExists()
+        button("Attach").performClick(); shot("en-attach")
+        activity.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
+        button("New note").performClick(); rule.waitForIdle(); shot("en-new")
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+        row("أسئلة لاجتماع الأحد").performTouchInput { longClick() }; rule.waitForIdle()
+        button("Archive").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Archived: 1 note").assertExists()
+        shot("en-archived")
+    }
+
+    @Test @Config(qualifiers = "en-w400dp-h840dp-xhdpi")
+    fun `a phone in English shows the app in Arabic until English is chosen`() {
+        start()
+        rule.onNodeWithText("مجلداتي").assertExists()
+        rule.onNodeWithText("My folders").assertDoesNotExist()
+    }
+
+    @Test fun `all files are on one page, which leads to their notes`() {
+        val note = pictured()
+        app.store.save(app.store.note("en")!!.copy(trashed = true, trashedAt = now(), attachments = listOf(note.attachments[2])), touch = false)
+        for (att in note.attachments.drop(1)) app.store.fileOf(att).apply { parentFile!!.mkdirs(); writeText("x") }
+        val (picture, _, pdf) = note.attachments
+        start(); button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("المرفقات على الهاتف").performScrollTo().performClick(); rule.waitForIdle(); Thread.sleep(500)
+        shot("files")
+        rule.onAllNodesWithText(pdf.name).assertCountEquals(2)
+        rule.onAllNodesWithText(pdf.name).onFirst().performClick(); rule.waitForIdle()
+        assertTrue("Next review" in editor()!!.text)
+        rule.onNodeWithText("المرفقات").performClick(); rule.waitForIdle()
+
+        rule.onAllNodesWithText(pdf.name).onFirst().performTouchInput { longClick() }; rule.waitForIdle()
+        shot("files-menu")
+        rule.onNodeWithText("مشاركة").performClick(); rule.waitForIdle()
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(activity).nextStartedActivity.action)
+        fun delete(name: String) {
+            rule.onAllNodesWithText(name).onFirst().performTouchInput { longClick() }; rule.waitForIdle()
+            rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle()
+            shot("files-delete")
+            rule.onNodeWithText("حذف").performClick(); rule.waitForIdle(); kotlinx.coroutines.runBlocking { app.store.written() }
+        }
+        // The other note still has this file.
+        delete(pdf.name)
+        assertEquals(listOf("p", "p2"), app.store.note(note.id)!!.attachments.map { it.id })
+        assertTrue(app.store.fileOf(pdf).exists())
+        assertEquals(note.body, app.store.note(note.id)!!.body)
+        delete(picture.name)
+        assertEquals(listOf("p2"), app.store.note(note.id)!!.attachments.map { it.id })
+        assertTrue("data-attachment" !in app.store.note(note.id)!!.body && "Next review" in app.store.note(note.id)!!.text)
+        assertTrue(!app.store.fileOf(picture).exists())
+        delete("p.png"); delete(pdf.name)
+        rule.onNodeWithText("لا توجد مرفقات في ملاحظاتك").assertExists()
+        rule.onNodeWithText("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("المرفقات على الهاتف").assertHasNoClickAction()
+    }
+
+    private class FakeTape : Tape {
+        val did = ArrayList<String>()
+        var empty = false
+        override fun start(to: File, onFailure: () -> Unit) { did += "start"; to.writeText(if (empty) "" else "sound") }
+        override fun pause() { did += "pause" }
+        override fun resume() { did += "resume" }
+        override fun stop() { did += "stop"; if (empty) throw RuntimeException("stop failed") }
+        override fun loudness() = .3f
+    }
+
+    @Test fun `a voice recording is made while writing, and played`() {
+        val tape = FakeTape(); app.recorder.tape = tape
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        start(); openMeetings()
+        row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        rule.mainClock.autoAdvance = false // the time on the bar never rests
+        fun go() = repeat(5) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(200) }
+        button("إرفاق").performClick(); go(); picture("attach-record")
+        rule.onNodeWithText("تسجيل صوتي").performClick(); go()
+        assertEquals("ask", app.recorder.noteId)
+        assertEquals("io.github.mabdulwahed.notati.RecordingService", shadowOf(app).nextStartedService.component!!.className)
+        rule.onNodeWithText("يجري التسجيل").assertExists()
+        rule.runOnUiThread { editor()!!.text.insert(0, "أثناء التسجيل ") }
+        android.os.SystemClock.sleep(65_000); go()
+        picture("recording")
+        button("إيقاف مؤقت").performClick(); go()
+        rule.onNodeWithText("التسجيل متوقف مؤقتاً").assertExists()
+        android.os.SystemClock.sleep(60_000); go()
+        button("متابعة التسجيل").performClick(); go()
+        rule.onNodeWithText("حفظ").performClick(); go(); go()
+        assertEquals(listOf("start", "pause", "resume", "stop"), tape.did)
+        assertNull(app.recorder.noteId)
+        val note = app.store.note("ask")!!
+        val att = note.attachments.single()
+        assertTrue(att.isSound && att.name.endsWith(".m4a") && app.store.fileOf(att).readText() == "sound" && note.text.startsWith("أثناء التسجيل"))
+        assertTrue("without the time it was paused", att.json.getValue("duration").toString().toLong() in 65_000L..80_000L)
+
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(app.store.fileOf(att).path), org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(70_000, 0))
+        button("تشغيل").performClick(); go()
+        assertTrue(app.player.playing && app.player.id == att.id && app.player.length == 70_000)
+        rule.onNodeWithContentDescription("موضع التشغيل").performSemanticsAction(SemanticsActions.SetProgress) { it(30_000f) }; go()
+        picture("playing")
+        assertTrue(app.player.position in 29_000..32_000)
+        button("إيقاف مؤقت").performClick(); go()
+        assertTrue(!app.player.playing)
+
+        // Leaving the note keeps what is being recorded, and a recording without its page goes to its note too.
+        button("إرفاق").performClick(); go(); rule.onNodeWithText("تسجيل صوتي").performClick(); go()
+        rule.onNodeWithText("اجتماعات").performClick(); go(); go()
+        assertEquals(2, app.store.note("ask")!!.attachments.size)
+        rule.runOnUiThread { assertTrue(app.recorder.start("en", "a.m4a")); assertTrue(!app.recorder.start("ask", "b.m4a")); assertTrue(app.recorder.finish()) }
+        assertEquals(1, app.store.note("en")!!.attachments.size)
+        // Nothing was recorded, or it was given up.
+        tape.empty = true
+        rule.runOnUiThread { app.recorder.start("en", "a.m4a"); assertTrue(!app.recorder.finish()); tape.empty = false; app.recorder.start("en", "a.m4a"); app.recorder.cancel() }
+        assertEquals(1, app.store.note("en")!!.attachments.size)
+        assertTrue(File(app.filesDir, "recording").list()!!.isEmpty())
+    }
+
+    @Test fun `a picture is taken with the camera`() {
+        start(); openMeetings()
+        val before = app.store.notes.map { it.id }
+        fun capture(): Pair<Intent, File> {
+            button("إرفاق").performClick(); rule.waitForIdle()
+            shot("attach")
+            rule.onNodeWithText("التقاط صورة").performClick(); rule.waitForIdle()
+            val asked = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, asked.action)
+            assertTrue(asked.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
+            val to = asked.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT, Uri::class.java)!!
+            return asked to File(app.cacheDir, "camera/" + to.lastPathSegment)
+        }
+        button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        // Closed without a picture: nothing is added, and the empty note does not stay.
+        val (first, _) = capture()
+        rule.runOnUiThread { shadowOf(activity).receiveResult(first, android.app.Activity.RESULT_CANCELED, null) }; rule.waitForIdle()
+        assertTrue(app.store.notes.single { it.id !in before }.isEmpty)
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+        assertEquals(before, app.store.notes.map { it.id })
+        button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        val (second, file) = capture()
+        val note = app.store.notes.single { it.id !in before }
+        file.outputStream().use { Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        rule.runOnUiThread { shadowOf(activity).receiveResult(second, android.app.Activity.RESULT_OK, null) }
+        val until = System.currentTimeMillis() + 8000
+        while (app.store.note(note.id)!!.attachments.isEmpty() && System.currentTimeMillis() < until) { Thread.sleep(50); rule.waitForIdle(); rule.mainClock.advanceTimeBy(700) }
+        val att = app.store.note(note.id)!!.attachments.single()
+        assertTrue(att.isPicture && att.size > 0 && app.store.fileOf(att).exists())
+        assertTrue(editor()!!.doc.lines.any { it.attachment == att.id })
+        assertTrue(!file.exists())
+        shot("taken")
+    }
+
     @Test fun `the inbox has a menu of its own`() {
         start()
         row("الوارد").performTouchInput { longClick() }; rule.waitForIdle()
@@ -168,7 +476,7 @@ class ScreensTest {
         rule.onNode(hasSetTextAction()).performTextReplacement("بلا مجلد")
         rule.onNodeWithText("حفظ").performClick(); rule.waitForIdle()
         row("بلا مجلد").performClick(); rule.waitForIdle()
-        rule.onNodeWithText(app.getString(R.string.sample_title)).assertExists()
+        rule.onNodeWithText(SAMPLE_TITLE).assertExists()
     }
 
     @Test fun `labels are put on a note, a new one and before anything is written`() {
@@ -305,11 +613,133 @@ class ScreensTest {
         rule.onNodeWithText("Design review notes").assertExists()
     }
 
+    @Test @Config(qualifiers = "ar-w840dp-h300dp-night-xhdpi") // the phone on its side
+    fun `the search field leaves with the page when a column of the grid is empty`() {
+        val long = (1..8).joinToString("\n") { "سطر من الملاحظة" }
+        app.store.save(listOf("ask", "en", "show").map { app.store.note(it)!!.copy(folderId = "trips", text = long) })
+        start(); rule.onNode(hasScrollAction()).performScrollToNode(hasText("رحلات")); row("رحلات").performClick(); rule.waitForIdle()
+        button("عرض شبكي").performClick(); rule.waitForIdle()
+        shot("wide")
+        val card = rule.onNodeWithText("Design review notes")
+        val field = rule.onNodeWithText("بحث في الملاحظات")
+        val apart = card.getUnclippedBoundsInRoot().top - field.getUnclippedBoundsInRoot().top
+        // To the end, half the way back, to the end again and back to the top
+        for ((part, moves) in listOf(24 to -90f, 6 to 90f, 12 to -90f, 30 to 90f).withIndex()) repeat(moves.first) { step ->
+            rule.onNode(hasScrollAction()).performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, moves.second)); up() }
+            rule.waitForIdle()
+            if (field.isDisplayed() && card.isDisplayed()) assertEquals("part $part step $step", apart.value, (card.getUnclippedBoundsInRoot().top - field.getUnclippedBoundsInRoot().top).value, 1f)
+            if (part == 0 && step == 23) { shot("wide-scrolled"); field.assertIsNotDisplayed(); assertTrue("the end is reached", card.getUnclippedBoundsInRoot().bottom.value < 200) }
+        }
+        field.assertIsDisplayed()
+    }
+
     @Test @Config(qualifiers = "ar-w400dp-h840dp-night-xhdpi")
     fun `dark`() {
         val note = pictured()
         start(); shot("home-dark"); openMeetings(); shot("notes-dark")
         rule.onNodeWithText(note.title).performClick()
         rule.waitForIdle(); Thread.sleep(500); shot("note-dark")
+    }
+
+    /** Waits for work on other threads. */
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!done()) { rule.waitForIdle(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(5); check(System.currentTimeMillis() < end) { "$what did not happen" } }
+        rule.waitForIdle()
+    }
+
+    @Test fun `signing in syncs, the cloud shows how it stands, and an open note follows OneDrive`() {
+        val cloud = io.github.mabdulwahed.notati.sync.FakeDrive()
+        app.drive = { cloud }
+        start()
+        button("المزامنة متوقفة").performClick(); shot("22 signed out")
+        rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").performClick()
+        assertEquals("login.microsoftonline.com", shadowOf(activity).nextStartedActivity.data!!.host)
+        // As if the browser had come back
+        app.getSharedPreferences("auth", 0).edit().putString("refresh", "r").putString("access", "a").putLong("until", Long.MAX_VALUE).putString("id", "me").putString("email", "name@example.com").commit()
+        app.sync.sync()
+        until("syncing") { app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        assertEquals(5, cloud.files.values.count { it.path.startsWith("notes/") })
+        shot("23 signed in")
+        rule.onNodeWithText("الملفات الكبيرة عبر Wi-Fi فقط").performClick(); assertTrue(!app.prefs.wifiOnly)
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        until("the rest") { app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        shot("24 synced"); button("تمت المزامنة").assertExists()
+
+        val there = Note(newKey(), "ملاحظة مشتركة", "<p>نص</p>", "نص", "meet")
+        app.store.save(there)
+        openMeetings(); row("ملاحظة مشتركة").performClick(); rule.waitForIdle()
+        until("sending it") { cloud.files.values.any { there.id in it.path } && app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        cloud.write("notes/${there.id}.json", there.copy(body = "<p>كُتب من هاتف آخر</p>", text = "كُتب من هاتف آخر", updatedAt = Instant.now().plusSeconds(5).toString()).toJson(), null)
+        app.sync.sync()
+        until("the new text") { editor()?.text.toString().contains("هاتف آخر") }
+        cloud.offline = true; app.sync.sync()
+        until("the failure") { app.sync.state != io.github.mabdulwahed.notati.sync.SyncState.SYNCING }
+        rule.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
+        shot("25 not synced")
+    }
+
+    private fun drawView(v: View = activity.window.decorView): DrawView? = v as? DrawView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { drawView(g.getChildAt(it)) } }
+    private fun sketchLine(vararg at: Pair<Float, Float>) = rule.waitForIdle().also { rule.runOnUiThread {
+        val v = drawView()!!
+        fun event(action: Int, p: Pair<Float, Float>, i: Int) = android.view.MotionEvent.obtain(0, 0, action, 1, arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_STYLUS }),
+            arrayOf(android.view.MotionEvent.PointerCoords().apply { x = p.first * v.width / 400; y = p.second * v.width / 400; pressure = .35f + .35f * kotlin.math.sin(i / 6f) }), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0).let { v.onTouchEvent(it) }
+        event(0, at.first(), 0); at.forEachIndexed { i, p -> event(2, p, i) }; event(1, at.last(), 0)
+    } }
+    private fun curve(n: Int, of: (Float) -> Pair<Float, Float>) = Array(n) { of(it / (n - 1f)) }
+
+    @Test fun `a drawing goes into the text, and a tap opens it again`() {
+        start(); openMeetings(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        shot("30 toolbar")
+        button("رسم").performClick(); shot("31 empty drawing")
+        val wave = { t: Float -> 40 + 300 * t to 90 + 30 * kotlin.math.sin(t * 25f) }
+        sketchLine(*curve(120, wave))
+        button("أحمر").performClick(); button("عريض").performClick()
+        sketchLine(*curve(90) { t -> 200 + 70 * kotlin.math.cos(t * 6.4f) to 230 + 50 * kotlin.math.sin(t * 6.4f) })
+        button("قلم تظليل").performClick()
+        sketchLine(*curve(30) { t -> 50 + 280 * t to 95f })
+        shot("32 drawing")
+        button("تحديد").performClick(); sketchLine(110f to 160f, 300f to 160f, 300f to 300f, 110f to 300f); shot("33 selected")
+        rule.onNodeWithText("تم").performClick()
+        val id = app.store.notes.single { it.title == "أسئلة لاجتماع الأحد" }.id
+        fun drawings() = app.store.note(id)!!.attachments.filter { it.isDrawing }
+        until("storing it") { drawings().size == 1 }
+        rule.runOnUiThread { app.prefs.chooseDark(true) }; assertNull(drawView()); shot("34 in the note")
+        val first = drawings().single()
+        assertEquals(3, readDrawing(app.store.fileOf(first))!!.size)
+        assertTrue(first.id in app.store.note(id)!!.body)
+
+        rule.runOnUiThread { editor()!!.onOpenPicture(first.id) }
+        until("opening it") { drawView() != null }
+        shot("35 again")
+        button("ممحاة").performClick(); sketchLine(20f to 90f, 380f to 90f)
+        // Leaving the app stores it as well.
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        until("storing it again") { drawings().singleOrNull()?.id.let { it != null && it != first.id } }
+        assertTrue(drawings().single().id in app.store.note(id)!!.body && first.id !in app.store.note(id)!!.body)
+    }
+
+    @Test fun `pulling the pen out of the phone opens a page to draw on`() {
+        org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build::class.java, "MANUFACTURER", "samsung")
+        fun pen(inside: Boolean) { app.sendBroadcast(Intent("com.samsung.pen.INSERT").putExtra("penInsert", inside)); shadowOf(Looper.getMainLooper()).idle(); rule.waitForIdle() }
+        start(); pen(false); assertNull(drawView())
+        openMeetings(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        pen(false); assertTrue(drawView() != null)
+        pen(true); assertNull("nothing was drawn", drawView())
+        rule.runOnUiThread { app.prefs.choosePenOpens(false) }; rule.waitForIdle()
+        pen(false); assertNull(drawView())
+    }
+
+    @Test fun `a page starts from its top when it is opened again`() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
+        button("الإعدادات").performClick()
+        rule.onNodeWithText("رخص الخطوط").performScrollTo(); rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").assertIsNotDisplayed()
+        // Another app is opened meanwhile, and all pages are kept for coming back.
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        rule.runOnUiThread { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(activity, android.os.Bundle()) }
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED); rule.waitForIdle()
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").assertIsDisplayed()
     }
 }

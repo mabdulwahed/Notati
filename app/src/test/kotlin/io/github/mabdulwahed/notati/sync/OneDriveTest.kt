@@ -1,0 +1,129 @@
+package io.github.mabdulwahed.notati.sync
+
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
+import androidx.test.core.app.ApplicationProvider
+import com.sun.net.httpserver.HttpServer
+import kotlinx.serialization.json.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.net.InetSocketAddress
+import java.security.MessageDigest
+
+/** The requests themselves, against a server on this machine that answers as Microsoft's do. */
+@RunWith(RobolectricTestRunner::class)
+class OneDriveTest {
+    @get:Rule val folder = TemporaryFolder()
+    private class Asked(val method: String, val path: String, val headers: Map<String, String>, val body: ByteArray) { val text get() = body.decodeToString() }
+    private class Reply(val status: Int, val body: String, vararg val headers: Pair<String, String>)
+    private val asked = ArrayList<Asked>()
+    private var reply: (Asked) -> Reply = { Reply(500, "") }
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val base get() = "http://127.0.0.1:${server.address.port}"
+    private val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("test", Context.MODE_PRIVATE)
+    private var time = 1_000_000_000L
+    private val account by lazy { Account(prefs, "$base/oauth", { time }) }
+    private val waits = ArrayList<Long>()
+    private val drive by lazy { OneDrive(account, "$base/v1.0") { waits += it } }
+
+    @Before fun open() {
+        server.createContext("/") { x ->
+            val a = Asked(x.requestMethod, x.requestURI.toString(), x.requestHeaders.entries.associate { it.key.lowercase() to it.value.first() }, x.requestBody.readBytes())
+            asked += a
+            val r = reply(a)
+            r.headers.forEach { (k, v) -> x.responseHeaders.add(k, v) }
+            val bytes = r.body.toByteArray()
+            x.sendResponseHeaders(r.status, if (bytes.isEmpty()) -1 else bytes.size.toLong()); x.responseBody.use { if (bytes.isNotEmpty()) it.write(bytes) }
+        }
+        server.start()
+    }
+    @After fun close() = server.stop(0)
+
+    private fun signedIn() = prefs.edit().putString("refresh", "r1").putString("access", "a1").putLong("until", time + 3_600_000).commit()
+    private fun form(a: Asked) = a.text.split('&').associate { it.substringBefore('=') to Uri.decode(it.substringAfter('=')) }
+
+    @Test fun `signing in keeps what is needed, and renews it before it ends`() {
+        val page = account.signInPage()
+        assertEquals("S256", page.getQueryParameter("code_challenge_method"))
+        assertFalse("not from here", account.finish(Uri.parse("${Account.RETURN}?code=c&state=other")))
+        val claims = Base64.encodeToString("""{"sub":"me","preferred_username":"أنا@example.com"}""".toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        reply = { Reply(200, """{"access_token":"a1","refresh_token":"r1","expires_in":3600,"id_token":"x.$claims.y"}""") }
+        assertTrue(account.finish(Uri.parse("${Account.RETURN}?code=c1&state=${page.getQueryParameter("state")}")))
+        val sent = form(asked.single())
+        assertEquals("c1", sent["code"])
+        assertEquals(page.getQueryParameter("code_challenge"), Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(sent["code_verifier"]!!.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
+        assertEquals("me" to "أنا@example.com", account.id to account.email)
+        assertEquals("a1", account.token()); assertEquals(1, asked.size)
+
+        time += 56 * 60_000
+        reply = { Reply(200, """{"access_token":"a2","refresh_token":"r2","expires_in":3600}""") }
+        assertEquals("a2", account.token()); assertEquals("r1", form(asked.last())["refresh_token"])
+        time += 60 * 60_000
+        reply = { Reply(503, "") }
+        assertTrue(runCatching { account.token() }.exceptionOrNull() !is SignedOut); assertTrue("busy is not signed out", account.signedIn)
+        reply = { Reply(400, """{"error":"invalid_grant","error_description":"expired"}""") }
+        assertTrue(runCatching { account.token() }.exceptionOrNull() is SignedOut); assertFalse(account.signedIn)
+    }
+
+    @Test fun `changes come in pages, and a busy server is asked again`() {
+        signedIn()
+        var busy = true
+        reply = { a -> when {
+            busy -> { busy = false; Reply(429, "", "Retry-After" to "7") }
+            a.path.endsWith("/delta") -> Reply(200, """{"value":[{"id":"1","name":"a.json","eTag":"t1","file":{}},{"id":"2","name":"notes","folder":{}}],"@odata.nextLink":"$base/v1.0/next"}""")
+            else -> Reply(200, """{"value":[{"id":"1","name":"a.json","eTag":"t2","file":{}},{"id":"3","deleted":{}}],"@odata.deltaLink":"$base/v1.0/later"}""")
+        } }
+        val (items, link) = drive.changes(null)
+        assertEquals(listOf(7000L), waits)
+        assertEquals("$base/v1.0/later", link)
+        assertEquals(listOf(Item("1", "a.json", "t2"), Item("2", "notes", isFile = false), Item("3", isFile = false, deleted = true)), items)
+        assertEquals("Bearer a1", asked.last().headers["authorization"])
+    }
+
+    @Test fun `writing says which version it is written over`() {
+        signedIn()
+        reply = { Reply(412, """{"error":{"code":"x","message":"changed"}}""") }
+        val error = runCatching { drive.write("notes/a.json", buildJsonObject { put("title", "ملاحظة") }, "tag") }.exceptionOrNull() as DriveError
+        assertEquals(412 to "OneDrive 412: changed", error.status to error.message)
+        asked.single().let { assertEquals("PUT" to "/v1.0/me/drive/special/approot:/notes/a.json:/content", it.method to it.path); assertEquals("tag", it.headers["if-match"]); assertEquals("""{"title":"ملاحظة"}""", it.text) }
+        reply = { Reply(404, "") }
+        assertNull(drive.readAt("labels.json"))
+        drive.remove("x") // is gone already
+    }
+
+    @Test fun `a large file goes in pieces, and on from where it stopped`() {
+        signedIn()
+        val size = 7 * 1024 * 1024
+        val file = File(folder.root, "big").apply { writeBytes(ByteArray(size) { (it % 251).toByte() }) }
+        val got = java.io.ByteArrayOutputStream()
+        var fail = true
+        reply = { a -> when {
+            a.method == "POST" -> Reply(200, """{"uploadUrl":"$base/up"}""")
+            a.method == "GET" -> Reply(200, """{"nextExpectedRanges":["${got.size()}-"]}""")
+            fail && got.size() > 0 -> { fail = false; Reply(400, "") }
+            else -> { assertNull("the address is the key", a.headers["authorization"]); got.write(a.body); if (got.size() == size) Reply(201, """{"id":"i","file":{}}""") else Reply(202, "{}") }
+        } }
+        val session = object : Drive.Session { override var url: String? = null }
+        assertTrue(runCatching { drive.upload("attachments/n/فيديو 1.mp4", file, "video/mp4", session) {} }.isFailure)
+        assertEquals("$base/up", session.url)
+        assertEquals("i", drive.upload("attachments/n/فيديو 1.mp4", file, "video/mp4", session) {}.id)
+        assertNull(session.url)
+        assertArrayEquals(file.readBytes(), got.toByteArray())
+        assertEquals(1, asked.count { it.method == "POST" })
+        assertTrue(Uri.decode(asked.first().path).endsWith("approot:/attachments/n/فيديو 1.mp4:/createUploadSession"))
+    }
+
+    @Test fun `a file that is cut off is not kept`() {
+        signedIn()
+        val to = File(folder.root, "x/a.pdf")
+        reply = { Reply(404, "") }
+        assertTrue(runCatching { drive.download("i", to) }.isFailure); assertFalse(to.exists())
+        reply = { Reply(200, "content") }
+        drive.download("i", to); assertEquals("content", to.readText()); assertEquals(listOf("a.pdf"), to.parentFile!!.list()!!.toList())
+    }
+}

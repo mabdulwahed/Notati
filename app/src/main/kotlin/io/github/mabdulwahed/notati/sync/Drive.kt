@@ -1,0 +1,113 @@
+package io.github.mabdulwahed.notati.sync
+
+import android.net.Uri
+import kotlinx.serialization.json.*
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+
+/** A file in the app's folder. `eTag` changes with every change of it. */
+data class Item(val id: String, val name: String = "", val eTag: String = "", val isFile: Boolean = true, val deleted: Boolean = false)
+
+class DriveError(val status: Int, message: String) : IOException(message)
+
+/** The app's folder in OneDrive. Every call waits for the network, so none is for the main thread. */
+interface Drive {
+    /** What changed since `link` was given, and the link for the next time. Everything without one. */
+    fun changes(link: String?): Pair<List<Item>, String>
+    fun read(id: String): JsonObject
+    /** Null if there is no such file. */
+    fun readAt(path: String): Pair<Item, JsonObject>?
+    /** With `eTag` it fails with 412 if the file is no longer as it was then. */
+    fun write(path: String, json: JsonObject, eTag: String?): Item
+    /** `session` keeps the address of a long upload, so that it goes on where it stopped. */
+    fun upload(path: String, file: File, mime: String, session: Session, onProgress: (Float) -> Unit): Item
+    fun download(id: String, to: File)
+    fun remove(id: String)
+    interface Session { var url: String? }
+}
+
+class OneDrive(private val account: Account, private val base: String = "https://graph.microsoft.com/v1.0", private val rest: (Long) -> Unit = Thread::sleep) : Drive {
+    private fun <T> call(method: String, url: String, headers: Map<String, String> = emptyMap(), body: Sent? = null, open: Boolean = false, read: (Answer) -> T): T {
+        for (attempt in 0..3) {
+            // The address of an upload is a key by itself, and refuses the account's.
+            val key = if (open) emptyMap() else mapOf("Authorization" to "Bearer ${account.token()}")
+            val wait = request(method, if (url.startsWith("http")) url else base + url, key + headers, body).use { answer ->
+                if (answer.status in 200..299) return read(answer)
+                if (answer.status != 429 && answer.status !in 502..504 || attempt == 3) {
+                    val said = runCatching { Json.parseToJsonElement(answer.text()).jsonObject["error"]!!.jsonObject.text("message") }.getOrNull()
+                    throw DriveError(answer.status, "OneDrive ${answer.status}" + said?.let { ": $it" }.orEmpty())
+                }
+                answer.headers("Retry-After")?.toLongOrNull() ?: (1L shl attempt)
+            }
+            rest(minOf(wait, 60) * 1000) // busy: wait as asked
+        }
+        error("not reached")
+    }
+    private fun json(answer: Answer) = Json.parseToJsonElement(answer.text()).jsonObject
+    private fun at(path: String) = "/me/drive/special/approot:/" + path.split('/').joinToString("/") { Uri.encode(it) }
+    private fun item(json: JsonObject) = Item(json.text("id")!!, json.text("name").orEmpty(), json.text("eTag").orEmpty(), "file" in json, "deleted" in json)
+
+    override fun changes(link: String?): Pair<List<Item>, String> {
+        val items = LinkedHashMap<String, Item>() // one that is listed twice is as it was listed last
+        var url = link ?: "/me/drive/special/approot/delta"
+        while (true) {
+            val page = call("GET", url, read = ::json)
+            for (it in page.getValue("value").jsonArray) item(it.jsonObject).let { i -> items[i.id] = i }
+            url = page.text("@odata.nextLink") ?: return items.values.toList() to page.text("@odata.deltaLink")!!
+        }
+    }
+
+    override fun read(id: String) = call("GET", "/me/drive/items/$id/content", read = ::json)
+    override fun readAt(path: String) = try { call("GET", at(path)) { item(json(it)) }.let { it to read(it.id) } } catch (e: DriveError) { if (e.status == 404) null else throw e }
+    override fun write(path: String, json: JsonObject, eTag: String?) =
+        call("PUT", "${at(path)}:/content", eTag?.let { mapOf("If-Match" to it) }.orEmpty(), Sent.text("application/json", json.toString())) { item(json(it)) }
+
+    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item {
+        val size = file.length()
+        if (size <= SMALL) return call("PUT", "${at(path)}:/content?@microsoft.graph.conflictBehavior=replace", body = Sent(mime, size) { out -> file.inputStream().use { it.copyTo(out) } }) { item(json(it)) }
+        var from = session.url?.let(::reached)
+        if (from == null) {
+            val ask = buildJsonObject { putJsonObject("item") { put("@microsoft.graph.conflictBehavior", "replace") } }
+            session.url = call("POST", "${at(path)}:/createUploadSession", body = Sent.text("application/json", ask.toString())) { json(it).text("uploadUrl") }
+            from = 0
+        }
+        while (true) {
+            onProgress(from!!.toFloat() / size)
+            val start: Long = from
+            val end = minOf(start + PIECE, size)
+            val piece = Sent("application/octet-stream", end - start) { out ->
+                RandomAccessFile(file, "r").use { f ->
+                    f.seek(start)
+                    val part = ByteArray(64 * 1024)
+                    var left = end - start
+                    while (left > 0) { val n = f.read(part, 0, minOf(part.size.toLong(), left).toInt()); if (n < 0) throw IOException("the file became shorter"); out.write(part, 0, n); left -= n }
+                }
+            }
+            val done = call("PUT", session.url!!, mapOf("Content-Range" to "bytes $start-${end - 1}/$size"), piece, open = true) { if (it.status == 202) null else item(json(it)) }
+            if (done != null) { session.url = null; return done }
+            from = end
+        }
+    }
+
+    /** How far a stopped upload came, or null if it can't go on. */
+    private fun reached(url: String): Long? = try {
+        call("GET", url, open = true) { json(it)["nextExpectedRanges"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.content?.substringBefore('-')?.toLongOrNull() }
+    } catch (e: DriveError) { if (e.status == 404 || e.status == 410) null else throw e }
+
+    override fun download(id: String, to: File) {
+        to.parentFile!!.mkdirs()
+        val part = File(to.path + ".part")
+        try {
+            call("GET", "/me/drive/items/$id/content") { answer -> answer.body.use { from -> part.outputStream().use { from.copyTo(it) } } }
+            if (!part.renameTo(to)) throw IOException("${to.name} was not saved")
+        } finally { part.delete() }
+    }
+
+    override fun remove(id: String) { try { call("DELETE", "/me/drive/items/$id") {} } catch (e: DriveError) { if (e.status != 404) throw e } }
+
+    private companion object {
+        const val SMALL = 4L * 1024 * 1024
+        const val PIECE = 10L * 320 * 1024 // OneDrive wants pieces of a multiple of 320 KiB
+    }
+}

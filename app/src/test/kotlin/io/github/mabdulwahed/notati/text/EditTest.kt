@@ -15,6 +15,13 @@ class EditTest {
     private fun task(done: Boolean, text: String) = "<li data-checked=\"$done\" data-type=\"taskItem\"><p>$text</p></li>"
     private fun tasks(vararg items: String) = "<ul data-type=\"taskList\">${items.joinToString("")}</ul>"
 
+    @Test fun `a picture is taken out with its line`() {
+        fun without(html: String) = parseHtml(html).withoutPicture("p").write().html
+        assertTrue(sameHtml("<p>قبل</p><p>بعد <strong>عريض</strong></p>", without("""<p>قبل</p><div data-attachment="p"></div><p>بعد <strong>عريض</strong></p>""")))
+        assertEquals("", parseHtml("""<div data-attachment="p"></div>""").withoutPicture("p").text)
+        assertTrue(sameHtml("<ul><li><p>أول</p></li><li><p>ثان</p></li></ul>", without("""<ul><li><p>أول</p><div data-attachment="p"></div></li><li><p>ثان</p></li></ul>""")))
+    }
+
     @Test fun `typing keeps styles`() {
         val d = doc("<p>a<strong>bc</strong>d</p>")
         assertEquals("<p>a<strong>bxc</strong>d</p>", d.replace(2, 2, "x").doc.short())

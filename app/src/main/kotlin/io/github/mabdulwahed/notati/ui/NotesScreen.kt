@@ -11,6 +11,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.*
@@ -70,7 +72,7 @@ fun NotesScreen(app: AppState, place: Place) {
         Column {
             if (chosen.isNotEmpty()) SelectionBar(app, chosen, place == Place.Trash) { selected = emptySet() }
             else Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BackButton(path.lastOrNull()?.name ?: stringResource(R.string.app_name), Modifier.weight(1f)) { app.back(Screen.Notes(place)) }
+                BackButton(path.lastOrNull()?.name ?: stringResource(R.string.app_title), Modifier.weight(1f)) { app.back(Screen.Notes(place)) }
                 if (place is Place.InFolder) GlyphButton(R.drawable.ic_folder_plus, stringResource(R.string.new_subfolder)) { newFolder = true }
                 GlyphButton(if (grid) R.drawable.ic_list else R.drawable.ic_layout_grid, stringResource(if (grid) R.string.list_view else R.string.grid_view)) { app.prefs.toggleGrid(place.key) }
                 SortButton(app.prefs)
@@ -78,7 +80,7 @@ fun NotesScreen(app: AppState, place: Place) {
             val header: @Composable () -> Unit = {
                 Column {
                     if (path.isNotEmpty()) PathLine(app, path, name)
-                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right))
+                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, style = fromSide())
                     if (place == Place.Trash) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.trash_hint), Modifier.weight(1f), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
                         if (notes.isNotEmpty()) TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.trash_clear), color = c.red, fontSize = 16.sp) }
@@ -93,13 +95,19 @@ fun NotesScreen(app: AppState, place: Place) {
                 }
             }
             val room = PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)
-            if (grid) LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(160.dp), Modifier.weight(1f), contentPadding = room, verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                item(key = "header", span = StaggeredGridItemSpan.FullLine) { header() }
-                if (pinned.isNotEmpty()) item(key = "pinned", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.pinned), R.drawable.ic_pin) }
-                items(pinned, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
-                if (pinned.isNotEmpty() && others.isNotEmpty()) item(key = "others", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.notes)) }
-                items(others, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
-                if (notes.isEmpty()) item(key = "empty", span = StaggeredGridItemSpan.FullLine) { Empty(place) }
+            if (grid) BoxWithConstraints(Modifier.weight(1f)) {
+                // As many as fit at 160dp each, with 12dp between them
+                val columns = maxOf(1, ((maxWidth - 24.dp) / 172.dp).toInt())
+                LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns), Modifier.fillMaxSize(), contentPadding = room, verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item(key = "header", span = StaggeredGridItemSpan.FullLine) { header() }
+                    if (pinned.isNotEmpty()) item(key = "pinned", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.pinned), R.drawable.ic_pin) }
+                    items(pinned, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
+                    fillRow("pinned", columns - pinned.size)
+                    if (pinned.isNotEmpty() && others.isNotEmpty()) item(key = "others", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.notes)) }
+                    items(others, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
+                    fillRow("others", columns - others.size)
+                    if (notes.isEmpty()) item(key = "empty", span = StaggeredGridItemSpan.FullLine) { Empty(place) }
+                }
             } else LazyColumn(Modifier.weight(1f), contentPadding = room) {
                 item(key = "header") { header() }
                 for (group in listOf(pinned, others)) {
@@ -124,12 +132,20 @@ fun NotesScreen(app: AppState, place: Place) {
     if (clearing) Confirm(stringResource(R.string.trash_clear_confirm), null, stringResource(R.string.delete_forever), { clearing = false }) { store.deleteForever(notes) }
 }
 
+/**
+ * Empty items for the columns that a few notes leave without a card. The grid takes what is above them, the title
+ * and the search field, for the last thing in such a column, and holds it in place while the notes scroll over it.
+ */
+private fun LazyStaggeredGridScope.fillRow(group: String, left: Int) {
+    if (left > 0) items(left, { "$group-room-$it" }) { Spacer(Modifier.height(1.dp)) }
+}
+
 @Composable
 fun BackButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalColors.current
     Box(modifier) {
         Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.ic_chevron_right, null, c.accent, 28.dp)
+            Glyph(backwards(), null, c.accent, 28.dp)
             Text(text, color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -141,9 +157,9 @@ private fun PathLine(app: AppState, path: List<Folder>, name: String) {
     FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
         @Composable fun part(text: String, onClick: () -> Unit) {
             Text(text, Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(4.dp, 6.dp), c.muted, fontSize = 14.sp)
-            Glyph(R.drawable.ic_chevron_left, null, c.muted, 14.dp)
+            Glyph(onwards(), null, c.muted, 14.dp)
         }
-        part(stringResource(R.string.app_name)) { app.home() }
+        part(stringResource(R.string.app_title)) { app.home() }
         for (f in path) part(f.name) { app.open(Screen.Notes(Place.InFolder(f.id))) }
         Text(name, Modifier.padding(4.dp, 6.dp), c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -221,8 +237,14 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val contents = remember(note, words) { contentsOf(note, words) }
+    val links = remember(note.title, note.body) { linksOf(note) }
+    val page = links.firstOrNull()
+    LaunchedEffect(page) { app.previews.want(listOfNotNull(page)) }
+    val preview = page?.let { app.previews[it] }
+    // A note with nothing but a link is named after its page.
+    val named = contents.title.ifEmpty { preview?.title.orEmpty().ifEmpty { page?.host ?: note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) } }
     val labels = app.store.labels.filter { it.id in note.labels }
-    val style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right)
+    val style = fromSide()
     val done = contents.tasks.count { it.done }
     val pictures = note.attachments.filter { it.isPicture }
     val others = note.attachments.size - pictures.size
@@ -234,8 +256,8 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     val text: @Composable (Modifier) -> Unit = { m -> Column(m.padding(16.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = if (small) Alignment.Top else Alignment.CenterVertically) {
             Text(
-                marked(contents.title.ifEmpty { note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) }, words), Modifier.weight(1f), c.text,
-                fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis, style = style,
+                marked(named, words), Modifier.weight(1f), c.text,
+                fontSize = sizeOf(named, 17), fontWeight = FontWeight.SemiBold, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis, style = style,
             )
             if (selected) Box(Modifier.padding(start = 8.dp).size(20.dp).background(c.fill, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_check, null, c.onFill, 14.dp) }
             if (note.pinned) Box(Modifier.padding(start = 8.dp)) { Glyph(R.drawable.ic_pin_filled, stringResource(R.string.pinned), c.accent, 16.dp) }
@@ -243,17 +265,18 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
         }
         val date = dateText(LocalContext.current, note.updatedAt, true)
         if (small) {
-            if (contents.text.isNotEmpty()) Text(marked(contents.text, words), color = c.muted, fontSize = 15.sp, lineHeight = 22.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, style = style)
+            if (contents.text.isNotEmpty()) Text(marked(contents.text, words), color = c.muted, fontSize = sizeOf(contents.text, 15), lineHeight = 1.45.em, maxLines = 5, overflow = TextOverflow.Ellipsis, style = style)
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(date, color = c.muted, fontSize = 15.sp, maxLines = 1)
             // A text far into a long note is not laid out for one line.
-            Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = sizeOf(contents.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
         }
         for (task in contents.tasks.take(TASKS_SHOWN)) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Box(Modifier.size(18.dp).then(if (task.done) Modifier.background(c.fill, CircleShape) else Modifier.border(1.5.dp, c.muted, CircleShape)), Alignment.Center) { if (task.done) Glyph(R.drawable.ic_check, null, c.onFill, 12.dp) }
-            Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (task.done) TextDecoration.LineThrough else null)
+            Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = sizeOf(task.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, textDecoration = if (task.done) TextDecoration.LineThrough else null)
         }
         if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)
+        if (page != null) LinkCard(page, preview, Modifier.padding(top = 4.dp), titled = contents.title.isNotEmpty(), more = links.size - 1, narrow = small)
         val folder = if (showFolder) app.store.folders.find { it.id == note.folderId } else null
         if (labels.isNotEmpty() || folder != null || (showFolder && note.archived)) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
             if (folder != null) Chip(folderIcon(folder.icon), folder.name, c.accent, c.soft)
@@ -289,10 +312,10 @@ private fun FileCount(files: Int) {
 
 /** The first picture of a note, and how many more it has. */
 @Composable
-private fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
+fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
     val c = LocalColors.current
     val first = pictures.first()
-    val picture by produceState(thumbnails[first.id], first.id) {
+    val picture by produceState(thumbnails[first.id], first.id, app.store.fetched) {
         if (value == null) value = withContext(reading) { readPicture(app.store.fileOf(first), 480) }?.also { thumbnails.put(first.id, it) }
     }
     Box(modifier.background(c.field), Alignment.Center) {

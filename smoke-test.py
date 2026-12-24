@@ -145,21 +145,25 @@ def run(apk):
     shot('7-undone')
     key('BACK')
 
-    # Backups go through the phone's file picker.
-    tap('خيارات أخرى')
+    # The other font, then backups, which go through the phone's file picker.
+    tap('الإعدادات')
+    tap('Inter + IBM Plex Sans Arabic')
+    shot('8-font')
+    height = int(re.findall(r'\d+', adb('shell', 'wm', 'size'))[-1])
+    adb('shell', 'input', 'swipe', str(width // 2), str(int(height * .85)), str(width // 2), str(int(height * .2)), '400')
+    time.sleep(1)
     tap('حفظ نسخة احتياطية')
     time.sleep(3)
-    shot('8-save')
+    shot('9-save')
     x1, y1, x2, y2 = next(box for t, box in screen() if t.split('\n')[0].lower() == 'save')
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
     wait_for('حُفظت النسخة الاحتياطية')
     tap('حسناً')
     backup()
     adb('push', f'{OUT}/notati-backup.zip', '/sdcard/Download/notati-backup.zip')
-    tap('خيارات أخرى')
     tap('فتح نسخة احتياطية')
     time.sleep(3)
-    shot('9-picker')
+    shot('10-picker')
     try:
         wait_for('notati-backup.zip', seconds=15)
     except AssertionError:
@@ -170,8 +174,107 @@ def run(apk):
     wait_for('ملاحظات أُضيفت: 1')
     shot('10-backup')
     tap('حسناً')
+    key('BACK')  # from the settings
     tap('كل الملاحظات')
     wait_for('frombackup')
+
+    # What another app shares is saved from a window over it.
+    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.SUBJECT', 'sharedpage',
+        '--es', 'android.intent.extra.TEXT', 'https://example.com', '-n', f'{APP}/io.github.mabdulwahed.notati.ShareActivity')
+    wait_for('حفظ في نوتاتي')
+    tap('smokefolder')
+    shot('11-share')
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    launch()
+    wait_for('sharedpage')
+    # The page's own title, read from the web. The network is no part of the test.
+    try:
+        wait_for('Example Domain', seconds=20)
+        print('the link has a preview')
+    except AssertionError as e:
+        print('no preview of the link:', e)
+    shot('12-link')
+
+    # The phone on its side, with the notes in a grid.
+    tap('عرض شبكي')
+    adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0')
+    adb('shell', 'settings', 'put', 'system', 'user_rotation', '1')
+    time.sleep(3)
+    shot('13-side')
+    adb('shell', 'input', 'swipe', '1200', '900', '1200', '300', '600')
+    time.sleep(1)
+    shot('13-side-scrolled')
+    adb('shell', 'settings', 'put', 'system', 'user_rotation', '0')
+    time.sleep(3)
+
+    # The camera app opens for the note, and its picture comes back to it. Not every emulator has a camera.
+    tap('ملاحظة جديدة')
+    tap('إرفاق')
+    tap('التقاط صورة')
+    time.sleep(5)
+    shot('14-camera')
+    try:
+        for name in ('NEXT', 'While using the app'):  # what a camera app asks at first
+            if any(name in t for t, _ in screen()):
+                tap(name)
+        key('KEYCODE_CAMERA')
+        tap('Done', seconds=20)
+        wait_for('الكلمات', seconds=20)
+        print('a picture came from the camera')
+    except AssertionError as e:
+        print('no picture from the camera:', e)
+    time.sleep(2)
+    shot('14-taken')
+
+    # A voice recording, made and played. The emulator's microphone hears nothing, which makes a file all the same.
+    tap('إرفاق')
+    tap('تسجيل صوتي')
+    tap('While using the app')
+    wait_for('يجري التسجيل')
+    key('KEYCODE_POWER')  # it goes on while the screen is off
+    time.sleep(4)
+    key('KEYCODE_WAKEUP')
+    adb('shell', 'wm', 'dismiss-keyguard')
+    time.sleep(2)
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap('تشغيل')
+    wait_for('موضع التشغيل')
+    shot('14-recording')
+
+    # A drawing, opened as if a pen were pulled out of the phone, and drawn with a finger.
+    adb('shell', 'am', 'broadcast', '-a', 'com.samsung.pen.INSERT', '--ez', 'penInsert', 'false')
+    wait_for('ممحاة')
+    if any('ارسم بالقلم' in t for t, _ in screen()):
+        tap('الرسم بالإصبع')
+    for line in ((200, 700, 850, 900), (850, 700, 200, 900)):
+        adb('shell', 'input', 'swipe', *map(str, line), '400')
+    shot('14-drawing')
+    tap('تم')
+    wait_for('الكلمات')
+    time.sleep(2)
+    shot('14-drawn')
+
+    # The page of all files, and the app in English.
+    for _ in range(5):
+        if any('الإعدادات' in t for t, _ in screen()):
+            break
+        key('BACK')
+    tap('الإعدادات')
+    # Not signed in here, so only that the page offers it, and that Microsoft's page can come back to the app.
+    wait_for('تسجيل الدخول بحساب Microsoft')
+    key('HOME')
+    adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-c', 'android.intent.category.BROWSABLE', '-d', 'msal21cf10f9-cacd-4c41-aad1-da6b54245403://auth?error=access_denied')
+    wait_for('تسجيل الدخول بحساب Microsoft')
+    tap('English')
+    wait_for('Appearance')
+    shot('15-english')
+    tap('Notati')
+    wait_for('My folders')
+    tap('Settings')
+    tap('العربية')
+    wait_for('المظهر')
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

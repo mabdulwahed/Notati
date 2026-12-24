@@ -22,6 +22,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import io.github.mabdulwahed.notati.ui.TextLook
+import io.github.mabdulwahed.notati.ui.pairedTypeface
 import io.github.mabdulwahed.notati.text.*
 import kotlin.math.abs
 
@@ -44,7 +46,7 @@ data class EditorState(
  * One line break more than the note has stands at the end of the shown text, because Android does not draw a bullet in an empty last line.
  */
 @SuppressLint("ViewConstructor", "AppCompatCustomView")
-class NoteEditText(context: Context, private val colors: EditorColors) : EditText(context) {
+class NoteEditText(context: Context, private val colors: EditorColors, private val textLook: TextLook = TextLook()) : EditText(context) {
     var doc = Doc()
         private set
     var state = EditorState()
@@ -53,6 +55,7 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
     var onState: (EditorState) -> Unit = {}
     var onOpenLink: (String) -> Unit = {}
     var onOpenPicture: (String) -> Unit = {}
+    var onHoldPicture: (String) -> Unit = {}
     /** The picture of an attachment, or null while it is not there yet. Call `pictureReady` when it is. */
     var pictureOf: (String) -> Bitmap? = { null }
 
@@ -64,7 +67,8 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
     var emptyHint = ""
 
     private class Snapshot(val doc: Doc, val start: Int, val end: Int)
-    private class Shown(val look: Look, val spans: List<Any>, val marks: List<Mark>, val letters: List<LetterSpan>)
+    /** `sites` are the addresses that are shown short. Their spans come after those of the marks in `letters`. */
+    private class Shown(val look: Look, val spans: List<Any>, val marks: List<Mark>, val letters: List<Any>, val sites: List<Mark>)
 
     private val dp = resources.displayMetrics.density
     private val shown = ArrayList<Shown?>()
@@ -99,7 +103,8 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
         gravity = Gravity.START or Gravity.TOP
         setTextColor(colors.text)
         setHintTextColor(colors.faint)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * textLook.arabic / 100)
+        if (textLook.paired) typeface = pairedTypeface(context)
         highlightColor = (colors.fill and 0xffffff) or 0x55000000
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
@@ -294,6 +299,27 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
         if (a != start || b != end) { setSelection(a, b); return }
         if (System.currentTimeMillis() - lastTyped > 50) typing = null
         tell()
+        followCursor()
+    }
+
+    override fun onFocusChanged(focused: Boolean, way: Int, from: android.graphics.Rect?) {
+        super.onFocusChanged(focused, way, from)
+        if (ready) followCursor()
+    }
+
+    /** The address the cursor is at, which is shown whole so that it can be changed. The others are shown as the names of their sites. */
+    private fun addressAtCursor(): Mark? {
+        if (!isFocused || readOnly) return null
+        val (a, b) = selection()
+        return doc.bareLinks.find { it.start <= b && it.end >= a }
+    }
+    private var whole: Mark? = null
+    private var following = false
+    private fun followCursor() {
+        if (following || addressAtCursor() == whole) return
+        following = true
+        // Not in the middle of a change of the text or its layout
+        post { following = false; if (addressAtCursor() != whole) render() }
     }
 
     private fun tell() {
@@ -362,29 +388,38 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
             val b = minOf(m.end, doc.endOf(i))
             if (a < b) (marks[i] ?: mutableListOf<Mark>().also { marks[i] = it }) += m.copy(start = a - from, end = b - from)
         }
+        whole = addressAtCursor()
+        val sites = arrayOfNulls<MutableList<Mark>>(doc.lines.size)
+        for (m in doc.bareLinks) if (m != whole) {
+            val i = doc.lineAt(m.start)
+            val from = doc.startOf(i)
+            (sites[i] ?: mutableListOf<Mark>().also { sites[i] = it }) += m.copy(start = m.start - from, end = m.end - from)
+        }
         for (i in doc.lines.indices) {
             val (from, to) = doc.startOf(i) to doc.endOf(i)
             val before = rtl
             for (p in from..<to) { rtl = isRtl(doc.text[p]) ?: continue; break }
             val look = lookOf(i, rtl)
             val wanted = marks[i].orEmpty()
+            val short = sites[i].orEmpty()
             val old = shown[i]
             // A letter typed beside one like it can leave the spans of the lines there a letter off.
             val inPlace = old != null && s.getSpanStart(old.spans[0]) == from && s.getSpanEnd(old.spans[0]) == to + 1 &&
-                old.letters.withIndex().all { (k, span) -> s.getSpanStart(span) == from + old.marks[k].start && s.getSpanEnd(span) == from + old.marks[k].end }
-            if (inPlace && old.look == look && old.marks == wanted) continue
+                old.letters.withIndex().all { (k, span) -> (if (k < old.marks.size) old.marks[k] else old.sites[k - old.marks.size]).let { s.getSpanStart(span) == from + it.start && s.getSpanEnd(span) == from + it.end } }
+            if (inPlace && old.look == look && old.marks == wanted && old.sites == short) continue
             direction.last = before
             old?.let { for (span in it.letters) s.removeSpan(span) }
             val spans = if (inPlace && old.look == look) old.spans else {
                 old?.let { for (span in it.spans) s.removeSpan(span) }
                 buildList {
-                    add(LineSpan(look, colors, dp) to (to + 1))
+                    add(LineSpan(look, colors, dp, textLook.latin) to (to + 1))
                     if (look.align != null) add(AlignmentSpan.Standard(look.align) to (to + 1))
                     if (doc.lines[i].isAtom) add(AtomSpan(look, look.picture?.let(pictureOf), maxOf(1, layoutWidth() - (look.indent * dp).toInt()), colors, dp) to to)
                 }.map { (span, end) -> s.setSpan(span, from, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); span }
             }
-            val letters = wanted.map { m -> LetterSpan(m.style, m.href, colors).also { s.setSpan(it, from + m.start, from + m.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) } }
-            shown[i] = Shown(look, spans, wanted, letters)
+            val letters = wanted.map { m -> m to LetterSpan(m.style, m.href, colors) } + short.map { m -> m to SiteSpan(siteOf(m.href!!), layoutWidth() - (look.indent * dp).toInt()) }
+            for ((m, span) in letters) s.setSpan(span, from + m.start, from + m.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            shown[i] = Shown(look, spans, wanted, letters.map { it.second }, short)
         }
         settle(s)
     }
@@ -466,6 +501,8 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
     // ---- Taps on boxes, sections, links and pictures ----
 
     private var pressed: (() -> Unit)? = null
+    private var pressedPicture: String? = null
+    private var held = false
     private var downX = 0f
     private var downY = 0f
 
@@ -488,16 +525,43 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
             else -> Unit
         }
         if (along < layout.getLineLeft(row) || along > layout.getLineRight(row)) return null
-        if (look.picture != null) return { onOpenPicture(look.picture) }
+        if (look.picture != null) { pressedPicture = look.picture; return { onOpenPicture(look.picture) } }
+        // All of a name stands for one address, so where in it the finger is says nothing.
+        val area = android.graphics.RectF()
+        val selected = android.graphics.Path()
+        for (m in doc.bareLinks) if (m != whole && layout.getLineForOffset(m.start) == row) {
+            layout.getSelectionPath(m.start, m.end, selected)
+            selected.computeBounds(area, true)
+            if (area.contains(along, inside)) return { onOpenLink(m.href!!) }
+        }
         val offset = layout.getOffsetForHorizontal(row, along)
         val link = (doc.marks + doc.addresses).firstOrNull { it.style == Style.LINK && it.start <= offset && it.end > offset } ?: return null
         return { onOpenLink(link.href!!) }
     }
 
+    /** A picture has a menu of its own. Android would select it as if it were a word. */
+    override fun performLongClick(): Boolean {
+        val picture = pressedPicture ?: return super.performLongClick()
+        pressed = null
+        held = true
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        onHoldPicture(picture)
+        return true
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (held && event.actionMasked != MotionEvent.ACTION_DOWN) {
+            // What is left of the touch would move the cursor and bring up the keyboard.
+            if (event.actionMasked != MotionEvent.ACTION_UP) return true
+            held = false
+            val cancel = MotionEvent.obtain(event).apply { setAction(MotionEvent.ACTION_CANCEL) }
+            super.onTouchEvent(cancel)
+            cancel.recycle()
+            return true
+        }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; pressed = actionAt(event.x, event.y) }
+            MotionEvent.ACTION_DOWN -> { held = false; pressedPicture = null; downX = event.x; downY = event.y; pressed = actionAt(event.x, event.y) }
             MotionEvent.ACTION_MOVE -> { val slop = ViewConfiguration.get(context).scaledTouchSlop; if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) pressed = null }
             MotionEvent.ACTION_UP -> {
                 val action = pressed

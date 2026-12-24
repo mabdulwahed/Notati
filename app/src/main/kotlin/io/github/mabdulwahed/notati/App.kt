@@ -1,32 +1,72 @@
 package io.github.mabdulwahed.notati
 
 import android.app.Application
+import android.content.Intent
+import io.github.mabdulwahed.notati.data.Microphone
+import io.github.mabdulwahed.notati.data.Player
+import io.github.mabdulwahed.notati.data.Recorder
+import io.github.mabdulwahed.notati.data.SAMPLE_ID
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
 import androidx.room.Room
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.NotesDatabase
+import io.github.mabdulwahed.notati.data.Loaded
+import io.github.mabdulwahed.notati.data.Previews
+import io.github.mabdulwahed.notati.data.download
 import io.github.mabdulwahed.notati.data.Store
 import io.github.mabdulwahed.notati.data.newKey
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.write
+import io.github.mabdulwahed.notati.sync.*
 import io.github.mabdulwahed.notati.ui.Prefs
+import io.github.mabdulwahed.notati.ui.inAppLanguage
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import java.io.File
 
 class App : Application() {
     private val settings by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     val prefs by lazy { Prefs(settings) }
+    /** Reads a page on the web. Tests put another in its place. */
+    internal var loadPage: (String, Int) -> Loaded = ::download
+    val previews by lazy { Previews(File(cacheDir, "links"), MainScope()) { url, limit -> loadPage(url, limit) } }
+    /** In the files folder, as the phone may empty the cache at any time. */
+    val recorder by lazy {
+        Recorder(File(filesDir, "recording"), store, Microphone(this)) { on ->
+            if (on) startForegroundService(Intent(this, RecordingService::class.java)) else RecordingService.end()
+        }
+    }
+    val player by lazy { Player(this) }
+    private val network by lazy { PhoneNetwork(this) }
+    /** Lets the page of an open note store what was just written in it. */
+    var beforeNoteChanges: (String) -> Unit = {}
+    /** The app's folder in the cloud. Tests put another in its place. */
+    internal var drive: (Account) -> Drive = { OneDrive(it) }
+    val sync by lazy {
+        val account = Account(getSharedPreferences("auth", MODE_PRIVATE))
+        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }) {
+            Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }) { title ->
+                inAppLanguage(prefs.english).getString(R.string.conflict_copy, title).trim()
+            }
+        }
+    }
+    /** While the app is in view: now, every few minutes, and when the network is back. */
+    suspend fun syncInView() = network.watch(sync::connected) { while (true) { sync.sync(); delay(5 * 60_000) } }
+
     val store by lazy {
         val deviceId = settings.getString("deviceId", null) ?: newKey().also { settings.edit { putString("deviceId", it) } }
         val main = Handler(Looper.getMainLooper())
         Store(Room.databaseBuilder(this, NotesDatabase::class.java, "notati.db").build(), filesDir, deviceId) { main.post(it) }
-            .also { it.load { listOf(parseHtml(SAMPLE).write().let { (html, text) -> Note(title = getString(R.string.sample_title), body = html, text = text, deviceId = deviceId) }) } }
+            .also { it.load { listOf(parseHtml(SAMPLE).write().let { (html, text) -> Note(SAMPLE_ID, title = SAMPLE_TITLE, body = html, text = text, deviceId = deviceId) }) } }
     }
 }
 
 private fun task(done: Boolean, text: String) =
     """<li dir="auto" data-checked="$done" data-type="taskItem"><label><input type="checkbox"${if (done) " checked=\"checked\"" else ""}><span></span></label><div><p dir="auto">$text</p></div></li>"""
 
+internal const val SAMPLE_TITLE = "جرّب المحرر من هنا"
 internal val SAMPLE = """<p dir="auto">هذه ملاحظة للتجربة، <strong>غيّر فيها ما تشاء</strong>. اضغط <strong>T</strong> في الشريط لبقية أدوات التنسيق.</p>""" +
     """<h2 dir="auto">ما يستحق التجربة</h2><ul dir="auto" data-type="taskList">""" +
     task(false, "اضغط الدائرة لإنهاء المهمة") + task(false, "اضغط زر السطر الجديد في لوحة المفاتيح لمهمة أخرى") + task(true, "مهمة منتهية تنزل إلى الأسفل") + "</ul>" +

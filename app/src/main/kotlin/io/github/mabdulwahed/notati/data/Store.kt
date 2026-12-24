@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
@@ -34,6 +36,11 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         private set
     /** Whether something could not be written, as when the phone is full. */
     var failed by mutableStateOf(false)
+
+    /** Counts how often a note was replaced by the one from OneDrive, for the page where it is open. */
+    val arrivals = mutableStateMapOf<String, Int>()
+    /** Counts the files that came from OneDrive, so that what shows them looks again. */
+    var fetched by mutableIntStateOf(0)
 
     private val writer = Executors.newSingleThreadExecutor()
     internal val records get() = database.records()
@@ -67,6 +74,9 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         }
     }
 
+    /** Waits until all changes made so far are written. */
+    suspend fun written() { write {}.await() }
+
     // ---- Notes ----
 
     fun note(id: String) = notes.find { it.id == id }
@@ -82,6 +92,16 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         write { database.runInTransaction { for (note in next) { keepOld(note); records.put(listOf(note)) } } }
     }
     fun save(note: Note, touch: Boolean = true) = save(listOf(note), touch)
+
+    /** Puts a note that came from OneDrive in place of the one here, whose text stays in its history. */
+    fun take(note: Note) {
+        val old = note(note.id)
+        if (old != null && (old.title != note.title || old.body != note.body)) write { keepVersion(old) }
+        save(note, touch = false)
+        arrivals[note.id] = (arrivals[note.id] ?: 0) + 1
+        val ids = note.attachments.map { it.id }
+        if (old != null) deleteFiles(old.attachments.filter { it.id !in ids })
+    }
 
     fun deleteForever(list: List<Note>) {
         if (list.isEmpty()) return
@@ -129,6 +149,18 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         write { records.putFolders(next) }
     }
 
+    /** The lists as they are after syncing. */
+    fun replaceFolders(list: List<Folder>) {
+        val gone = folders.map { it.id } - list.map { it.id }.toSet()
+        folders = list
+        write { database.runInTransaction { gone.forEach(records::deleteFolder); records.putFolders(list) } }
+    }
+    fun replaceLabels(list: List<Label>) {
+        val gone = labels.map { it.id } - list.map { it.id }.toSet()
+        labels = list
+        write { database.runInTransaction { gone.forEach(records::deleteLabel); records.putLabels(list) } }
+    }
+
     /** What is in the folder moves up one level, and from the top to the inbox. */
     fun delete(folder: Folder) {
         val up = folder.parentId?.takeIf { id -> folders.any { it.id == id } }
@@ -171,6 +203,26 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         val to = fileOf(att)
         resolver.openInputStream(uri)!!.use { copy(it, to) }
         return Attachment(JsonObject(att.json + ("size" to JsonPrimitive(to.length()))))
+    }
+
+    /** Moves a file the app made itself to where the attachments are. */
+    fun adopt(file: File, name: String, mime: String, more: Map<String, JsonElement> = emptyMap()): Attachment {
+        val att = Attachment(buildJsonObject {
+            put("id", newKey()); put("name", name); put("type", "file"); put("mime", mime); put("size", file.length())
+            put("driveItemId", ""); put("uploaded", false); put("hasThumb", false)
+            more.forEach { (k, v) -> put(k, v) }
+        })
+        val to = fileOf(att)
+        to.parentFile!!.mkdirs()
+        check(file.renameTo(to)) { "$name was not saved" }
+        return att
+    }
+
+    /** Removes files that were taken out of a note, except those another note has too. */
+    fun deleteFiles(list: List<Attachment>) {
+        val used = notes.flatMapTo(HashSet()) { n -> n.attachments.map { it.id } }
+        val gone = list.filter { it.id !in used }
+        if (gone.isNotEmpty()) write { for (att in gone) fileOf(att).parentFile!!.deleteRecursively() }
     }
 
     internal fun copy(from: InputStream, to: File) {

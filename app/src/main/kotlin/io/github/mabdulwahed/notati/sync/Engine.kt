@@ -1,0 +1,275 @@
+package io.github.mabdulwahed.notati.sync
+
+import android.util.Log
+import io.github.mabdulwahed.notati.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.Instant
+
+/**
+ * Brings the phone and the app's folder in OneDrive to the same state:
+ * notes/<id>.json, folders.json, labels.json and attachments/<note id>/<name>.
+ *
+ * What changed here is found by comparing with what was last sent, so nothing has to be marked while notes are written. Notes are
+ * compared and replaced on the main thread, where they are edited, and only the network and the marks are waited for elsewhere.
+ */
+class Engine(private val store: Store, private val database: MarksDatabase, private val drive: Drive, private val beforeChange: (String) -> Unit = {}, private val conflictName: (String) -> String) {
+    private val marks get() = database.marks()
+    private suspend fun <T> io(work: () -> T): T = withContext(Dispatchers.IO) { work() }
+
+    /** `waiting` files are left for Wi-Fi. `again` asks for another round, as something changed on both sides meanwhile. */
+    class Result(val waiting: Int, val again: Boolean)
+
+    private val hashes = HashMap<String, Pair<Note, String>>()
+    private suspend fun hashAll(notes: List<Note>): Map<String, String> {
+        val old = HashMap(hashes)
+        val new = withContext(Dispatchers.Default) { notes.associate { n -> n.id to (old[n.id]?.takeIf { it.first === n } ?: (n to hashOf(n))) } }
+        hashes.clear(); hashes.putAll(new)
+        return new.mapValues { it.value.second }
+    }
+
+    private fun worthSending(note: Note, mark: NoteMark?) = mark != null || !(note.isEmpty || note.isUntouchedSample)
+
+    suspend fun hasNews(): Boolean {
+        val known = io { marks.notes() }.associateBy { it.id }
+        val now = hashAll(store.notes)
+        if (known.keys.any { it !in now } || store.notes.any { worthSending(it, known[it.id]) && known[it.id]?.hash != now[it.id] }) return true
+        return listOf(Folders(), Labels()).any { val (hash, sent) = it.hash() to io { marks.meta("${it.name}.hash") }; hash != sent && !(sent == null && it.list().isEmpty()) }
+    }
+
+    suspend fun run(largeToo: Boolean, onProgress: (String?) -> Unit = {}): Result {
+        var again = false
+        // 1. What is new there
+        val link = io { marks.meta("link") }
+        var whole = link == null
+        val (items, next) = io {
+            try { drive.changes(link) } catch (e: DriveError) {
+                // The link is too old, or the folder was deleted and made anew.
+                if (link == null || (e.status != 404 && e.status != 410 && e.status != 400)) throw e
+                whole = true
+                drive.changes(null)
+            }
+        }
+        val listed = items.filter { !it.deleted }.mapTo(HashSet()) { it.id }
+        val gone = items.filter { it.deleted }.mapTo(HashSet()) { it.id }
+        for (mark in io { marks.notes() }) if (mark.itemId in gone || (whole && mark.itemId !in listed)) lost(mark)
+        for (item in items) {
+            val id = NOTE.matchEntire(item.name)?.groupValues?.get(1)
+            if (id == null || !item.isFile || item.deleted) continue
+            val mark = io { marks.notes() }.find { it.id == id }
+            if (mark != null && (mark.eTag == item.eTag || store.note(id) == null)) continue // sent from here, or deleted here
+            val note = io { try { drive.read(item.id) } catch (e: DriveError) { if (e.status == 404) null else throw e } }?.let(::noteOf) ?: continue
+            if (note.id == id) take(item, note)
+        }
+        // After the notes, as most of these files went because their note let go of them.
+        for (mark in io { marks.files() }) if (mark.itemId in gone || (whole && mark.itemId !in listed)) lost(mark)
+
+        // 2. Folders and labels are lists that are merged
+        for (list in listOf(Folders(), Labels())) list.sync(whole || gone.isNotEmpty() || items.any { it.name == list.name + ".json" })
+
+        // 3. What was deleted here. OneDrive keeps it in its recycle bin for a while.
+        for (mark in io { marks.notes() }) if (store.note(mark.id) == null) io { drive.remove(mark.itemId); marks.dropNote(mark.id) }
+        for (mark in io { marks.files() }) if (store.notes.none { n -> n.attachments.any { it.id == mark.id } }) io { drive.remove(mark.itemId); marks.dropFile(mark.id) }
+
+        // 4. The files before the notes that name them
+        val waiting = sendFiles(largeToo, onProgress)
+
+        // 5. Notes that were changed here
+        val now = hashAll(store.notes)
+        val known = io { marks.notes() }.associateBy { it.id }
+        for (note in store.notes) {
+            val mark = known[note.id]
+            if (now[note.id] == mark?.hash || !worthSending(note, mark)) continue
+            val path = "notes/${note.id}.json"
+            try {
+                val item = io { drive.write(path, note.toJson(), mark?.eTag) }
+                io { marks.put(NoteMark(note.id, item.id, item.eTag, hashOf(note))) }
+            } catch (e: DriveError) {
+                if (e.status != 412 && e.status != 404) throw e
+                // Changed or deleted there since step 1
+                again = true
+                val there = io { drive.readAt(path) }
+                if (there == null) io { marks.dropNote(note.id) } else noteOf(there.second)?.let { take(there.first, it) }
+            }
+        }
+        io { marks.put(Meta("link", next)) }
+
+        fetchMissing(largeToo)
+        return Result(waiting, again)
+    }
+
+    /**
+     * Deleted there. It goes here too if it was in the trash. One that was not is sent again: that happens when the whole folder is
+     * deleted in OneDrive, which must not empty the phone.
+     */
+    private suspend fun lost(mark: NoteMark) {
+        beforeChange(mark.id)
+        val note = store.note(mark.id)
+        if (note != null && note.trashed && hashOf(note) == mark.hash) store.deleteForever(listOf(note))
+        io { marks.dropNote(mark.id) }
+    }
+
+    private suspend fun lost(mark: FileMark) {
+        val with = store.notes.filter { n -> n.attachments.any { it.id == mark.id && it.uploaded } }
+        store.save(with.map { n -> n.copy(attachments = n.attachments.map { if (it.id == mark.id) it.placed(null) else it }) }, touch = false)
+        io { marks.dropFile(mark.id) }
+    }
+
+    /** Puts a note from OneDrive in the place of the one here, or beside it if both were changed. */
+    private suspend fun take(item: Item, there: Note) {
+        beforeChange(there.id)
+        val mark = io { marks.notes() }.find { it.id == there.id }
+        // From here to the marks nothing is waited for, so no edit comes in between.
+        val here = store.note(there.id)
+        if (here == null && mark != null) return // deleted here meanwhile
+        val hash = hashOf(there)
+        val hereHash = here?.let(::hashOf)
+        if (hereHash != hash) {
+            if (here == null || mark?.hash == hereHash) store.take(there)
+            else {
+                val order = compareValues(timeOf(there), timeOf(here))
+                val sameText = there.title == here.title && there.body == here.body && there.attachments.map { it.id } == here.attachments.map { it.id }
+                if (order > 0) { if (!sameText) store.save(copyOf(here), touch = false); store.take(there) }
+                else if (order < 0 && !sameText) store.save(copyOf(there), touch = false)
+            }
+        }
+        io {
+            marks.put(NoteMark(there.id, item.id, item.eTag, hash))
+            marks.put(there.attachments.mapNotNull { a -> a.driveItemId?.let { FileMark(a.id, it) } })
+        }
+    }
+    private fun copyOf(note: Note) = note.copy(id = newKey(), title = conflictName(note.title))
+
+    private suspend fun sendFiles(largeToo: Boolean, onProgress: (String?) -> Unit): Int {
+        var waiting = 0
+        val there = io { marks.files() }.associateTo(HashMap()) { it.id to it.itemId }
+        for (note in store.notes) for (att in note.attachments) {
+            // The marks are trusted, not the note: one from a backup says it was sent, but perhaps to a folder that is gone.
+            var itemId = there[att.id] // two notes can have the same file
+            if (itemId != null && att.uploaded && att.driveItemId == itemId) continue
+            if (itemId == null) {
+                val file = store.fileOf(att)
+                if (!io { file.exists() }) continue
+                if (!largeToo && att.isLarge) { waiting++; continue }
+                onProgress(att.name)
+                val key = "upload.${att.id}"
+                val session = object : Drive.Session {
+                    override var url: String?
+                        get() = marks.meta(key)
+                        set(to) { if (to == null) marks.dropMeta(key) else marks.put(Meta(key, to)) }
+                }
+                itemId = io { drive.upload("attachments/${note.id}/${pathName(note, att)}", file, att.mime, session) { onProgress("${att.name} ${(it * 100).toInt()}%") } }.id
+                there[att.id] = itemId
+                io { marks.put(listOf(FileMark(att.id, itemId))) }
+            }
+            // The note may have changed while its file was on its way.
+            store.note(note.id)?.takeIf { n -> n.attachments.any { it.id == att.id } }?.let { n ->
+                store.save(n.copy(attachments = n.attachments.map { if (it.id == att.id) it.placed(itemId) else it }), touch = false)
+            }
+        }
+        onProgress(null)
+        return waiting
+    }
+
+    /** Two files of one name in a note become "a.jpg" and "a (2).jpg". */
+    private fun pathName(note: Note, att: Attachment): String {
+        val n = note.attachments.filter { it.name == att.name }.indexOfFirst { it.id == att.id } + 1
+        val name = if (n < 2) att.name else "${att.name.substringBeforeLast('.')} ($n)" + att.name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        return name.replace(Regex("""["*:<>?/\\|]"""), "_").trimEnd('.', ' ').trimStart().ifEmpty { "file" }
+    }
+
+    private val notThere = HashSet<String>()
+
+    /** Files other phones added, or those of before this app was installed. Large ones are read when they are opened. */
+    private suspend fun fetchMissing(largeToo: Boolean) {
+        for (att in store.notes.filter { !it.trashed }.flatMap { it.attachments }.distinctBy { it.id }) {
+            if (att.driveItemId == null || att.isLarge || (!largeToo && !att.isPicture) || att.driveItemId in notThere) continue
+            if (!io { store.fileOf(att).exists() }) try { fetch(att) } catch (e: DriveError) { if (e.status == 404) notThere += att.driveItemId!!; Log.w("Engine", "not fetched", e) }
+        }
+    }
+
+    suspend fun fetch(att: Attachment) {
+        val id = att.driveItemId ?: throw IOException("not in OneDrive")
+        io { drive.download(id, store.fileOf(att)) }
+        store.fetched++
+    }
+
+    /** For another account: everything here is sent to it, as if it had never been sent. */
+    suspend fun forget() {
+        val with = store.notes.filter { n -> n.attachments.any { it.uploaded && store.fileOf(it).exists() } }
+        store.save(with.map { n -> n.copy(attachments = n.attachments.map { if (it.uploaded && store.fileOf(it).exists()) it.placed(null) else it }) }, touch = false)
+        io { database.clearAllTables() }
+    }
+
+    private fun noteOf(json: JsonObject) = runCatching { Note.of(json) }.onFailure { Log.w("Engine", "not a note", it) }.getOrNull()
+    private fun timeOf(note: Note) = runCatching { Instant.parse(note.updatedAt) }.getOrDefault(Instant.EPOCH)
+
+    // ---- Folders and labels ----
+
+    /** An entry of a list. The one that was edited last wins, and what was deleted is remembered so that it does not come back. */
+    private class Entry(val id: String, val at: String, val json: JsonObject)
+
+    private abstract inner class Shared(val name: String) {
+        abstract fun list(): List<Entry>
+        abstract fun replace(with: List<JsonObject>)
+        fun hash() = hashOf(JsonArray(list().sortedBy { it.id }.map { it.json }).toString())
+
+        private fun deletedOf(json: JsonObject?) = (json?.get("deleted") as? JsonObject).orEmpty().mapNotNull { (id, at) -> (at as? JsonPrimitive)?.contentOrNull?.let { id to it } }.toMap()
+        private fun entriesOf(json: JsonObject?) = (json?.get("items") as? JsonArray).orEmpty().map { it.jsonObject }.mapNotNull { j -> j.text("id")?.let { Entry(it, j.text("updatedAt").orEmpty(), j) } }
+
+        /** Adds what is no longer in the list since it was last the same on both sides. */
+        private fun deletions(base: Set<String>, deleted: Map<String, String>, at: String): Map<String, String> {
+            val ids = list().mapTo(HashSet()) { it.id }
+            return deleted + (base - ids).filter { it !in deleted }.associateWith { at }
+        }
+
+        private fun merge(a: List<Entry>, b: List<Entry>, deleted: Map<String, String>): List<Entry> {
+            val all = LinkedHashMap<String, Entry>()
+            for (e in b + a) { val old = all[e.id]; if (old == null || e.at > old.at) all[e.id] = e }
+            return all.values.filter { e -> deleted[e.id]?.let { it < e.at } ?: true }.sortedBy { it.id }
+        }
+
+        suspend fun sync(changedThere: Boolean) {
+            val sent = io { marks.meta("$name.hash") }
+            if (!changedThere && sent == hash()) return
+            val base = io { marks.meta("$name.base") }?.split(' ')?.filterTo(HashSet()) { it.isNotEmpty() }.orEmpty()
+            val before = io { marks.meta("$name.deleted") }?.let { deletedOf(buildJsonObject { put("deleted", Json.parseToJsonElement(it)) }) }.orEmpty()
+            val there = io { drive.readAt("$name.json") }
+            val now = now()
+            val theirs = deletedOf(there?.second)
+            fun joined(a: Map<String, String>, b: Map<String, String>) = (a.keys + b.keys).associateWith { maxOf(a[it].orEmpty(), b[it].orEmpty()) }
+            // What is here is taken after the wait, and nothing is waited for until it is replaced.
+            val deleted = joined(deletions(base, before, now), theirs)
+            val merged = merge(list(), entriesOf(there?.second), deleted)
+            if (merged.map { it.json }.toSet() != list().map { it.json }.toSet()) replace(merged.map { it.json })
+            val hash = hash()
+            val out = buildJsonObject {
+                put("items", JsonArray(merged.map { it.json }))
+                putJsonObject("deleted") { deleted.toSortedMap().forEach { (id, at) -> put(id, at) } }
+                put("updatedAt", now)
+            }
+            val same = there != null && there.second["deleted"] == out["deleted"] && there.second["items"] == out["items"]
+            if (!same && !(there == null && merged.isEmpty() && deleted.isEmpty())) io { drive.write("$name.json", out, there?.first?.eTag) }
+            io {
+                marks.put(Meta("$name.base", merged.joinToString(" ") { it.id })); marks.put(Meta("$name.deleted", out.getValue("deleted").toString())); marks.put(Meta("$name.hash", hash))
+            }
+        }
+    }
+    private inner class Folders : Shared("folders") {
+        override fun list() = store.folders.map { Entry(it.id, it.updatedAt, it.toJson()) }
+        override fun replace(with: List<JsonObject>) = store.replaceFolders(with.map(Folder::of))
+    }
+    private inner class Labels : Shared("labels") {
+        override fun list() = store.labels.map { Entry(it.id, it.updatedAt, it.toJson()) }
+        override fun replace(with: List<JsonObject>) = store.replaceLabels(with.map(Label::of))
+    }
+
+    private companion object {
+        val NOTE = Regex("([0-9a-fA-F-]{36})\\.json")
+        fun hashOf(note: Note) = hashOf(note.toJson().toString())
+        fun hashOf(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+}

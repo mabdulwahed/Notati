@@ -29,6 +29,9 @@ fun unescapeHtml(s: String) = if ('&' !in s) s else ENTITY.replace(s) { m ->
 fun escapeHtml(s: String) = s.replace("&", "&amp;").replace("\u00a0", "&nbsp;").replace("<", "&lt;").replace(">", "&gt;")
 private fun escapeAttribute(s: String) = s.replace("&", "&amp;").replace("\u00a0", "&nbsp;").replace("\"", "&quot;")
 
+/** The attributes in a tag, by their names. */
+fun attributesOf(inside: String) = ATTRIBUTE.findAll(inside).associate { m -> m.groupValues[1].lowercase() to unescapeHtml(m.groupValues[2] + m.groupValues[3] + m.groupValues[4]) }
+
 sealed interface Token {
     data class Text(val text: String) : Token
     data class Open(val name: String, val attributes: Map<String, String>) : Token
@@ -55,9 +58,7 @@ fun tokens(html: String): List<Token> {
         when {
             name.isEmpty() || name.startsWith("!") -> Unit
             inside.startsWith("/") -> out += Token.Close(name)
-            else -> out += Token.Open(name, ATTRIBUTE.findAll(inside.drop(name.length)).associate { m ->
-                m.groupValues[1].lowercase() to unescapeHtml(m.groupValues[2] + m.groupValues[3] + m.groupValues[4])
-            })
+            else -> out += Token.Open(name, attributesOf(inside.drop(name.length)))
         }
         at = end + 1
     }
