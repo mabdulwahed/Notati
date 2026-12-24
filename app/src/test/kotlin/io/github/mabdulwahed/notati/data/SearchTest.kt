@@ -48,4 +48,15 @@ class SearchTest {
         val round = listOf(Folder("a", "a", "b"), Folder("b", "b", "a"), Folder("c", "c", "b"))
         assertEquals("a0 b0 c1", flatten(round).joinToString(" ") { it.folder.id + it.depth })
     }
+
+    @Test fun `Arabic words that a PDF gives backwards are found and shown the right way`() {
+        // As pdfium reads a page that Chrome made
+        val page = "اً عم الضمان لمدة نيتنس ديروت بيكرتو ةخضملا ةسطاغلا بقدرة 15 ناصح"
+        val att = Attachment(kotlinx.serialization.json.buildJsonObject { })
+        fun around(query: String) = pdfHit(att, listOf(PdfPage("شيء آخر"), PdfPage(page)), searchWords(query))
+        assertEquals(2, around("المضخة")!!.page)
+        assertTrue(around("توريد مضخه")!!.around, "توريد" in around("توريد مضخه")!!.around && "المضخة الغاطسة بقدرة 15" in around("توريد مضخه")!!.around)
+        assertEquals(null, around("غواصة"))
+        assertEquals("الضمان لمدة", turned("الضمان لمدة"))
+    }
 }

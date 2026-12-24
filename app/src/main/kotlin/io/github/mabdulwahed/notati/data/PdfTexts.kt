@@ -14,7 +14,28 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
-class PdfPage(val text: String) { val plain = normalize(text) }
+/**
+ * The letters of a page. A PDF says where each letter is drawn, not in which order they are read, and Android gives some Arabic words back
+ * from their last letter to their first. So a word is looked for both ways.
+ */
+class PdfPage(val text: String) {
+    private val plain = normalize(text)
+    private val back = normalize(text.reversed())
+    fun has(word: String) = word in plain || turns(word) && word in back
+}
+
+/** Short words are too often another one when they are read backwards. */
+private fun turns(word: String) = word.length > 2 && word.any(::isArabic)
+private fun isArabic(c: Char) = Character.UnicodeBlock.of(c).let { it == Character.UnicodeBlock.ARABIC || it == Character.UnicodeBlock.ARABIC_PRESENTATION_FORMS_A || it == Character.UnicodeBlock.ARABIC_PRESENTATION_FORMS_B }
+
+private val ARABIC_WORD = Regex("""[\p{InArabic}\p{InArabicPresentationForms-A}\p{InArabicPresentationForms-B}&&[\p{L}\p{M}]]+""")
+
+/** Turns the words around that are surely backwards: those that start with a letter that only ends a word, or end with the article. And those searched for. */
+internal fun turned(text: String, words: List<String> = emptyList()) = ARABIC_WORD.replace(text) { m ->
+    val (word, other) = normalize(m.value) to normalize(m.value.reversed())
+    val wrong = m.value[0] in "ةى" || word.length > 4 && word.endsWith("لا") && !word.startsWith("ال") || words.any { turns(it) && it in other && it !in word }
+    if (wrong) m.value.reversed() else m.value
+}
 
 /** Where in a PDF the words were found, with the text around them. `page` counts from 1. */
 data class PdfHit(val att: Attachment, val page: Int, val around: String)
@@ -67,9 +88,9 @@ internal fun textOf(file: File): List<String> = ParcelFileDescriptor.open(file, 
 
 /** The page that has most of the words, or null if none has any. */
 fun pdfHit(att: Attachment, pages: List<PdfPage>, words: List<String>): PdfHit? {
-    val best = pages.indices.maxByOrNull { i -> words.count { it in pages[i].plain } } ?: return null
-    if (words.none { it in pages[best].plain }) return null
-    val text = pages[best].text
+    val best = pages.indices.maxByOrNull { i -> words.count(pages[i]::has) } ?: return null
+    if (words.none(pages[best]::has)) return null
+    val text = turned(pages[best].text, words)
     val at = findRanges(text, words).firstOrNull()?.first ?: 0
     // From the start of a word, not from the middle of it.
     val from = if (at <= 40) 0 else text.indexOf(' ', at - 40).let { if (it in 0..<at) it + 1 else at }

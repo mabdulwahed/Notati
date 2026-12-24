@@ -91,9 +91,9 @@ fun SearchScreen(app: AppState) {
                     (type == null || n.attachments.any { it.type == type })
                 val left = words.filterNot(::inNote)
                 val files = n.attachments.mapNotNull { a -> texts[a.id]?.let { a to it } }
-                if (!fits || left.any { w -> files.none { (_, pages) -> pages.any { w in it.plain } } }) return@mapNotNull null
+                if (!fits || left.any { w -> files.none { (_, pages) -> pages.any { it.has(w) } } }) return@mapNotNull null
                 // Shown when the note is there because of it, or when it has all the words as well.
-                val hit = files.firstNotNullOfOrNull { (att, pages) -> pages.takeIf { p -> p.any { page -> words.all { it in page.plain } } || left.any { w -> p.any { w in it.plain } } }?.let { pdfHit(att, it, words) } }
+                val hit = files.firstNotNullOfOrNull { (att, pages) -> pages.takeIf { p -> p.any { page -> words.all(page::has) } || left.any { w -> p.any { it.has(w) } } }?.let { pdfHit(att, it, words) } }
                 Found(n, hit.takeIf { words.isNotEmpty() })
             }
         }

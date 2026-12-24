@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -194,7 +195,7 @@ private fun AccountCard(app: AppState) {
 @Composable
 private fun LockCard(app: AppState) {
     val c = LocalColors.current
-    val activity = LocalContext.current as Activity
+    val activity = LocalActivity.current ?: return
     val prefs = app.prefs
     val lock = app.lock
     var after by remember { mutableStateOf(false) }

@@ -298,6 +298,60 @@ def run(apk):
     tap('Settings')
     tap('العربية')
     wait_for('المظهر')
+
+    # A note made into a PDF, shared back into the app, and found by a word that only the PDF has.
+    key('BACK')
+    tap('ملاحظة جديدة')
+    write('zebra')
+    key('ENTER')
+    write('offer giraffe')
+    tap('مشاركة')
+    tap('Notati')
+    tap('حفظ')
+    time.sleep(2)
+    for _ in range(4):
+        if any('بحث في الملاحظات' in t for t, _ in screen()):
+            break
+        key('BACK')
+    tap('بحث في الملاحظات')
+    write('giraffe')
+    wait_for('صفحة 1')
+    shot('16-search-pdf')
+
+    # The buttons for the home screen
+    key('HOME')
+    adb('shell', 'am', 'start', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity', '-a', f'{APP}.DRAW')
+    wait_for('ممحاة')
+    tap('تم')
+    key('BACK')
+
+    # The lock, with the code of the phone in place of a finger
+    adb('shell', 'locksettings', 'set-pin', '1234')
+    tap('الإعدادات')
+    for _ in range(8):
+        if any('قفل التطبيق' in t for t, _ in screen()):
+            break
+        adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
+        time.sleep(1)
+    tap('قفل التطبيق')
+    time.sleep(3)
+    shot('17-ask')
+    write('1234')
+    key('ENTER')
+    time.sleep(2)
+    adb('shell', 'am', 'force-stop', APP)
+    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity')
+    time.sleep(3)
+    shot('18-locked')
+    key('BACK')
+    wait_for('نوتاتي مقفل')
+    tap('فتح القفل')
+    time.sleep(3)
+    write('1234')
+    key('ENTER')
+    wait_for('مجلداتي')
+    adb('shell', 'locksettings', 'clear', '--old', '1234')
+
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'
