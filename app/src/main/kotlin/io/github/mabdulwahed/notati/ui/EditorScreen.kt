@@ -1,5 +1,10 @@
 package io.github.mabdulwahed.notati.ui
 
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -29,6 +34,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -287,12 +293,22 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     }
 
     private fun open(intent: Intent) = try { context.startActivity(intent) } catch (e: ActivityNotFoundException) { say(R.string.no_app) }
-    private fun say(text: Int) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    fun say(text: Int) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
-    fun attach(uris: List<Uri>) {
+    /** An empty file for the camera app to write a picture to. */
+    fun fileForCamera(): File {
+        // A note that is still empty is only in memory, and the phone may close the app while its camera is open.
+        app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) }
+        val dir = File(context.cacheDir, "camera").apply { deleteRecursively(); mkdirs() }
+        return File(dir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT)) + ".jpg")
+    }
+
+    fun attachFromCamera(file: File) = attach(listOf(FileProvider.getUriForFile(context, "${context.packageName}.files", file))) { file.delete() }
+
+    fun attach(uris: List<Uri>, copied: () -> Unit = {}) {
         if (uris.isEmpty()) return
         scope.launch {
-            val added = withContext(Dispatchers.IO) { uris.map { uri -> runCatching { store.add(context.contentResolver, uri) }.getOrNull() } }
+            val added = withContext(Dispatchers.IO) { uris.map { uri -> runCatching { store.add(context.contentResolver, uri) }.getOrNull() }.also { copied() } }
             if (added.any { it == null }) say(R.string.attach_failed)
             val good = added.filterNotNull()
             if (good.isEmpty()) return@launch
@@ -351,7 +367,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val scope = rememberCoroutineScope()
     val me = Screen.Editor(id)
     val note = app.current(id)
-    val fresh = remember { app.fresh?.id == id && app.store.note(id) == null }
+    val fresh = rememberSaveable { app.fresh?.id == id && app.store.note(id) == null }
     // In other colours the views are made again, from what was written until then.
     val last = remember { arrayOfNulls<OpenNote>(1) }
     val open = remember(c, app.prefs.text) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
@@ -370,6 +386,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
+    var taken by rememberSaveable { mutableStateOf("") }
+    val camera = rememberLauncherForActivityResult(Camera) { done -> if (done) open.attachFromCamera(File(taken)) }
+    fun takePicture() {
+        panel = Panel.NONE
+        val file = open.fileForCamera()
+        taken = file.path
+        try { camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", file)) } catch (e: ActivityNotFoundException) { open.say(R.string.no_app) }
+    }
 
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { open.save() }
@@ -420,6 +444,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
             if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
             if (panel == Panel.ATTACH) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                ::takePicture,
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
             )
             HorizontalDivider(color = c.line)
@@ -468,14 +493,26 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
 /** A tool pressed before the text was touched works at its end. */
 private fun NoteEditText.start() { if (!hasFocus()) { requestFocus() } }
 
+/** The phone's own camera app, which needs no permission here. It is allowed to write to the one file it is given. */
+private object Camera : TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).apply {
+        clipData = ClipData.newRawUri(null, input)
+        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onFile: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onFile: () -> Unit) {
     val c = LocalColors.current
     Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
-            for ((i, row) in listOf(listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place), listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place)).withIndex()) {
-                if (i == 1) HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-                Row(Modifier.fillMaxWidth().clickable(onClick = if (i == 0) onPicture else onFile).heightIn(min = 56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            for ((row, onClick) in listOf(
+                listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
+                listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
+                listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
+            )) {
+                if (onClick !== onPicture) HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Glyph(row[0], null, c.accent)
                     Text(stringResource(row[1]), Modifier.weight(1f), c.text, fontSize = 17.sp)
                     Text(stringResource(row[2]), color = c.muted, fontSize = 14.sp)

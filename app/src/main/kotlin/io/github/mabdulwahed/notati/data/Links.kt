@@ -21,7 +21,7 @@ import java.security.MessageDigest
 
 /** A web page that a note leads to. The same page with and without a place in it, or by http and https, has one `key`. */
 data class Link(val key: String, val url: String) {
-    val host = key.removePrefix("https://").takeWhile { it !in "/?#:" }.removePrefix("www.")
+    val host = siteOf(key)
 }
 
 private fun linkOf(url: String): Link? {

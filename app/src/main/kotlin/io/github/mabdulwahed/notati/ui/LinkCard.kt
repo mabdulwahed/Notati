@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Preview
+import io.github.mabdulwahed.notati.editor.isRtl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,7 +47,9 @@ fun LinkCard(link: Link, preview: Preview?, modifier: Modifier = Modifier, title
     val text: @Composable (Modifier) -> Unit = { place ->
         Column(place.padding(12.dp, 8.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             if (title.isNotEmpty()) Text(title, Modifier.fillMaxWidth(), c.text, fontSize = sizeOf(title, 15), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(lineHeight = 21.sp, textDirection = TextDirection.ContentOrRtl))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The site is on the side its title starts from, which is the left for an English one.
+            val left = title.firstNotNullOfOrNull { isRtl(it) } == false
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, if (left) Alignment.End else Alignment.Start)) {
                 val ltr = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                 Text(link.host, Modifier.weight(1f, fill = false), c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = ltr)
                 if (more > 0) Text("+$more", color = c.muted, fontSize = 13.sp, style = ltr)

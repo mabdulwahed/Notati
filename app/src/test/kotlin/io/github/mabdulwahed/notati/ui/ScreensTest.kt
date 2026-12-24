@@ -295,6 +295,40 @@ class ScreensTest {
         assertEquals(sample.updatedAt, folded.updatedAt)
     }
 
+    @Test fun `a picture is taken with the camera`() {
+        start(); openMeetings()
+        val before = app.store.notes.map { it.id }
+        fun capture(): Pair<Intent, File> {
+            button("إرفاق").performClick(); rule.waitForIdle()
+            shot("attach")
+            rule.onNodeWithText("التقاط صورة").performClick(); rule.waitForIdle()
+            val asked = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, asked.action)
+            assertTrue(asked.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
+            val to = asked.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT, Uri::class.java)!!
+            return asked to File(app.cacheDir, "camera/" + to.lastPathSegment)
+        }
+        button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        // Closed without a picture: nothing is added, and the empty note does not stay.
+        val (first, _) = capture()
+        rule.runOnUiThread { shadowOf(activity).receiveResult(first, android.app.Activity.RESULT_CANCELED, null) }; rule.waitForIdle()
+        assertTrue(app.store.notes.single { it.id !in before }.isEmpty)
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+        assertEquals(before, app.store.notes.map { it.id })
+        button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        val (second, file) = capture()
+        val note = app.store.notes.single { it.id !in before }
+        file.outputStream().use { Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        rule.runOnUiThread { shadowOf(activity).receiveResult(second, android.app.Activity.RESULT_OK, null) }
+        val until = System.currentTimeMillis() + 8000
+        while (app.store.note(note.id)!!.attachments.isEmpty() && System.currentTimeMillis() < until) { Thread.sleep(50); rule.waitForIdle(); rule.mainClock.advanceTimeBy(700) }
+        val att = app.store.note(note.id)!!.attachments.single()
+        assertTrue(att.isPicture && att.size > 0 && app.store.fileOf(att).exists())
+        assertTrue(editor()!!.doc.lines.any { it.attachment == att.id })
+        assertTrue(!file.exists())
+        shot("taken")
+    }
+
     @Test fun `the inbox has a menu of its own`() {
         start()
         row("الوارد").performTouchInput { longClick() }; rule.waitForIdle()
@@ -438,6 +472,26 @@ class ScreensTest {
         rule.onAllNodes(hasText("سفر")).onLast().performClick()
         rule.waitUntil(5000) { rule.onAllNodesWithText("أسئلة لاجتماع الأحد").fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithText("Design review notes").assertExists()
+    }
+
+    @Test @Config(qualifiers = "ar-w840dp-h300dp-night-xhdpi") // the phone on its side
+    fun `the search field leaves with the page when a column of the grid is empty`() {
+        val long = (1..8).joinToString("\n") { "سطر من الملاحظة" }
+        app.store.save(listOf("ask", "en", "show").map { app.store.note(it)!!.copy(folderId = "trips", text = long) })
+        start(); rule.onNode(hasScrollAction()).performScrollToNode(hasText("رحلات")); row("رحلات").performClick(); rule.waitForIdle()
+        button("عرض شبكي").performClick(); rule.waitForIdle()
+        shot("wide")
+        val card = rule.onNodeWithText("Design review notes")
+        val field = rule.onNodeWithText("بحث في الملاحظات")
+        val apart = card.getUnclippedBoundsInRoot().top - field.getUnclippedBoundsInRoot().top
+        // To the end, half the way back, to the end again and back to the top
+        for ((part, moves) in listOf(24 to -90f, 6 to 90f, 12 to -90f, 30 to 90f).withIndex()) repeat(moves.first) { step ->
+            rule.onNode(hasScrollAction()).performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, moves.second)); up() }
+            rule.waitForIdle()
+            if (field.isDisplayed() && card.isDisplayed()) assertEquals("part $part step $step", apart.value, (card.getUnclippedBoundsInRoot().top - field.getUnclippedBoundsInRoot().top).value, 1f)
+            if (part == 0 && step == 23) { shot("wide-scrolled"); field.assertIsNotDisplayed(); assertTrue("the end is reached", card.getUnclippedBoundsInRoot().bottom.value < 200) }
+        }
+        field.assertIsDisplayed()
     }
 
     @Test @Config(qualifiers = "ar-w400dp-h840dp-night-xhdpi")

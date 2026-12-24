@@ -11,6 +11,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -94,13 +95,19 @@ fun NotesScreen(app: AppState, place: Place) {
                 }
             }
             val room = PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)
-            if (grid) LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(160.dp), Modifier.weight(1f), contentPadding = room, verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                item(key = "header", span = StaggeredGridItemSpan.FullLine) { header() }
-                if (pinned.isNotEmpty()) item(key = "pinned", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.pinned), R.drawable.ic_pin) }
-                items(pinned, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
-                if (pinned.isNotEmpty() && others.isNotEmpty()) item(key = "others", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.notes)) }
-                items(others, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
-                if (notes.isEmpty()) item(key = "empty", span = StaggeredGridItemSpan.FullLine) { Empty(place) }
+            if (grid) BoxWithConstraints(Modifier.weight(1f)) {
+                // As many as fit at 160dp each, with 12dp between them
+                val columns = maxOf(1, ((maxWidth - 24.dp) / 172.dp).toInt())
+                LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns), Modifier.fillMaxSize(), contentPadding = room, verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item(key = "header", span = StaggeredGridItemSpan.FullLine) { header() }
+                    if (pinned.isNotEmpty()) item(key = "pinned", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.pinned), R.drawable.ic_pin) }
+                    items(pinned, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
+                    fillRow("pinned", columns - pinned.size)
+                    if (pinned.isNotEmpty() && others.isNotEmpty()) item(key = "others", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.notes)) }
+                    items(others, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
+                    fillRow("others", columns - others.size)
+                    if (notes.isEmpty()) item(key = "empty", span = StaggeredGridItemSpan.FullLine) { Empty(place) }
+                }
             } else LazyColumn(Modifier.weight(1f), contentPadding = room) {
                 item(key = "header") { header() }
                 for (group in listOf(pinned, others)) {
@@ -123,6 +130,14 @@ fun NotesScreen(app: AppState, place: Place) {
     menu?.let { FolderSheet(app, it) { menu = null } }
     if (newFolder) NewFolderSheet(app, (place as Place.InFolder).id) { newFolder = false }
     if (clearing) Confirm(stringResource(R.string.trash_clear_confirm), null, stringResource(R.string.delete_forever), { clearing = false }) { store.deleteForever(notes) }
+}
+
+/**
+ * Empty items for the columns that a few notes leave without a card. The grid takes what is above them, the title
+ * and the search field, for the last thing in such a column, and holds it in place while the notes scroll over it.
+ */
+private fun LazyStaggeredGridScope.fillRow(group: String, left: Int) {
+    if (left > 0) items(left, { "$group-room-$it" }) { Spacer(Modifier.height(1.dp)) }
 }
 
 @Composable

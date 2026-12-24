@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.TextPaint
+import android.text.TextUtils
 import android.text.style.LeadingMarginSpan
 import android.text.style.LineBackgroundSpan
 import android.text.style.LineHeightSpan
@@ -15,6 +16,7 @@ import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
 import io.github.mabdulwahed.notati.text.Kind
 import io.github.mabdulwahed.notati.text.Style
+import kotlin.math.ceil
 
 data class EditorColors(
     val text: Int, val faint: Int, val accent: Int, val fill: Int, val onFill: Int,
@@ -182,6 +184,20 @@ class LetterSpan(val style: Style, val href: String?, private val colors: Editor
             Style.CODE -> p.bgColor = colors.code
             else -> Unit
         }
+    }
+}
+
+/** Shows a web address as the name of its site, on one row. */
+class SiteSpan(val site: String, private val room: Int) : ReplacementSpan() {
+    private fun shown(p: Paint) = TextUtils.ellipsize(site, TextPaint(p), room.toFloat(), TextUtils.TruncateAt.END).toString()
+
+    override fun getSize(p: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        if (fm != null) p.getFontMetricsInt(fm)
+        return ceil(p.measureText(shown(p))).toInt()
+    }
+
+    override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
+        if (p.color != 0) c.drawText(shown(p), x, y.toFloat(), p) // no colour in a closed section
     }
 }
 

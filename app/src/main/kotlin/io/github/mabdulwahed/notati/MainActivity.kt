@@ -79,7 +79,8 @@ private fun Screens(application: App) {
     BackHandler(app.stack.size > 1) { app.back() }
     val pages = rememberSaveableStateHolder()
     val shown = remember { HashSet<String>() }
-    Box(Modifier.fillMaxSize().background(c.page)) {
+    // On its side, the phone has its camera, and may have its buttons, at the sides of the page.
+    Box(Modifier.fillMaxSize().background(c.page).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         AnimatedContent(app.stack, transitionSpec = {
             // A page comes in from the left and goes back there, as Arabic is read.
             val on = targetState.size > initialState.size

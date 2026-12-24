@@ -31,6 +31,7 @@
     <string name="files">الملفات المرفقة</string>
     <string name="attach">إرفاق</string>
     <string name="attach_picture">صورة</string>
+    <string name="attach_camera">التقاط صورة</string>
     <string name="attach_file">ملف</string>
     <string name="picture_place">تظهر داخل النص</string>
     <string name="file_place">يظهر أسفل الملاحظة</string>

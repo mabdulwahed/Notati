@@ -195,6 +195,37 @@ def run(apk):
     except AssertionError as e:
         print('no preview of the link:', e)
     shot('12-link')
+
+    # The phone on its side, with the notes in a grid.
+    tap('عرض شبكي')
+    adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0')
+    adb('shell', 'settings', 'put', 'system', 'user_rotation', '1')
+    time.sleep(3)
+    shot('13-side')
+    adb('shell', 'input', 'swipe', '1200', '900', '1200', '300', '600')
+    time.sleep(1)
+    shot('13-side-scrolled')
+    adb('shell', 'settings', 'put', 'system', 'user_rotation', '0')
+    time.sleep(3)
+
+    # The camera app opens for the note, and its picture comes back to it. Not every emulator has a camera.
+    tap('ملاحظة جديدة')
+    tap('إرفاق')
+    tap('التقاط صورة')
+    time.sleep(5)
+    shot('14-camera')
+    try:
+        for name in ('NEXT', 'While using the app'):  # what a camera app asks at first
+            if any(name in t for t, _ in screen()):
+                tap(name)
+        key('KEYCODE_CAMERA')
+        tap('Done', seconds=20)
+        wait_for('الكلمات', seconds=20)
+        print('a picture came from the camera')
+    except AssertionError as e:
+        print('no picture from the camera:', e)
+    time.sleep(2)
+    shot('14-taken')
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

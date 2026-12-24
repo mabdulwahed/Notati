@@ -59,6 +59,8 @@ data class Doc(
     }
 
     val addresses: List<Mark> by lazy { findAddresses() }
+    /** Links whose text is the address itself. */
+    val bareLinks: List<Mark> by lazy { addresses + marks.filter { it.style == Style.LINK && isAddress(text.substring(it.start, it.end)) } }
 
     init { check(text.count { it == '\n' } + 1 == lines.size) { "${lines.size} lines do not fit the text" } }
 

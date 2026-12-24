@@ -125,9 +125,40 @@ class NoteEditTextTest {
         assertEquals(address, opened)
     }
 
+    private fun idle() { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); layout() }
+    private fun sites() = view.text.getSpans(0, view.text.length, SiteSpan::class.java).sortedBy { view.text.getSpanStart(it) }.map { it.site }
+
+    @Test fun `an address is shown as its site until the cursor is at it`() {
+        load("<p>قبل</p><p>${address.replace("&", "&amp;")}</p><p>اقرأ <a href=\"https://a.org/x\">https://a.org/x</a> ثم <a href=\"https://b.org\">هذا</a></p><p>بعد</p>")
+        view.setSelection(0); idle(); check()
+        assertEquals(listOf("example.com", "a.org"), sites())
+        assertEquals("one row each", 4, view.layout.lineCount - 1)
+        val before = view.doc
+        view.setSelection(view.doc.endOf(1)); idle(); check()
+        assertEquals(listOf("a.org"), sites())
+        assertTrue(view.layout.lineCount > 6)
+        keys.deleteSurroundingText(1, 0); idle(); check()
+        assertEquals(address.dropLast(1), view.doc.textOf(1))
+        assertEquals(listOf("a.org"), sites())
+        view.undo()
+        view.setSelection(1); idle(); check()
+        assertEquals(before, view.doc)
+        assertEquals(listOf("example.com", "a.org"), sites())
+        var opened = ""
+        view.onOpenLink = { opened = it }
+        // Both halves of the name open it, and the empty space beside it does not.
+        val row = view.layout.getLineForOffset(view.doc.startOf(1))
+        val (left, right) = view.totalPaddingLeft + view.layout.getLineLeft(row) to view.totalPaddingLeft + view.layout.getLineRight(row)
+        assertTrue("$left $right", right - left in 60f..400f)
+        for (x in listOf(left + 8, right - 8)) { opened = ""; tap(x, middleOf(1)); assertEquals("$left $right $x", address, opened) }
+        opened = ""
+        tap(if (left > 200) left - 100 else right + 100, middleOf(1)); assertEquals("", opened)
+    }
+
     @Test fun `every row of a long line is as high as the first`() {
         for (text in listOf(address.repeat(2), "كلمات عربية كثيرة في سطر واحد ".repeat(12), "كلمات and English words together ".repeat(12), "<strong>عريض</strong> ثم نص عادي طويل ".repeat(12))) {
             load("<p>${text.replace("&", "&amp;")}</p>")
+            view.setSelection(1); idle()
             val l = view.layout
             val heights = (0 until l.lineCount - 1).map { l.getLineBottom(it) - l.getLineTop(it) }
             assertTrue("$heights", heights.size > 4 && heights.max() - heights.min() <= 4)

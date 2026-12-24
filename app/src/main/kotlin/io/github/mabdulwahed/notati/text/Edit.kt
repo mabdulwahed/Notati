@@ -515,6 +515,11 @@ internal fun Doc.findAddresses(): List<Mark> {
     }.toList()
 }
 
+fun isAddress(s: String) = ADDRESS.matchesAt(s, 0) && s.none { it.isWhitespace() }
+
+/** The site an address is on: "example.com". */
+fun siteOf(url: String) = url.substringAfter("//").takeWhile { it !in "/?#:" }.removePrefix("www.")
+
 /** The text without its web addresses, for a place that shows them in another way. */
 fun withoutAddresses(line: String) = if (ADDRESS.containsMatchIn(line)) ADDRESS.replace(line, " ").replace(Regex(" {2,}"), " ").trim() else line
 
