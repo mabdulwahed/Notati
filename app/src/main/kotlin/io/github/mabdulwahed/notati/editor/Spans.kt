@@ -72,12 +72,22 @@ class LineSpan(val look: Look, private val colors: EditorColors, private val dp:
         }
     }
 
+    /** The height of the last row above and below its base line, before and after room was added. */
+    private var above: Pair<Int, Int>? = null
+    private var below: Pair<Int, Int>? = null
+
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
         if (!look.folded) {
             // Room between the rows, above and below the letters alike. A picture has its own.
             if (look.picture != null || look.kind == Kind.RULE) return
-            val more = (fm.descent - fm.ascent) / 9
+            // Letters that go on from the row before come with what was made of its height, not with their own.
+            if (start == 0 || text[start - 1] == '\n') { above = null; below = null }
+            above?.let { (own, made) -> if (fm.ascent == made) fm.ascent = own }
+            below?.let { (own, made) -> if (fm.descent == made) fm.descent = own }
+            val (ascent, descent) = fm.ascent to fm.descent
+            val more = (descent - ascent) / 9
             fm.ascent -= more; fm.descent += more
+            above = ascent to fm.ascent; below = descent to fm.descent
             fm.top = minOf(fm.top, fm.ascent); fm.bottom = maxOf(fm.bottom, fm.descent)
             return
         }

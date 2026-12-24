@@ -58,6 +58,8 @@ data class Doc(
         out
     }
 
+    val addresses: List<Mark> by lazy { findAddresses() }
+
     init { check(text.count { it == '\n' } + 1 == lines.size) { "${lines.size} lines do not fit the text" } }
 
     fun startOf(line: Int) = starts[line]

@@ -111,6 +111,29 @@ class NoteEditTextTest {
         same("""<p><a target="_blank" rel="noopener noreferrer nofollow" href="https://www.example.com">www.example.com</a> x</p>""")
     }
 
+    private val address = "https://www.example.com/i-replaced-one-app-with-another/?taid=6b2bf015ee45b30001cc564e&utm_campaign=trueanthem&utm_medium=social&utm_source=twitter"
+
+    @Test fun `a pasted address opens with a tap`() {
+        load("")
+        type(address)
+        same("<p>${address.replace("&", "&amp;")}</p>")
+        assertEquals(address, view.text.getSpans(0, 5, LetterSpan::class.java).single().href)
+        var opened = ""
+        view.onOpenLink = { opened = it }
+        layout()
+        tap(60f, middleOf(0))
+        assertEquals(address, opened)
+    }
+
+    @Test fun `every row of a long line is as high as the first`() {
+        for (text in listOf(address.repeat(2), "كلمات عربية كثيرة في سطر واحد ".repeat(12), "كلمات and English words together ".repeat(12), "<strong>عريض</strong> ثم نص عادي طويل ".repeat(12))) {
+            load("<p>${text.replace("&", "&amp;")}</p>")
+            val l = view.layout
+            val heights = (0 until l.lineCount - 1).map { l.getLineBottom(it) - l.getLineTop(it) }
+            assertTrue("$heights", heights.size > 4 && heights.max() - heights.min() <= 4)
+        }
+    }
+
     private fun tap(x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) view.dispatchTouchEvent(MotionEvent.obtain(now, now + 20, action, x, y, 0))

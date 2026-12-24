@@ -489,21 +489,29 @@ fun Doc.insertPictures(ids: List<String>, at: Int): Edited {
     return Edited(out, out.startOf(minOf(lineAfter, out.lines.lastIndex)))
 }
 
-private val ADDRESS = Regex("""(?:https?://|\bwww\.)[^\s<>"]+$""", RegexOption.IGNORE_CASE)
+private val ADDRESS = Regex("""(?:https?://|\bwww\.)[^\s<>"]+""", RegexOption.IGNORE_CASE)
 private val TRAILING = Regex("""[.,;:!?،؛؟)\]}»'”]+$""")
+
+/** The web addresses in the text that are not links yet. They are shown as links all the same. */
+internal fun Doc.findAddresses(): List<Mark> {
+    val links = marks.filter { it.style == Style.LINK }
+    return ADDRESS.findAll(text).mapNotNull { match ->
+        val shown = TRAILING.replace(match.value) { if (it.value.startsWith(")") && "(" in match.value) ")" else "" }
+        val start = match.range.first
+        val end = start + shown.length
+        val url = if (shown.startsWith("www.", true)) "https://$shown" else shown
+        val host = url.substringAfter("//").takeWhile { it !in "/?#" }
+        if ('.' !in host.trim('.') || lines[lineAt(start)].kind == Kind.CODE || links.any { it.start < end && it.end > start }) null
+        else Mark(Style.LINK, start, end, url)
+    }.toList()
+}
 
 /** Makes a link of the web address that ends just before `at`, once something that is not part of it is typed after it. */
 fun Doc.linkBefore(at: Int): Doc {
-    val i = lineAt(at)
-    if (lines[i].kind == Kind.CODE) return this
-    val from = startOf(i)
-    val match = ADDRESS.find(text.substring(from, at)) ?: return this
-    val shown = TRAILING.replace(match.value) { if (it.value.startsWith(")") && "(" in match.value) ")" else "" }
-    val start = from + match.range.first
-    val url = if (shown.startsWith("www.", true)) "https://$shown" else shown
-    val host = url.substringAfter("//").takeWhile { it !in "/?#" }
-    if ('.' !in host.trim('.') || marks.any { it.style == Style.LINK && it.start < start + shown.length && it.end > start }) return this
-    return setStyle(Style.LINK, start, start + shown.length, true, url)
+    val from = startOf(lineAt(at))
+    val word = text.substring(from, at).takeLastWhile { !it.isWhitespace() }
+    val link = addresses.find { it.start >= at - word.length && it.end <= at } ?: return this
+    return setStyle(Style.LINK, link.start, link.end, true, link.href)
 }
 
 /** An address as someone types it: "example.com" and "me@example.com" work too. */

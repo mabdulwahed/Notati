@@ -356,7 +356,7 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
     private fun paint(s: Spannable) {
         var rtl = startRtl
         val marks = arrayOfNulls<MutableList<Mark>>(doc.lines.size)
-        for (m in doc.marks) for (i in doc.lineAt(m.start)..doc.lineAt(m.end)) {
+        for (m in doc.marks + doc.addresses) for (i in doc.lineAt(m.start)..doc.lineAt(m.end)) {
             val from = doc.startOf(i)
             val a = maxOf(m.start, from)
             val b = minOf(m.end, doc.endOf(i))
@@ -490,7 +490,7 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
         if (along < layout.getLineLeft(row) || along > layout.getLineRight(row)) return null
         if (look.picture != null) return { onOpenPicture(look.picture) }
         val offset = layout.getOffsetForHorizontal(row, along)
-        val link = doc.marks.firstOrNull { it.style == Style.LINK && it.start <= offset && it.end > offset } ?: return null
+        val link = (doc.marks + doc.addresses).firstOrNull { it.style == Style.LINK && it.start <= offset && it.end > offset } ?: return null
         return { onOpenLink(link.href!!) }
     }
 
