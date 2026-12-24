@@ -1,0 +1,157 @@
+"""Drives the installed trial app through adb: python3 native/smoke-test.py <apk>. Screenshots and the log go to smoke-test/."""
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+
+APP = 'io.github.mabdulwahed.notati.next'
+OUT = 'smoke-test'
+
+
+def adb(*args, check=True):
+    return subprocess.run(['adb', *args], check=check, capture_output=True, text=True).stdout
+
+
+def shot(name):
+    with open(f'{OUT}/{name}.png', 'wb') as f:
+        subprocess.run(['adb', 'exec-out', 'screencap', '-p'], check=True, stdout=f)
+
+
+def screen():
+    """The elements on screen as (text and description, bounds) pairs."""
+    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
+    try:
+        root = ET.fromstring(adb('exec-out', 'cat', '/sdcard/ui.xml', check=False))
+    except ET.ParseError:
+        return []
+    return [(f"{n.get('text', '')}\n{n.get('content-desc', '')}", tuple(map(int, re.findall(r'\d+', n.get('bounds'))))) for n in root.iter('node')]
+
+
+def wait_for(text, seconds=40):
+    end = time.time() + seconds
+    while time.time() < end:
+        found = next((box for t, box in screen() if text in t), None)
+        if found:
+            return found
+        time.sleep(1)
+    raise AssertionError(f'{text!r} did not appear')
+
+
+def tap_at(x, y):
+    adb('shell', 'input', 'tap', str(int(x)), str(int(y)))
+    time.sleep(1)
+
+
+def tap(text, seconds=40):
+    x1, y1, x2, y2 = wait_for(text, seconds)
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+
+
+def key(*names):
+    for name in names:
+        adb('shell', 'input', 'keyevent', name)
+    time.sleep(.5)
+
+
+def write(text):
+    adb('shell', 'input', 'text', text.replace(' ', '%s'))
+    time.sleep(.5)
+
+
+def launch(seconds=60):
+    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity')
+    wait_for('ملاحظة جديدة', seconds)
+
+
+def backup():
+    def note(id, title, body):
+        return {'id': id, 'title': title, 'body': body, 'text': title, 'folderId': None, 'color': 'default', 'pinned': False, 'archived': False,
+                'trashed': False, 'labels': [], 'attachments': [], 'createdAt': '2026-12-24T10:00:00.000Z', 'updatedAt': '2026-12-24T10:00:00.000Z'}
+    notes = [note('n1', 'frombackup', '<p dir="auto">نص <strong>عريض</strong></p>')]
+    with zipfile.ZipFile(f'{OUT}/notati-backup.zip', 'w') as z:
+        z.writestr('notati.json', json.dumps({'app': 'notati', 'format': 1, 'notes': notes, 'folders': [], 'labels': []}))
+
+
+def run(apk):
+    adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
+    adb('install', apk)
+    adb('logcat', '-c')
+    launch(180)  # the emulator has only just booted
+    shot('1-list')
+    tap('جرّب المحرر')
+    wait_for('آخر تعديل')
+    shot('2-sample')
+    key('BACK')
+
+    # A note with a title and tasks.
+    tap('ملاحظة جديدة')
+    tap('العنوان')
+    write('smoketest')
+    key('ENTER')
+    tap('قائمة مهام')
+    write('one')
+    key('ENTER')
+    write('two')
+    key('ENTER', 'DEL')  # an empty task becomes a plain line
+    write('after')
+    x1, y1, x2, y2 = wait_for('one\ntwo\nafter')
+    shot('3-tasks')
+    density = int(re.findall(r'\d+', adb('shell', 'wm', 'density'))[-1]) / 160
+    tap_at(x1 + 14 * density, y1 + (y2 - y1) / 6)  # English starts from the left, and so does its box
+    wait_for('two\none\nafter')  # a finished task goes last
+    shot('4-done')
+    tap('التنسيق')
+    wait_for('عنوان كبير')
+    shot('5-format')
+    tap('إغلاق')
+
+    # It is saved when the app goes to the background, though the note is still open.
+    key('HOME')
+    time.sleep(2)
+    adb('shell', 'am', 'force-stop', APP)
+    launch()
+    tap('smoketest')
+    wait_for('two\none\nafter')
+    shot('6-kept')
+    key('BACK')
+
+    # A backup is chosen with the phone's file picker.
+    backup()
+    adb('push', f'{OUT}/notati-backup.zip', '/sdcard/Download/notati-backup.zip')
+    tap('فتح نسخة احتياطية')
+    time.sleep(3)
+    shot('7-picker')
+    if not any('notati-backup.zip' in t for t, _ in screen()):
+        tap('Show roots')
+        tap('Downloads')
+    tap('notati-backup.zip')
+    wait_for('تطابق نص الملاحظات كلها')
+    shot('8-backup')
+    tap('حسناً')
+    wait_for('frombackup')
+    log = adb('logcat', '-d')
+    assert f'Process: {APP}' not in log, 'the app crashed'
+    assert f'ANR in {APP}' not in log, 'the app stopped responding'
+
+
+os.makedirs(OUT, exist_ok=True)
+try:
+    run(sys.argv[1])
+    print('smoke test passed')
+except BaseException:
+    shot('failure')
+    print('On screen:', [t for t, _ in screen() if t.strip()])
+    log = adb('logcat', '-d', check=False).splitlines()
+    print('\n'.join([l for l in log if re.search(r'ANR in|FATAL|AndroidRuntime|has died', l)][-60:]))
+    # The picture in the job log too, for those who can't download the artifact.
+    with open(f'{OUT}/failure.png', 'rb') as f:
+        print('PICTURE', base64.b64encode(f.read()).decode(), flush=True)
+    raise
+finally:
+    with open(f'{OUT}/logcat.txt', 'w') as f:
+        f.write(adb('logcat', '-d', check=False))

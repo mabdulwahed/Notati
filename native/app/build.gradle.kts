@@ -1,0 +1,44 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "io.github.mabdulwahed.notati"
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    defaultConfig {
+        // A trial beside the present app, until this one takes its place.
+        applicationId = "io.github.mabdulwahed.notati.next"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = "0.5.0-editor"
+    }
+    buildFeatures { compose = true }
+    buildTypes {
+        release {
+            // Test key, so CI can install the build. The APK handed out is re-signed with a private key.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Robolectric reaches into the JDK for Android's shared memory.
+        unitTests.all { it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED") }
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}

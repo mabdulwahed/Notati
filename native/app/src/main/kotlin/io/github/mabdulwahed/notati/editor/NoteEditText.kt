@@ -1,0 +1,518 @@
+package io.github.mabdulwahed.notati.editor
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.text.Editable
+import android.text.InputType
+import android.text.Layout
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.TextDirectionHeuristic
+import android.text.TextWatcher
+import android.text.style.AlignmentSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import io.github.mabdulwahed.notati.text.*
+import kotlin.math.abs
+
+/** What the toolbar shows about the place of the cursor. */
+data class EditorState(
+    val styles: Set<Style> = emptySet(),
+    val list: ListKind? = null,
+    val heading: Int = 0,
+    val quote: Boolean = false,
+    val code: Boolean = false,
+    val section: Boolean = false,
+    val align: String? = null,
+    val link: String? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+)
+
+/**
+ * The editor of a note's text. `doc` says what the note is; this view shows it, and turns what is typed into edits of it.
+ * One line break more than the note has stands at the end of the shown text, because Android does not draw a bullet in an empty last line.
+ */
+@SuppressLint("ViewConstructor", "AppCompatCustomView")
+class NoteEditText(context: Context, private val colors: EditorColors) : EditText(context) {
+    var doc = Doc()
+        private set
+    var state = EditorState()
+        private set
+    var onEdit: (Doc) -> Unit = {}
+    var onState: (EditorState) -> Unit = {}
+    var onOpenLink: (String) -> Unit = {}
+    var onOpenPicture: (String) -> Unit = {}
+    /** The picture of an attachment, or null while it is not there yet. Call `pictureReady` when it is. */
+    var pictureOf: (String) -> Bitmap? = { null }
+
+    /** Shown in an empty note. The text always ends with a line break of its own, so Android never shows a hint by itself. */
+    var emptyHint = ""
+
+    private class Snapshot(val doc: Doc, val start: Int, val end: Int)
+    private class Shown(val look: Look, val spans: List<Any>, val marks: List<Mark>, val letters: List<LetterSpan>)
+
+    private val dp = resources.displayMetrics.density
+    private val shown = ArrayList<Shown?>()
+    private var own = false // the text is being changed by this class
+    private var ready = false
+    private var typing: Set<Style>? = null // styles chosen with nothing selected, for the next letters
+    private val undo = ArrayDeque<Snapshot>()
+    private val redo = ArrayDeque<Snapshot>()
+    private var lastTyped = 0L
+    private val pictureVersions = HashMap<String, Int>()
+    /** Where lines without letters at the top start. */
+    var startRtl = true
+        set(value) { if (field != value) { field = value; if (ready) render() } }
+
+    // Android asks about each paragraph by itself. One without letters goes the way of the last one before it.
+    private inner class Direction : TextDirectionHeuristic {
+        var last = true
+        private fun find(count: Int, letter: (Int) -> Char): Boolean {
+            for (i in 0 until count) isRtl(letter(i))?.let { last = it; return it }
+            return last
+        }
+        override fun isRtl(array: CharArray, start: Int, count: Int) = find(count) { array[start + it] }
+        override fun isRtl(cs: CharSequence, start: Int, count: Int) = find(count) { cs[start + it] }
+    }
+    private val direction = Direction()
+    @SuppressLint("NewApi") // before Android 10 the method is there under the same name, but hidden
+    override fun getTextDirectionHeuristic(): TextDirectionHeuristic = @Suppress("UNNECESSARY_SAFE_CALL") (direction ?: android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL)
+
+    init {
+        background = null
+        setPadding(0, 0, 0, 0)
+        textDirection = TEXT_DIRECTION_FIRST_STRONG_RTL // where the direction above is not asked for
+        gravity = Gravity.START or Gravity.TOP
+        setTextColor(colors.text)
+        setHintTextColor(colors.faint)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        highlightColor = (colors.fill and 0xffffff) or 0x55000000
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        setEditableFactory(object : Editable.Factory() {
+            // Android lays lines out once more after it has told the listeners of a change.
+            override fun newEditable(source: CharSequence): Editable = NoteText(source) { if (!own) settle(it) }
+        })
+        addTextChangedListener(Watcher())
+        ready = true
+        load(Doc())
+    }
+
+    fun load(new: Doc) {
+        own = true
+        doc = new
+        shown.clear()
+        repeat(new.lines.size) { shown += null }
+        undo.clear(); redo.clear(); typing = null
+        val text = SpannableStringBuilder(new.text).append('\n')
+        paint(text)
+        setText(text, BufferType.EDITABLE)
+        own = false
+        tell()
+    }
+
+    fun pictureReady(id: String) {
+        pictureVersions[id] = (pictureVersions[id] ?: 0) + 1
+        render()
+    }
+
+    // ---- Edits ----
+
+    /** An edit from the toolbar. */
+    fun edit(change: (Doc, Int, Int) -> Edited) {
+        val (a, b) = selection()
+        commitTyping()
+        apply(change(doc, a, b), Snapshot(doc, a, b))
+        lastTyped = 0
+    }
+
+    fun change(change: (Doc, Int, Int) -> Doc) = edit { d, a, b -> change(d, a, b).let { Edited(it, minOf(a, it.text.length), minOf(b, it.text.length)) } }
+
+    fun toggle(style: Style) {
+        val (a, b) = selection()
+        if (a != b) return change { d, x, y -> d.setStyle(style, x, y, !d.hasStyle(style, x, y)) }
+        val now = typing ?: doc.stylesAt(a)
+        typing = if (style in now) now - style else if (style == Style.CODE) setOf(style) else now + style - Style.CODE
+        tell()
+    }
+
+    fun undo() = step(undo, redo)
+    fun redo() = step(redo, undo)
+    private fun step(from: ArrayDeque<Snapshot>, to: ArrayDeque<Snapshot>) {
+        val last = from.removeLastOrNull() ?: return
+        val (a, b) = selection()
+        commitTyping()
+        to.addLast(Snapshot(doc, a, b))
+        apply(Edited(last.doc, last.start, last.end), null)
+        lastTyped = 0
+    }
+
+    /** What the keyboard is still composing is final before the text changes in another way. */
+    private fun commitTyping() {
+        text?.let { android.view.inputmethod.BaseInputConnection.removeComposingSpans(it) }
+        context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+    }
+
+    private fun selection(): Pair<Int, Int> {
+        val (a, b) = selectionStart to selectionEnd
+        val n = doc.text.length
+        return minOf(a, b).coerceIn(0, n) to maxOf(a, b).coerceIn(0, n)
+    }
+
+    private fun apply(to: Edited, before: Snapshot?) {
+        if (before != null && to.doc != doc) remember(before)
+        beginBatchEdit()
+        show(to.doc)
+        setSelection(to.start.coerceAtMost(doc.text.length), to.end.coerceAtMost(doc.text.length))
+        endBatchEdit()
+        typing = null
+        tell()
+        onEdit(doc)
+        bringPointIntoView(selectionEnd)
+    }
+
+    private fun remember(s: Snapshot) {
+        undo.addLast(s)
+        while (undo.size > 200) undo.removeFirst()
+        redo.clear()
+    }
+
+    private inner class Watcher : TextWatcher {
+        private var start = 0
+        private var removed = 0
+        private var before: Snapshot? = null
+
+        override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+            direction.last = directionBefore(doc.lineAt(start.coerceAtMost(doc.text.length)))
+            if (!own) { val (a, b) = selection(); before = Snapshot(doc, a, b) }
+        }
+
+        override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) { this.start = start; removed = before; added = s.subSequence(start, start + count).toString() }
+        private var added = ""
+
+        override fun afterTextChanged(s: Editable) {
+            if (own) return
+            val old = doc.text
+            var a = start.coerceAtMost(old.length)
+            var b = (start + removed).coerceIn(a, old.length)
+            var new = added
+            // The keyboard often puts a whole word again to add a letter. Only what differs is an edit.
+            while (a < b && new.isNotEmpty() && old[a] == new[0]) { a++; new = new.drop(1) }
+            while (b > a && new.isNotEmpty() && old[b - 1] == new.last()) { b--; new = new.dropLast(1) }
+            if (a == b && new.isEmpty()) { own = true; put(s, doc.text); render(); own = false; return }
+            val styles = typing
+            val ended = new.length == 1 && a == b && new[0].isWhitespace()
+            val linked = if (ended) doc.linkBefore(a) else doc
+            val edited = if (new == "\n" && a == b) linked.enter(a, styles) else linked.replace(a, b, new, styles)
+            val now = System.currentTimeMillis()
+            // Letters typed one after another are undone together, up to a space or a pause.
+            if (now - lastTyped > 1200 || ended || new.isEmpty() != wasDelete || undo.isEmpty()) before?.let(::remember) else redo.clear()
+            wasDelete = new.isEmpty()
+            lastTyped = now
+            val cursor = selectionStart
+            show(edited.doc)
+            // The keyboard already put the cursor in its place, unless the edit became another one.
+            if (cursor != edited.start && (new == "\n" || s.length != old.length + 1 - (b - a) + new.length)) setSelection(edited.start.coerceAtMost(doc.text.length))
+            if (typing != null && new.isNotEmpty()) typing = null
+            tell()
+            onEdit(doc)
+        }
+    }
+    private var wasDelete = false
+
+    /** Backspace where a line starts. Returns whether it was handled here. */
+    private fun backspace(): Boolean {
+        if (selectionStart != selectionEnd) return false
+        val at = selectionStart
+        if (at > doc.text.length) return false
+        val edited = doc.backspace(at) ?: return at == 0
+        apply(edited, Snapshot(doc, at, at))
+        lastTyped = 0
+        return true
+    }
+
+    override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
+        val inner = super.onCreateInputConnection(info) ?: return null
+        return object : InputConnectionWrapper(inner, false) {
+            override fun deleteSurroundingText(before: Int, after: Int) = if (before == 1 && after == 0 && backspace()) true else super.deleteSurroundingText(before, after)
+            override fun deleteSurroundingTextInCodePoints(before: Int, after: Int) =
+                if (before == 1 && after == 0 && backspace()) true else super.deleteSurroundingTextInCodePoints(before, after)
+        }
+    }
+
+    override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (code == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && backspace()) return true
+        if (event.isCtrlPressed) when (code) {
+            KeyEvent.KEYCODE_Z -> { if (event.isShiftPressed) redo() else undo(); return true }
+            KeyEvent.KEYCODE_Y -> { redo(); return true }
+            KeyEvent.KEYCODE_B -> { toggle(Style.BOLD); return true }
+            KeyEvent.KEYCODE_I -> { toggle(Style.ITALIC); return true }
+            KeyEvent.KEYCODE_U -> { toggle(Style.UNDERLINE); return true }
+        }
+        return super.onKeyDown(code, event)
+    }
+
+    override fun onTextContextMenuItem(id: Int): Boolean = when (id) {
+        android.R.id.undo -> { undo(); true }
+        android.R.id.redo -> { redo(); true }
+        android.R.id.paste -> super.onTextContextMenuItem(android.R.id.pasteAsPlainText)
+        else -> super.onTextContextMenuItem(id)
+    }
+
+    override fun onSelectionChanged(start: Int, end: Int) {
+        super.onSelectionChanged(start, end)
+        if (!ready || own) return
+        val n = doc.text.length
+        if (text.length != n + 1) return // in the middle of an edit
+        fun allowed(p: Int): Int {
+            if (p > n) return n
+            var line = doc.lineAt(p)
+            if (!doc.isFolded(line)) return p
+            // In a closed section: the end of its title.
+            while (line > 0 && doc.isFolded(line)) line--
+            return doc.endOf(line)
+        }
+        val (a, b) = allowed(start) to allowed(end)
+        if (a != start || b != end) { setSelection(a, b); return }
+        if (System.currentTimeMillis() - lastTyped > 50) typing = null
+        tell()
+    }
+
+    private fun tell() {
+        if (!ready) return
+        val (a, b) = selection()
+        val line = doc.lines[doc.lineAt(a)]
+        val now = EditorState(
+            styles = if (a == b) typing ?: doc.stylesAt(a) else Style.entries.filter { doc.hasStyle(it, a, b) }.toSet(),
+            list = line.listKind(), heading = if (line.kind == Kind.HEADING) line.level else 0,
+            quote = line.path.any { it is Quote }, code = line.kind == Kind.CODE, section = line.path.any { it is Section },
+            align = line.align, link = doc.linkAt(a)?.href, canUndo = undo.isNotEmpty(), canRedo = redo.isNotEmpty(),
+        )
+        if (now != state) { state = now; onState(now) }
+    }
+
+    // ---- Showing the note ----
+
+    private fun show(new: Doc) {
+        val old = doc
+        val (from, same) = difference(old.text, new.text)
+        val first = old.lineAt(from)
+        val gone = first..old.lineAt(old.text.length - same)
+        val made = first..new.lineAt(new.text.length - same)
+        own = true
+        val s = text
+        for (i in gone) shown[i]?.let { for (span in it.spans + it.letters) s.removeSpan(span) }
+        shown.subList(gone.first, gone.last + 1).clear()
+        shown.addAll(first, List(made.count()) { null })
+        doc = new
+        put(s, new.text)
+        paint(s)
+        own = false
+    }
+
+    /** Makes the shown text that of the note, touching only what differs. */
+    private fun put(s: Editable, note: String) {
+        val want = note + "\n"
+        val (from, same) = difference(s, want)
+        if (from == s.length && s.length == want.length) return
+        s.replace(from, s.length - same, want, from, want.length - same)
+    }
+
+    /** How many letters two texts share at the start, and then at the end. */
+    private fun difference(a: CharSequence, b: CharSequence): Pair<Int, Int> {
+        val short = minOf(a.length, b.length)
+        var from = 0
+        while (from < short && a[from] == b[from]) from++
+        var same = 0
+        while (same < short - from && a[a.length - 1 - same] == b[b.length - 1 - same]) same++
+        return from to same
+    }
+
+    private fun render() { val was = own; own = true; paint(text); own = was }
+
+    private fun directionBefore(line: Int): Boolean {
+        for (i in line - 1 downTo 0) (doc.startOf(i)..<doc.endOf(i)).firstNotNullOfOrNull { isRtl(doc.text[it]) }?.let { return it }
+        return startRtl
+    }
+
+    private fun paint(s: Spannable) {
+        var rtl = startRtl
+        val marks = arrayOfNulls<MutableList<Mark>>(doc.lines.size)
+        for (m in doc.marks) for (i in doc.lineAt(m.start)..doc.lineAt(m.end)) {
+            val from = doc.startOf(i)
+            val a = maxOf(m.start, from)
+            val b = minOf(m.end, doc.endOf(i))
+            if (a < b) (marks[i] ?: mutableListOf<Mark>().also { marks[i] = it }) += m.copy(start = a - from, end = b - from)
+        }
+        for (i in doc.lines.indices) {
+            val (from, to) = doc.startOf(i) to doc.endOf(i)
+            val before = rtl
+            for (p in from..<to) { rtl = isRtl(doc.text[p]) ?: continue; break }
+            val look = lookOf(i, rtl)
+            val wanted = marks[i].orEmpty()
+            val old = shown[i]
+            // A letter typed beside one like it can leave the spans of the lines there a letter off.
+            val inPlace = old != null && s.getSpanStart(old.spans[0]) == from && s.getSpanEnd(old.spans[0]) == to + 1 &&
+                old.letters.withIndex().all { (k, span) -> s.getSpanStart(span) == from + old.marks[k].start && s.getSpanEnd(span) == from + old.marks[k].end }
+            if (inPlace && old.look == look && old.marks == wanted) continue
+            direction.last = before
+            old?.let { for (span in it.letters) s.removeSpan(span) }
+            val spans = if (inPlace && old.look == look) old.spans else {
+                old?.let { for (span in it.spans) s.removeSpan(span) }
+                buildList {
+                    add(LineSpan(look, colors, dp) to (to + 1))
+                    if (look.align != null) add(AlignmentSpan.Standard(look.align) to (to + 1))
+                    if (doc.lines[i].isAtom) add(AtomSpan(look, look.picture?.let(pictureOf), maxOf(1, layoutWidth() - (look.indent * dp).toInt()), colors, dp) to to)
+                }.map { (span, end) -> s.setSpan(span, from, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); span }
+            }
+            val letters = wanted.map { m -> LetterSpan(m.style, m.href, colors).also { s.setSpan(it, from + m.start, from + m.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) } }
+            shown[i] = Shown(look, spans, wanted, letters)
+        }
+        settle(s)
+    }
+
+    /** The layout does not say which line it asks the direction of, so a line without letters can end up on the wrong side. It is laid out again. */
+    private fun settle(s: Spannable) {
+        val layout = layout ?: return
+        if (layout.text.length != s.length || s !== text || s.length != doc.text.length + 1) return
+        for (i in doc.lines.indices) {
+            val look = shown[i]!!.look
+            val from = doc.startOf(i)
+            if ((layout.getParagraphDirection(layout.getLineForOffset(from)) < 0) == look.rtl) continue
+            // Setting a span that is already there lays the line out twice, and the lines after it are asked in between.
+            s.removeSpan(shown[i]!!.spans[0])
+            direction.last = look.rtl
+            s.setSpan(shown[i]!!.spans[0], from, doc.endOf(i) + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun lookOf(i: Int, rtl: Boolean): Look {
+        val line = doc.lines[i]
+        var indent = 0
+        val bars = mutableListOf<Int>()
+        for (box in line.path) when (box) {
+            is Quote -> { bars += indent; indent += 18 }
+            is Item -> indent += MARKER_WIDTH
+            is SectionBody -> indent += 10
+            else -> Unit
+        }
+        val marker: Marker? = when {
+            line.kind == Kind.SUMMARY && !line.joined -> Marker.Fold((line.path.last() as Section).open)
+            line.joined || !doc.startsItem(i) -> null
+            else -> when (line.listKind()) {
+                ListKind.BULLETS -> Marker.Bullet
+                ListKind.NUMBERS -> Marker.Number("${doc.number(i)}.")
+                ListKind.TASKS -> Marker.Check(line.item!!.checked == true)
+                null -> null
+            }
+        }
+        if (line.kind == Kind.SUMMARY) indent += MARKER_WIDTH - 6
+        if (line.kind == Kind.CODE) indent += 12
+        return Look(
+            kind = line.kind, level = line.level, indent = indent, marker = marker, bars = bars, folded = doc.isFolded(i),
+            done = line.item?.checked == true, rtl = rtl,
+            align = when (line.align) {
+                "center" -> Layout.Alignment.ALIGN_CENTER
+                "left" -> if (rtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                "right" -> if (rtl) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE
+                else -> null
+            },
+            picture = line.attachment, pictureVersion = pictureVersions[line.attachment] ?: 0,
+            firstOfCode = line.kind == Kind.CODE && !line.joined, lastOfCode = line.kind == Kind.CODE && doc.lines.getOrNull(i + 1)?.joined != true,
+        )
+    }
+
+    private fun layoutWidth() = (if (width > 0) width else resources.displayMetrics.widthPixels - (36 * dp).toInt()) - totalPaddingLeft - totalPaddingRight
+
+    override fun onDraw(canvas: Canvas) {
+        if (doc.text.isEmpty() && doc.lines.single() == Line() && layout != null) {
+            paint.color = colors.faint
+            val x = totalPaddingLeft + if (startRtl) layoutWidth() - paint.measureText(emptyHint) else 0f
+            canvas.drawText(emptyHint, x, (totalPaddingTop + layout.getLineBaseline(0)).toFloat(), paint)
+        }
+        super.onDraw(canvas)
+    }
+
+    override fun onMeasure(width: Int, height: Int) {
+        direction.last = startRtl
+        super.onMeasure(width, height)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w == oldw || doc.lines.none { it.isAtom }) return
+        for (i in shown.indices) if (doc.lines[i].isAtom) { shown[i]?.let { for (span in it.spans + it.letters) text.removeSpan(span) }; shown[i] = null }
+        post { render() }
+    }
+
+    // ---- Taps on boxes, sections, links and pictures ----
+
+    private var pressed: (() -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+
+    /** What a tap here does, when it is not just placing the cursor. */
+    private fun actionAt(x: Float, y: Float): (() -> Unit)? {
+        val layout = layout ?: return null
+        val inside = y - totalPaddingTop + scrollY
+        if (inside < 0 || inside > layout.height) return null
+        val row = layout.getLineForVertical(inside.toInt())
+        val at = layout.getLineStart(row)
+        if (at > doc.text.length) return null
+        val i = doc.lineAt(at)
+        val look = shown[i]?.look ?: return null
+        val along = x - totalPaddingLeft
+        val fromSide = (if (look.rtl) layoutWidth() - along else along) / dp
+        val markerAt = look.indent - MARKER_WIDTH - 6..look.indent + 2
+        when (look.marker) {
+            is Marker.Check -> if (at == doc.startOf(i) && fromSide.toInt() in markerAt) return { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); change { d, _, _ -> d.toggleTask(i) } }
+            is Marker.Fold -> if (at == doc.startOf(i) && fromSide.toInt() in markerAt) return { change { d, _, _ -> d.setSectionOpen(i, !look.marker.open) } }
+            else -> Unit
+        }
+        if (along < layout.getLineLeft(row) || along > layout.getLineRight(row)) return null
+        if (look.picture != null) return { onOpenPicture(look.picture) }
+        val offset = layout.getOffsetForHorizontal(row, along)
+        val link = doc.marks.firstOrNull { it.style == Style.LINK && it.start <= offset && it.end > offset } ?: return null
+        return { onOpenLink(link.href!!) }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; pressed = actionAt(event.x, event.y) }
+            MotionEvent.ACTION_MOVE -> { val slop = ViewConfiguration.get(context).scaledTouchSlop; if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) pressed = null }
+            MotionEvent.ACTION_UP -> {
+                val action = pressed
+                pressed = null
+                if (action != null && event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()) {
+                    // The text field forgets the touch, so it does not bring up the keyboard.
+                    val cancel = MotionEvent.obtain(event).apply { setAction(MotionEvent.ACTION_CANCEL) }
+                    super.onTouchEvent(cancel)
+                    cancel.recycle()
+                    action()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> pressed = null
+        }
+        return super.onTouchEvent(event)
+    }
+}
+
+/** Which way a letter runs, or null for one that has no direction of its own. */
+fun isRtl(c: Char): Boolean? = when (Character.getDirectionality(c)) {
+    Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> true
+    Character.DIRECTIONALITY_LEFT_TO_RIGHT -> if (Character.isLetter(c)) false else null
+    else -> null
+}

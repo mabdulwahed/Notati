@@ -1,0 +1,196 @@
+package io.github.mabdulwahed.notati.editor
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import io.github.mabdulwahed.notati.text.*
+import io.github.mabdulwahed.notati.ui.Light
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.random.Random
+
+/** The editor's view, typed in the way a keyboard does it. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "ar-w400dp-h800dp-xhdpi", application = android.app.Application::class)
+class NoteEditTextTest {
+    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val view = NoteEditText(activity, Light.editor).also { activity.setContentView(it); it.requestFocus() }
+    private val keys: InputConnection = view.onCreateInputConnection(EditorInfo())!!
+
+    private fun load(html: String) { view.load(parseHtml(html)); layout() }
+    private fun layout() {
+        view.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        view.layout(0, 0, 720, view.measuredHeight)
+    }
+    private fun check() {
+        assertEquals(view.doc.text + "\n", view.text.toString())
+        view.draw(Canvas(Bitmap.createBitmap(720, 1600, Bitmap.Config.ARGB_8888)))
+    }
+    private fun type(s: String) { keys.commitText(s, 1); check() }
+    private fun html() = view.doc.write().html
+    private fun same(html: String) = assertTrue(html(), sameHtml(html, html()))
+    private fun looks() = view.doc.lines.indices.map { i -> view.text.getSpans(view.doc.startOf(i), view.doc.endOf(i) + 1, LineSpan::class.java).single { view.text.getSpanStart(it) == view.doc.startOf(i) }.look }
+
+    @Test fun `a list goes on with enter and ends with a second one`() {
+        load("<ul><li><p>أول</p></li></ul>")
+        view.setSelection(3)
+        type("\n"); type("ثان"); type("\n"); type("\n"); type("نص")
+        same("<ul><li><p>أول</p></li><li><p>ثان</p></li></ul><p>نص</p>")
+        assertEquals(listOf(Marker.Bullet, Marker.Bullet, null), looks().map { it.marker })
+    }
+
+    @Test fun `a word is composed letter by letter`() {
+        load("")
+        view.toggle(Style.BOLD)
+        for (word in listOf("م", "مر", "مرح", "مرحبا")) { keys.setComposingText(word, 1); check() }
+        keys.commitText("مرحبا", 1)
+        view.toggle(Style.BOLD)
+        type(" ")
+        keys.setComposingText("بك", 1); keys.finishComposingText()
+        same("<p><strong>مرحبا</strong> بك</p>")
+        assertEquals(8, view.selectionStart)
+    }
+
+    @Test fun `the keyboard corrects a word`() {
+        load("<p>helo <strong>world</strong></p>")
+        keys.setComposingRegion(0, 4)
+        keys.setComposingText("hello", 1); keys.finishComposingText(); check()
+        same("<p>hello <strong>world</strong></p>")
+        assertEquals(5, view.selectionStart)
+    }
+
+    @Test fun `backspace at the start of a point takes it out of the list`() {
+        load("<ul><li><p>أول</p></li><li><p>ثان</p></li></ul>")
+        view.setSelection(4)
+        keys.deleteSurroundingText(1, 0); check()
+        same("<ul><li><p>أول</p></li></ul><p>ثان</p>")
+        view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)); check()
+        assertEquals("أولثان", view.doc.text)
+        view.undo(); view.undo(); check()
+        same("<ul><li><p>أول</p></li><li><p>ثان</p></li></ul>")
+        view.redo(); check()
+        same("<ul><li><p>أول</p></li></ul><p>ثان</p>")
+    }
+
+    @Test fun `the last line break cannot be deleted`() {
+        load("<p>أب</p>")
+        view.setSelection(2)
+        keys.deleteSurroundingText(0, 1); check()
+        view.selectAll()
+        type("ج")
+        same("<p>ج</p>")
+        view.selectAll(); keys.commitText("", 1); check()
+        assertEquals("", view.doc.text)
+    }
+
+    @Test fun `typed letters are undone together`() {
+        load("<p>أ</p>")
+        view.setSelection(1)
+        for (c in "بتث") type("$c")
+        view.undo(); check()
+        assertEquals("أ", view.doc.text)
+        view.redo(); check()
+        assertEquals("أبتث", view.doc.text)
+    }
+
+    @Test fun `an address becomes a link`() {
+        load("")
+        for (c in "www.example.com x") type("$c")
+        same("""<p><a target="_blank" rel="noopener noreferrer nofollow" href="https://www.example.com">www.example.com</a> x</p>""")
+    }
+
+    private fun tap(x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) view.dispatchTouchEvent(MotionEvent.obtain(now, now + 20, action, x, y, 0))
+        check()
+    }
+
+    private fun middleOf(line: Int): Float { val l = view.layout.getLineForOffset(view.doc.startOf(line)); return (view.layout.getLineTop(l) + view.layout.getLineBottom(l)) / 2f }
+
+    @Test fun `a tap on the box finishes the task, on the arrow closes the section`() {
+        val task = { done: Boolean, t: String -> """<li data-type="taskItem" data-checked="$done"><label><input type="checkbox"><span></span></label><div><p>$t</p></div></li>""" }
+        load("""<ul data-type="taskList">${task(false, "أول")}${task(false, "second")}</ul><details open=""><summary>عنوان</summary><div data-type="detailsContent"><p>داخل</p></div></details><p>بعد</p>""")
+        tap(720 - 30f, middleOf(0))
+        assertEquals("second\nأول\nعنوان\nداخل\nبعد", view.doc.text)
+        assertTrue(looks()[1].done)
+        layout()
+        tap(30f, middleOf(0)) // English starts from the left, and so does its box
+        assertTrue(looks()[0].done)
+        layout()
+        val before = view.layout.height
+        tap(720 - 30f, middleOf(2))
+        assertTrue(view.doc.isFolded(3))
+        layout()
+        assertTrue("${view.layout.height} < $before", view.layout.height < before - 30)
+        view.setSelection(view.doc.startOf(3) + 1)
+        assertEquals(view.doc.endOf(2), view.selectionStart)
+    }
+
+    @Test fun `each line starts from the side of its language, an empty one from that of the line before`() {
+        load("<p>عربي</p><p></p><ul><li><p>one</p></li><li><p></p></li></ul><p>123</p>")
+        assertEquals(listOf(true, true, false, false, false), looks().map { it.rtl })
+        assertEquals(listOf(-1, -1, 1, 1, 1), view.doc.lines.indices.map { view.layout.getParagraphDirection(view.layout.getLineForOffset(view.doc.startOf(it))) })
+    }
+
+    @Test fun `styles stay where they are while the text around them changes`() {
+        val random = Random(7)
+        load("<h2>عنوان</h2><p>نص <strong>عريض</strong> بعده</p><ul><li><p>أ</p></li><li><p>ب</p></li></ul><details open=\"\"><summary>قسم</summary><div data-type=\"detailsContent\"><p>داخل</p></div></details><p>end</p>")
+        repeat(400) { round ->
+            val n = view.doc.text.length
+            val a = random.nextInt(n + 1)
+            val b = minOf(n, a + if (random.nextInt(3) == 0) random.nextInt(8) else 0)
+            when (random.nextInt(10)) {
+                0 -> { view.setSelection(a, b); view.toggle(Style.entries[1 + random.nextInt(6)]) }
+                1 -> { view.setSelection(a, b); view.change { d, x, y -> d.toggleList(ListKind.entries[random.nextInt(3)], x, y) } }
+                2 -> { view.setSelection(a, b); view.change { d, x, y -> d.setHeading(random.nextInt(3), x, y) } }
+                3 -> view.undo()
+                4 -> view.redo()
+                5 -> { view.setSelection(a); keys.deleteSurroundingText(1, 0) }
+                6 -> { view.setSelection(a, b); keys.commitText("\n", 1) }
+                7 -> { view.setSelection(a); keys.setComposingText("كل", 1); keys.setComposingText("كلمة", 1); keys.finishComposingText() }
+                else -> { view.setSelection(a, b); keys.commitText(listOf("x", "س ", "a\nb")[random.nextInt(3)], 1) }
+            }
+            assertEquals("round $round", view.doc.text + "\n", view.text.toString())
+            // Drawn step by step, it has to be the same as drawn at once.
+            val fresh = NoteEditText(activity, Light.editor).also { it.load(view.doc) }
+            assertEquals("round $round", describe(fresh), describe(view))
+            if (round % 5 == 0) {
+                layout()
+                fresh.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY), 0); fresh.layout(0, 0, 720, fresh.measuredHeight)
+                assertEquals("round $round", rows(fresh), rows(view))
+            }
+        }
+        check()
+        assertFalse(view.doc.text.isEmpty())
+    }
+
+    @Test fun `typing in a very long note is quick`() {
+        load("<p>سطر فيه <strong>كلمة</strong> عريضة ونص بعدها</p>".repeat(3000))
+        view.setSelection(view.doc.startOf(1500) + 3)
+        repeat(20) { keys.commitText("ب", 1) }
+        val from = System.nanoTime()
+        repeat(20) { keys.commitText("ب", 1) }
+        val each = (System.nanoTime() - from) / 20e6
+        println("typing in 3000 lines: %.1f ms a letter".format(each))
+        assertTrue("$each ms", each < 100)
+    }
+
+    private fun rows(v: NoteEditText) = v.layout.let { l -> (0 until l.lineCount).map { "${l.getLineStart(it)} ${l.getLineTop(it)} ${l.getParagraphDirection(it)}" } }
+
+    private fun describe(v: NoteEditText) = v.text.getSpans(0, v.text.length, Any::class.java).mapNotNull {
+        val at = "${v.text.getSpanStart(it)}-${v.text.getSpanEnd(it)}"
+        when (it) { is LineSpan -> "$at ${it.look}"; is LetterSpan -> "$at ${it.style} ${it.href}"; is AtomSpan -> "$at atom"; else -> null }
+    }.sorted().joinToString("\n")
+}
