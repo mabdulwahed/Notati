@@ -1,0 +1,162 @@
+package io.github.mabdulwahed.notati
+
+import android.net.Uri
+import android.os.Bundle
+import android.provider.DocumentsContract
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.mabdulwahed.notati.data.NotABackup
+import io.github.mabdulwahed.notati.data.restoreBackup
+import io.github.mabdulwahed.notati.data.saveBackup
+import io.github.mabdulwahed.notati.ui.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val app = application as App
+        setContent {
+            val dark = app.prefs.dark ?: isSystemInDarkTheme()
+            LaunchedEffect(dark) {
+                // The phone's bars follow the app, which can be dark while the phone is not.
+                val bars = SystemBarStyle.auto(Color.Transparent.toArgb(), Color.Transparent.toArgb()) { dark }
+                enableEdgeToEdge(bars, bars)
+                window.decorView.setBackgroundColor((if (dark) Dark else Light).page.toArgb())
+            }
+            NotatiTheme(dark) { Screens(app) }
+        }
+    }
+}
+
+private val PAGES = listSaver<List<Screen>, String>({ list -> list.map { it.key } }, { keys -> keys.map(Screen::of) })
+
+@Composable
+private fun Screens(application: App) {
+    val context = LocalContext.current
+    val c = LocalColors.current
+    val scope = rememberCoroutineScope()
+    val store = application.store
+    var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
+    val app = remember { AppState(context, store, application.prefs, scope, kept) }
+    LaunchedEffect(app.stack) { kept = app.stack }
+    val notSaved = stringResource(R.string.save_failed)
+    LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }
+    val backup = rememberBackup(app)
+
+    if (!store.loaded) return Box(Modifier.fillMaxSize().background(c.page))
+    BackHandler(app.stack.size > 1) { app.back() }
+    val pages = rememberSaveableStateHolder()
+    val shown = remember { HashSet<String>() }
+    Box(Modifier.fillMaxSize().background(c.page)) {
+        AnimatedContent(app.stack, transitionSpec = {
+            // A page comes in from the left and goes back there, as Arabic is read.
+            val on = targetState.size > initialState.size
+            (slideInHorizontally(tween(260)) { if (on) -it else it / 4 } togetherWith slideOutHorizontally(tween(260)) { if (on) it / 4 else -it })
+                .apply { targetContentZIndex = targetState.size.toFloat() }
+        }, contentKey = ::pageKey) { stack ->
+            val key = pageKey(stack)
+            shown += key
+            pages.SaveableStateProvider(key) {
+                when (val screen = stack.last()) {
+                    Screen.Home -> HomeScreen(app, backup.save, backup.open)
+                    Screen.Search -> SearchScreen(app)
+                    is Screen.Notes -> NotesScreen(app, screen.place)
+                    is Screen.Editor -> EditorScreen(app, screen.id, stack.getOrNull(stack.size - 2))
+                }
+            }
+        }
+        // A page that was left starts from its top when it is opened again.
+        LaunchedEffect(app.stack) {
+            val open = app.stack.indices.map { pageKey(app.stack.take(it + 1)) }.toSet()
+            for (key in shown - open) { pages.removeState(key); shown -= key }
+        }
+        SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (app.stack.last() is Screen.Editor) 56.dp else 84.dp)) { Snackbar(it, Modifier.padding(horizontal = 6.dp), shape = RoundedCornerShape(14.dp), actionColor = Color(0xfff2b71f)) }
+    }
+}
+
+private fun pageKey(stack: List<Screen>) = "${stack.size}:${stack.last().key}"
+
+private class Backup(val save: () -> Unit, val open: () -> Unit)
+
+/** Saves and opens backups, with what is on the way and how it went shown over the page. */
+@Composable
+private fun rememberBackup(app: AppState): Backup {
+    val context = app.context
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf<Int?>(null) }
+    var result by remember { mutableStateOf<Pair<String?, String>?>(null) }
+    fun failed(e: Throwable) = null to if (e is NotABackup) context.getString(R.string.not_a_backup) else context.getString(R.string.backup_failed, e.message ?: e.javaClass.simpleName)
+    fun lines(vararg counts: Pair<Int, Int>) = counts.filter { it.second > 0 }.joinToString("\n") { (text, n) -> context.getString(text, "$n") }
+
+    val saver = rememberLauncherForActivityResult(CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = R.string.backup_saving
+        val (notes, folders, labels) = Triple(app.store.notes, app.store.folders, app.store.labels)
+        scope.launch {
+            result = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { app.store.saveBackup(it, notes, folders, labels) } }
+                    // Half a file would look like a backup.
+                    .onFailure { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+            }.fold({ missing -> context.getString(R.string.backup_saved) to listOf(app.countText(notes.size), lines(R.string.backup_missing to missing)).filter { it.isNotEmpty() }.joinToString("\n") }, ::failed)
+            busy = null
+        }
+    }
+    val opener = rememberLauncherForActivityResult(OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = R.string.backup_opening
+        scope.launch {
+            result = withContext(Dispatchers.IO) {
+                val zip = File(context.cacheDir, "backup.zip")
+                runCatching {
+                    context.contentResolver.openInputStream(uri)!!.use { from -> zip.outputStream().use { from.copyTo(it) } }
+                    app.store.restoreBackup(zip).await()
+                }.also { zip.delete() }
+            }.fold({ r ->
+                context.getString(R.string.backup_opened) to (context.getString(R.string.backup_added, "${r.added}") + "\n" +
+                    lines(R.string.backup_same to r.same, R.string.backup_in_history to r.inHistory, R.string.backup_missing to r.missing)).trim()
+            }, ::failed)
+            busy = null
+        }
+    }
+
+    busy?.let {
+        AlertDialog({}, {}, text = { Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(); Text(stringResource(it)) } })
+    }
+    result?.let { (title, text) ->
+        val close = { result = null }
+        AlertDialog(close, { TextButton(close) { Text(stringResource(R.string.ok)) } }, title = title?.let { { Text(it) } }, text = { Text(text) })
+    }
+    return Backup({ saver.launch("notati-${LocalDate.now()}.zip") }) { opener.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+}

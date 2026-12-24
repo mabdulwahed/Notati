@@ -1,0 +1,316 @@
+package io.github.mabdulwahed.notati.ui
+
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** The notes of a folder, a label or one of the places that gather them. */
+@Composable
+fun NotesScreen(app: AppState, place: Place) {
+    val c = LocalColors.current
+    val store = app.store
+    val name = app.nameOf(place)
+    LaunchedEffect(name) { if (name == null) app.back(Screen.Notes(place)) }
+    if (name == null) return
+
+    val gathered = place == Place.Archive || place == Place.Trash
+    val notes = remember(store.notes, store.folders, app.prefs.sort) { app.notesIn(place).sortedWith(app.prefs.sort.order) }
+    val (pinned, others) = remember(notes) { notes.partition { it.pinned && !gathered } }
+    val grid = place.key in app.prefs.grids
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val chosen = notes.filter { it.id in selected } // only what is on screen, so nothing out of sight is ever changed
+    var newFolder by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf<Folder?>(null) }
+    var clearing by remember { mutableStateOf(false) }
+    val inside = remember(store.folders, place) { if (place is Place.InFolder) childrenOf(store.folders)[place.id].orEmpty() else emptyList() }
+    val counts = remember(store.notes, store.folders) { app.folderCounts() }
+    val path = remember(store.folders, place) { if (place is Place.InFolder) ancestors(place.id, store.folders) else emptyList() }
+    BackHandler(chosen.isNotEmpty()) { selected = emptySet() }
+
+    Box(Modifier.fillMaxSize().background(c.page).statusBarsPadding()) {
+        Column {
+            if (chosen.isNotEmpty()) SelectionBar(app, chosen, place == Place.Trash) { selected = emptySet() }
+            else Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                BackButton(path.lastOrNull()?.name ?: stringResource(R.string.app_name), Modifier.weight(1f)) { app.back(Screen.Notes(place)) }
+                if (place is Place.InFolder) GlyphButton(R.drawable.ic_folder_plus, stringResource(R.string.new_subfolder)) { newFolder = true }
+                GlyphButton(if (grid) R.drawable.ic_list else R.drawable.ic_layout_grid, stringResource(if (grid) R.string.list_view else R.string.grid_view)) { app.prefs.toggleGrid(place.key) }
+                SortButton(app.prefs)
+            }
+            val header: @Composable () -> Unit = {
+                Column {
+                    if (path.isNotEmpty()) PathLine(app, path, name)
+                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right))
+                    if (place == Place.Trash) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.trash_hint), Modifier.weight(1f), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+                        if (notes.isNotEmpty()) TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.trash_clear), color = c.red, fontSize = 16.sp) }
+                    } else SearchButton { app.open(Screen.Search) }
+                    for (f in inside) PlaceRow(folderIcon(f.icon), f.name, counts[f.id] ?: 0, f === inside.first(), f === inside.last(), onLong = { menu = f }) { if (chosen.isEmpty()) app.open(Screen.Notes(Place.InFolder(f.id))) }
+                    if (inside.isNotEmpty()) Spacer(Modifier.height(18.dp))
+                }
+            }
+            val card: @Composable (Note, Shape, Boolean, Modifier) -> Unit = { note, shape, small, modifier ->
+                NoteCard(app, note, note.id in selected, shape, small, modifier, onLong = { selected = selected.toggled(note.id) }) {
+                    if (chosen.isEmpty()) app.open(Screen.Editor(note.id)) else selected = selected.toggled(note.id)
+                }
+            }
+            val room = PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)
+            if (grid) LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(160.dp), Modifier.weight(1f), contentPadding = room, verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(key = "header", span = StaggeredGridItemSpan.FullLine) { header() }
+                if (pinned.isNotEmpty()) item(key = "pinned", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.pinned), R.drawable.ic_pin) }
+                items(pinned, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
+                if (pinned.isNotEmpty() && others.isNotEmpty()) item(key = "others", span = StaggeredGridItemSpan.FullLine) { GroupTitle(stringResource(R.string.notes)) }
+                items(others, { it.id }) { card(it, RoundedCornerShape(18.dp), true, Modifier.animateItem()) }
+                if (notes.isEmpty()) item(key = "empty", span = StaggeredGridItemSpan.FullLine) { Empty(place) }
+            } else LazyColumn(Modifier.weight(1f), contentPadding = room) {
+                item(key = "header") { header() }
+                for (group in listOf(pinned, others)) {
+                    if (pinned.isNotEmpty() && group.isNotEmpty()) item(key = if (group === pinned) "pinned" else "others") {
+                        if (group === pinned) GroupTitle(stringResource(R.string.pinned), R.drawable.ic_pin) else GroupTitle(stringResource(R.string.notes))
+                    }
+                    items(group, { it.id }) { note ->
+                        val shape = RoundedCornerShape(18.dp)
+                        // Space between the notes, since a line inside one card did not tell them apart.
+                        Box(Modifier.animateItem().padding(bottom = 10.dp)) {
+                            Swipe(note, chosen.isEmpty() && place != Place.Trash, shape, onArchive = { app.archive(listOf(note), !note.archived) }) { card(note, shape, false, Modifier) }
+                        }
+                    }
+                }
+                if (notes.isEmpty()) item(key = "empty") { Empty(place) }
+            }
+        }
+        if (!gathered) NewNoteButton(Modifier.align(Alignment.BottomEnd)) { app.newNote(place) }
+    }
+    menu?.let { FolderSheet(app, it) { menu = null } }
+    if (newFolder) NewFolderSheet(app, (place as Place.InFolder).id) { newFolder = false }
+    if (clearing) Confirm(stringResource(R.string.trash_clear_confirm), null, stringResource(R.string.delete_forever), { clearing = false }) { store.deleteForever(notes) }
+}
+
+@Composable
+fun BackButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = LocalColors.current
+    Box(modifier) {
+        Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(R.drawable.ic_chevron_right, null, c.accent, 28.dp)
+            Text(text, color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun PathLine(app: AppState, path: List<Folder>, name: String) {
+    val c = LocalColors.current
+    FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
+        @Composable fun part(text: String, onClick: () -> Unit) {
+            Text(text, Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(4.dp, 6.dp), c.muted, fontSize = 14.sp)
+            Glyph(R.drawable.ic_chevron_left, null, c.muted, 14.dp)
+        }
+        part(stringResource(R.string.app_name)) { app.home() }
+        for (f in path) part(f.name) { app.open(Screen.Notes(Place.InFolder(f.id))) }
+        Text(name, Modifier.padding(4.dp, 6.dp), c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun SortButton(prefs: Prefs) = Box {
+    val c = LocalColors.current
+    var open by remember { mutableStateOf(false) }
+    GlyphButton(R.drawable.ic_arrow_up_down, stringResource(R.string.sort)) { open = true }
+    DropdownMenu(open, { open = false }, shape = RoundedCornerShape(18.dp), containerColor = c.card) {
+        Text(stringResource(R.string.sort), Modifier.padding(16.dp, 6.dp), c.muted, fontSize = 14.sp)
+        for (sort in Sort.entries) DropdownMenuItem(
+            { Text(stringResource(sort.label), color = c.text, fontSize = 17.sp) }, { prefs.chooseSort(sort); open = false }, Modifier.widthIn(min = 220.dp).semantics { this.selected = sort == prefs.sort },
+            trailingIcon = if (sort == prefs.sort) ({ Glyph(R.drawable.ic_check, null, c.accent, 22.dp) }) else null,
+        )
+    }
+}
+
+@Composable
+private fun Empty(place: Place) = EmptyText(stringResource(when (place) {
+    Place.All -> R.string.empty_all; Place.Inbox -> R.string.empty_inbox; Place.Quick -> R.string.empty_quick; Place.Todo -> R.string.empty_todo
+    Place.Archive -> R.string.empty_archive; Place.Trash -> R.string.empty_trash; is Place.InFolder -> R.string.empty_folder; is Place.WithLabel -> R.string.empty_label
+}))
+
+@Composable
+fun EmptyText(text: String) = Text(text, Modifier.fillMaxWidth().padding(24.dp, 72.dp), LocalColors.current.muted, fontSize = 17.sp, textAlign = TextAlign.Center, lineHeight = 26.sp)
+
+@Composable
+private fun SelectionBar(app: AppState, notes: List<Note>, inTrash: Boolean, onClose: () -> Unit) {
+    val c = LocalColors.current
+    var color by remember { mutableStateOf(false) }
+    var move by remember { mutableStateOf(false) }
+    var forever by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().height(56.dp).background(c.soft).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlyphButton(R.drawable.ic_x, stringResource(R.string.selection_cancel), onClick = onClose)
+        Text("${notes.size}", Modifier.weight(1f).padding(horizontal = 4.dp), c.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        if (inTrash) {
+            GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(notes); onClose() }
+            GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }
+        } else {
+            val pinned = notes.all { it.pinned }
+            val archived = notes.all { it.archived }
+            GlyphButton(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, stringResource(if (pinned) R.string.unpin else R.string.pin)) { app.pin(notes, !pinned); onClose() }
+            GlyphButton(R.drawable.ic_palette, stringResource(R.string.note_color)) { color = true }
+            GlyphButton(R.drawable.ic_folder_input, stringResource(R.string.move)) { move = true }
+            GlyphButton(if (archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, stringResource(if (archived) R.string.do_unarchive else R.string.do_archive)) { app.archive(notes, !archived); onClose() }
+            GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete), tint = c.red) { app.trash(notes); onClose() }
+        }
+    }
+    if (color) ColorPicker(notes.map { it.color }.distinct().singleOrNull(), { color = false }) { app.color(notes, it); onClose() }
+    if (move) FolderPicker(app, stringResource(R.string.move), notes.map { n -> n.folderId?.takeIf { id -> app.store.folders.any { it.id == id } } }.toSet().takeIf { it.size == 1 }.orEmpty(), { move = false }) { app.move(notes, it); onClose() }
+    if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.store.deleteForever(notes); onClose() }
+}
+
+/** A push to either side archives the note, or takes it out of the archive. */
+@Composable
+private fun Swipe(note: Note, on: Boolean, shape: Shape, onArchive: () -> Unit, content: @Composable () -> Unit) {
+    val c = LocalColors.current
+    // Not the state that is kept with the list: a note brought back by undoing would leave again.
+    val state = remember(note.archived) { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { it * .35f } }
+    SwipeToDismissBox(state, {
+        Row(Modifier.fillMaxSize().clip(shape).background(c.fill).padding(horizontal = 22.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            val icon = if (note.archived) R.drawable.ic_archive_restore else R.drawable.ic_archive
+            Glyph(icon, null, c.onFill); Glyph(icon, null, c.onFill)
+        }
+    }, gesturesEnabled = on, onDismiss = { onArchive() }) { content() }
+}
+
+private const val TASKS_SHOWN = 3
+
+/** What a list shows of a note. `words` are those searched for. */
+@Composable
+fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    val c = LocalColors.current
+    val haptic = LocalHapticFeedback.current
+    val contents = remember(note, words) { contentsOf(note, words) }
+    val labels = app.store.labels.filter { it.id in note.labels }
+    val style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right)
+    val done = contents.tasks.count { it.done }
+    val pictures = note.attachments.filter { it.isPicture }
+    val others = note.attachments.size - pictures.size
+    val frame =
+        modifier.fillMaxWidth().clip(shape).background(c.note(note.color)).background(if (selected) c.soft else Color.Transparent)
+            .then(if (selected) Modifier.border(2.dp, c.fill, shape) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLong?.let { { haptic.performHapticFeedback(HapticFeedbackType.LongPress); it() } })
+            .semantics { this.selected = selected }
+    val text: @Composable (Modifier) -> Unit = { m -> Column(m.padding(16.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = if (small) Alignment.Top else Alignment.CenterVertically) {
+            Text(
+                marked(contents.title.ifEmpty { note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) }, words), Modifier.weight(1f), c.text,
+                fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis, style = style,
+            )
+            if (selected) Box(Modifier.padding(start = 8.dp).size(20.dp).background(c.fill, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_check, null, c.onFill, 14.dp) }
+            if (note.pinned) Box(Modifier.padding(start = 8.dp)) { Glyph(R.drawable.ic_pin_filled, stringResource(R.string.pinned), c.accent, 16.dp) }
+            if (!small) FileCount(others)
+        }
+        val date = dateText(LocalContext.current, note.updatedAt, true)
+        if (small) {
+            if (contents.text.isNotEmpty()) Text(marked(contents.text, words), color = c.muted, fontSize = 15.sp, lineHeight = 22.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, style = style)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(date, color = c.muted, fontSize = 15.sp, maxLines = 1)
+            // A text far into a long note is not laid out for one line.
+            Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        for (task in contents.tasks.take(TASKS_SHOWN)) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Box(Modifier.size(18.dp).then(if (task.done) Modifier.background(c.fill, CircleShape) else Modifier.border(1.5.dp, c.muted, CircleShape)), Alignment.Center) { if (task.done) Glyph(R.drawable.ic_check, null, c.onFill, 12.dp) }
+            Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (task.done) TextDecoration.LineThrough else null)
+        }
+        if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)
+        val folder = if (showFolder) app.store.folders.find { it.id == note.folderId } else null
+        if (labels.isNotEmpty() || folder != null || (showFolder && note.archived)) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+            if (folder != null) Chip(folderIcon(folder.icon), folder.name, c.accent, c.soft)
+            if (showFolder && note.archived) Chip(R.drawable.ic_archive, stringResource(R.string.archive), c.muted, c.field)
+            for (label in labels) Chip(R.drawable.ic_tag, label.name, c.labelText(label.color), labelColor(label.color).copy(alpha = .16f))
+        }
+        if (small) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(date, Modifier.weight(1f), c.muted, fontSize = 13.sp)
+            FileCount(others)
+        }
+    } }
+    when {
+        pictures.isEmpty() -> text(frame)
+        small -> Column(frame) {
+            Thumbnail(app, pictures, Modifier.fillMaxWidth().height(120.dp))
+            text(Modifier)
+        }
+        else -> Row(frame) {
+            text(Modifier.weight(1f))
+            Thumbnail(app, pictures, Modifier.padding(top = 12.dp, end = 12.dp, bottom = 12.dp).size(72.dp).clip(RoundedCornerShape(12.dp)))
+        }
+    }
+}
+
+/** How many files a note has besides its pictures, which are shown. */
+@Composable
+private fun FileCount(files: Int) {
+    if (files > 0) Row(Modifier.padding(start = 8.dp), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
+        Text("$files", color = LocalColors.current.muted, fontSize = 14.sp)
+        Glyph(R.drawable.ic_paperclip, stringResource(R.string.files), LocalColors.current.muted, 16.dp)
+    }
+}
+
+/** The first picture of a note, and how many more it has. */
+@Composable
+private fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
+    val c = LocalColors.current
+    val first = pictures.first()
+    val picture by produceState(thumbnails[first.id], first.id) {
+        if (value == null) value = withContext(reading) { readPicture(app.store.fileOf(first), 480) }?.also { thumbnails.put(first.id, it) }
+    }
+    Box(modifier.background(c.field), Alignment.Center) {
+        val shown = picture
+        if (shown != null) Image(remember(shown) { shown.asImageBitmap() }, stringResource(R.string.picture_in_note), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Glyph(R.drawable.ic_image, null, c.muted) // on its way, or its file is not here
+        if (pictures.size > 1) Text(
+            "+${pictures.size - 1}", Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color.Black.copy(alpha = .6f), RoundedCornerShape(8.dp)).padding(6.dp, 1.dp),
+            Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+        )
+    }
+}
+
+private val thumbnails = object : LruCache<String, Bitmap>(48 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 }
+private val reading = Dispatchers.IO.limitedParallelism(2)
+
+@Composable
+fun Chip(icon: Int, text: String, tint: Color, back: Color) = Row(Modifier.background(back, RoundedCornerShape(9.dp)).padding(8.dp, 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+    Glyph(icon, null, tint, 13.dp)
+    Text(text, color = tint, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}

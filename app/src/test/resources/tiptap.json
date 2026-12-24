@@ -1,0 +1,46 @@
+{
+ "empty": {
+  "html": "<p dir=\"auto\"></p>",
+  "text": ""
+ },
+ "plain": {
+  "html": "<p dir=\"auto\">مرحبا بك</p><p dir=\"auto\"></p><p dir=\"auto\">Hello &amp; &lt;world&gt; two&nbsp;spaces \"q\"</p>",
+  "text": "مرحبا بك\n\nHello & <world> two spaces \"q\""
+ },
+ "marks": {
+  "html": "<p dir=\"auto\">عادي <strong>عريض</strong> <em>مائل</em> <u>تسطير</u> <s>شطب</s> <mark>تظليل</mark> <code>كود</code></p><p dir=\"auto\"><strong>أ<em>ب<u>ج</u><s><u>د<mark>هـ</mark></u></s></em></strong>و</p><p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/?a=1&amp;b=2\"><strong>رابط</strong> عادي</a> <strong><mark>x</mark></strong><mark>y</mark></p>",
+  "text": "عادي عريض مائل تسطير شطب تظليل كود\nأبجدهـو\nرابط عادي xy"
+ },
+ "headings": {
+  "html": "<h1 dir=\"auto\">كبير</h1><h2 dir=\"auto\">فرعي</h2><h3 dir=\"auto\">ثالث</h3><p dir=\"auto\" style=\"text-align: center;\">وسط</p><h2 dir=\"auto\" style=\"text-align: left;\">يسار</h2><p dir=\"auto\" style=\"text-align: right;\">يمين</p>",
+  "text": "كبير\nفرعي\nثالث\nوسط\nيسار\nيمين"
+ },
+ "lists": {
+  "html": "<ul dir=\"auto\"><li dir=\"auto\"><p dir=\"auto\">أ</p></li><li dir=\"auto\"><p dir=\"auto\">ب</p><ul dir=\"auto\"><li dir=\"auto\"><p dir=\"auto\">ب1</p></li><li dir=\"auto\"><p dir=\"auto\">ب2</p><p dir=\"auto\">فقرة ثانية</p></li></ul></li></ul><ol dir=\"auto\"><li dir=\"auto\"><p dir=\"auto\">one</p></li><li dir=\"auto\"><p dir=\"auto\">two</p></li></ol><ol dir=\"auto\" start=\"5\"><li dir=\"auto\"><p dir=\"auto\">five</p></li></ol>",
+  "text": "\n\nأ\n\nب\n\n\nب1\n\nب2\nفقرة ثانية\n\n\none\n\ntwo\n\n\nfive"
+ },
+ "tasks": {
+  "html": "<ul dir=\"auto\" data-type=\"taskList\"><li dir=\"auto\" data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"><span></span></label><div><p dir=\"auto\">مهمة</p><ul dir=\"auto\" data-type=\"taskList\"><li dir=\"auto\" data-checked=\"true\" data-type=\"taskItem\"><label><input type=\"checkbox\" checked=\"checked\"><span></span></label><div><p dir=\"auto\">فرعية</p></div></li></ul></div></li><li dir=\"auto\" data-checked=\"true\" data-type=\"taskItem\"><label><input type=\"checkbox\" checked=\"checked\"><span></span></label><div><p dir=\"auto\">منجزة <strong>x</strong></p></div></li><li dir=\"auto\" data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"><span></span></label><div><p dir=\"auto\"></p></div></li></ul>",
+  "text": "\n\nمهمة\n\n\nفرعية\n\nمنجزة x\n\n"
+ },
+ "quotecode": {
+  "html": "<blockquote dir=\"auto\"><p dir=\"auto\">اقتباس</p><p dir=\"auto\">سطر</p><ul dir=\"auto\"><li dir=\"auto\"><p dir=\"auto\">في اقتباس</p></li></ul></blockquote><pre dir=\"auto\"><code class=\"language-js\">let a = 1 &lt; 2\n\n  b()</code></pre><hr dir=\"auto\"><pre dir=\"auto\"><code>x</code></pre><p dir=\"auto\">a<br dir=\"auto\">b<br dir=\"auto\"></p>",
+  "text": "\nاقتباس\nسطر\n\n\nفي اقتباس\nlet a = 1 < 2\n\n  b()\n\nx\na\nb\n"
+ },
+ "details": {
+  "html": "<details dir=\"auto\" open=\"\"><summary dir=\"auto\">عنوان <strong>x</strong></summary><div dir=\"auto\" data-type=\"detailsContent\"><p dir=\"auto\">داخل</p><ul dir=\"auto\" data-type=\"taskList\"><li dir=\"auto\" data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"><span></span></label><div><p dir=\"auto\">t</p></div></li></ul></div></details><details dir=\"auto\"><summary dir=\"auto\"></summary><div dir=\"auto\" data-type=\"detailsContent\"><p dir=\"auto\"></p></div></details><p dir=\"auto\">بعد</p>",
+  "text": "\nعنوان x\n\nداخل\n\n\nt\n\n\n\n\nبعد"
+ },
+ "attachments": {
+  "html": "<p dir=\"auto\">قبل</p><div dir=\"auto\" data-attachment=\"11111111-1111-1111-1111-111111111111\"></div><p dir=\"auto\"></p><div dir=\"auto\" data-attachment=\"22222222-2222-2222-2222-222222222222\"></div><p dir=\"auto\">آخر</p>",
+  "text": "قبل\n\n\n\nآخر"
+ },
+ "shared": {
+  "html": "<p dir=\"auto\">عنوان</p><p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com\">https://example.com</a></p>",
+  "text": "عنوان\nhttps://example.com"
+ },
+ "email": {
+  "html": "<p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"mailto:a@b.co\">a@b.co</a> tel 😀 emoji 👨‍👩‍👧</p>",
+  "text": "a@b.co tel 😀 emoji 👨‍👩‍👧"
+ }
+}
