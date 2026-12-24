@@ -118,6 +118,9 @@
     <string name="change_color">Change color</string>
     <string name="arrange">Arrange folders</string>
     <string name="arrange_hint">Drag the handle to change the order.</string>
+    <string name="move_to">Move</string>
+    <string name="move_folder">Move “%1$s” to</string>
+    <string name="no_parent">No parent folder</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="delete">Delete</string>

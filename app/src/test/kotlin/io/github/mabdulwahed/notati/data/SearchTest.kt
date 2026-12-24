@@ -41,4 +41,11 @@ class SearchTest {
         assertEquals("a b z", flatten(folders, setOf("b")).joinToString(" ") { it.folder.id })
         assertEquals(listOf("b", "c"), ancestors("d", folders).map { it.id })
     }
+
+    @Test fun `a folder can go anywhere but into itself, and two in one another are not lost`() {
+        val folders = listOf(Folder("a", "a"), Folder("b", "b", "a"), Folder("c", "c", "b"), Folder("d", "d"))
+        assertEquals("a d", roomFor(folders[1], folders).joinToString(" ") { it.folder.id })
+        val round = listOf(Folder("a", "a", "b"), Folder("b", "b", "a"), Folder("c", "c", "b"))
+        assertEquals("a0 b0 c1", flatten(round).joinToString(" ") { it.folder.id + it.depth })
+    }
 }

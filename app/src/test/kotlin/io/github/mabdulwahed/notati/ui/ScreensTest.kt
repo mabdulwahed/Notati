@@ -11,7 +11,9 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.core.graphics.withTranslation
@@ -519,6 +521,25 @@ class ScreensTest {
         assertTrue(editor()!!.doc.lines.any { it.attachment == att.id })
         assertTrue(!file.exists())
         shot("taken")
+    }
+
+    @Test fun `a folder moves into another one and to the top`() {
+        start()
+        app.store.save(Folder("mine", "رحلات", icon = "plane")); rule.waitForIdle()
+        fun parent(id: String) = app.store.folders.first { it.id == id }.parentId
+        fun choose(name: String) { rule.onAllNodes(hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).onFirst().performClick(); rule.waitForIdle() }
+        fun menu(name: String) { row(name).performTouchInput { longClick() }; rule.waitForIdle(); rule.onNodeWithText("نقل").performClick(); rule.waitForIdle() }
+        menu("اجتماعات"); shot("move-folder")
+        choose("شخصي")
+        assertEquals("me", parent("meet"))
+        assertEquals("meet", app.store.note("tasks")!!.folderId)
+        menu("اجتماعات"); choose("بدون مجلد أب")
+        assertNull(parent("meet"))
+        // Its name is already at the top, and it cannot go into itself.
+        row("شخصي").performTouchInput { longClick() }; rule.waitForIdle(); rule.onNodeWithText("نقل").performClick(); rule.waitForIdle()
+        rule.onAllNodes(hasText("شخصي") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertCountEquals(0)
+        choose("العمل")
+        assertEquals("work", parent("me"))
     }
 
     @Test fun `the inbox has a menu of its own`() {

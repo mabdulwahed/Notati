@@ -173,6 +173,9 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         save(notes.filter { it.folderId == folder.id }.map { it.copy(folderId = up) }, touch = false)
     }
 
+    /** Moves the folder with all that is in it, to the top without a parent. It comes after those arranged by hand there. */
+    fun move(folder: Folder, parentId: String?) = save(folder.copy(parentId = parentId, order = null))
+
     /** Puts the folders under one parent in this order. */
     fun arrange(order: List<Folder>) = saveFolders(order.mapIndexed { i, f -> f.copy(order = i) }.filter { f -> order.first { it.id == f.id }.order != f.order })
 
