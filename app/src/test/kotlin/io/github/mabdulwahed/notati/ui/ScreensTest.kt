@@ -160,6 +160,17 @@ class ScreensTest {
         assertEquals(sample.updatedAt, folded.updatedAt)
     }
 
+    @Test fun `the inbox has a menu of its own`() {
+        start()
+        row("الملاحظات").performTouchInput { longClick() }; rule.waitForIdle()
+        shot("inbox-menu")
+        rule.onNodeWithText("إعادة تسمية").performClick(); rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextReplacement("الوارد")
+        rule.onNodeWithText("حفظ").performClick(); rule.waitForIdle()
+        row("الوارد").performClick(); rule.waitForIdle()
+        rule.onNodeWithText(app.getString(R.string.sample_title)).assertExists()
+    }
+
     @Test fun `labels are put on a note, a new one and before anything is written`() {
         start(); openMeetings()
         row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
@@ -237,6 +248,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("صورة في الملاحظة").assertExists()
         shot("notes")
         button("عرض شبكي").performClick(); shot("grid")
+        rule.onNodeWithContentDescription("الملفات المرفقة").assertExists()
         button("عرض كقائمة").performClick()
         button("الترتيب").performClick(); shot("sort")
         rule.onNodeWithText("العنوان").performClick()

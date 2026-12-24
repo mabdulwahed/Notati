@@ -155,7 +155,7 @@ fun FolderSheet(app: AppState, folder: Folder, onClose: () -> Unit) {
     val siblings = remember { childrenOf(app.store.folders).values.first { list -> list.any { it.id == folder.id } } }
     when (step) {
         Step.SUBFOLDER -> NewFolderSheet(app, folder.id, onClose)
-        Step.DELETE -> Confirm(stringResource(R.string.delete_folder, folder.name), stringResource(R.string.delete_folder_hint), stringResource(R.string.delete), onClose) { app.store.delete(folder) }
+        Step.DELETE -> Confirm(stringResource(R.string.delete_folder, folder.name), stringResource(R.string.delete_folder_hint, app.inboxName), stringResource(R.string.delete), onClose) { app.store.delete(folder) }
         Step.RENAME -> Sheet(stringResource(R.string.rename), onClose) {
             NameForm(stringResource(R.string.folder_name), stringResource(R.string.save), folder.name, { taken(app, it, folder.parentId, folder.id) }, { app.store.save(folder.copy(name = it)); onClose() })
         }
@@ -169,6 +169,26 @@ fun FolderSheet(app: AppState, folder: Folder, onClose: () -> Unit) {
                 if (siblings.size > 1) MenuRow(R.drawable.ic_arrow_up_down, stringResource(R.string.arrange)) { step = Step.ARRANGE }
                 MenuRow(R.drawable.ic_trash_2, stringResource(R.string.delete), c.red) { step = Step.DELETE }
             }
+        }
+    }
+}
+
+/** The inbox holds every note without a folder, so it cannot be deleted, moved or divided. */
+@Composable
+fun InboxSheet(app: AppState, onClose: () -> Unit) {
+    var step by remember { mutableStateOf(Step.MENU) }
+    when (step) {
+        Step.RENAME -> Sheet(stringResource(R.string.rename), onClose) {
+            NameForm(stringResource(R.string.folder_name), stringResource(R.string.save), app.inboxName, { taken(app, it, null) }, { app.prefs.nameInbox(it); onClose() })
+        }
+        Step.LOOK -> Sheet(stringResource(R.string.change_icon), onClose) { IconGrid(app.prefs.inboxIcon) { app.prefs.chooseInboxIcon(it); onClose() } }
+        else -> Sheet(app.inboxName, onClose) {
+            CardColumn {
+                MenuRow(R.drawable.ic_pencil, stringResource(R.string.rename)) { step = Step.RENAME }
+                MenuRow(folderIcon(app.prefs.inboxIcon), stringResource(R.string.change_icon)) { step = Step.LOOK }
+                MenuRow(R.drawable.ic_square_pen, stringResource(R.string.new_note)) { onClose(); app.newNote(Place.Inbox) }
+            }
+            Text(stringResource(R.string.inbox_hint), Modifier.padding(8.dp, 12.dp, 8.dp, 0.dp), LocalColors.current.muted, fontSize = 14.sp, lineHeight = 21.sp)
         }
     }
 }
@@ -245,7 +265,7 @@ fun FolderPicker(app: AppState, title: String, now: Set<String?>, onClose: () ->
     val c = LocalColors.current
     Column(Modifier.clip(RoundedCornerShape(18.dp)).background(c.card).verticalScroll(rememberScrollState())) {
         if (onAny != null) PickRow(R.drawable.ic_notebook_text, stringResource(R.string.any), now.isEmpty()) { onAny(); onClose() }
-        PickRow(R.drawable.ic_folder, stringResource(R.string.notes), null in now) { onChoose(null); onClose() }
+        PickRow(folderIcon(app.prefs.inboxIcon), app.inboxName, null in now) { onChoose(null); onClose() }
         for ((folder, depth) in flatten(app.store.folders)) PickRow(folderIcon(folder.icon), folder.name, folder.id in now, depth) { onChoose(folder.id); onClose() }
     }
 }

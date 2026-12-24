@@ -39,6 +39,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
     val store = app.store
     var folderSheet by remember { mutableStateOf<Folder?>(null) }
     var labelSheet by remember { mutableStateOf<Label?>(null) }
+    var inboxSheet by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf(false) }
     var newLabel by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -74,7 +75,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
                 places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open)
 
                 item(key = "folders") { GroupTitle(stringResource(R.string.my_folders)) }
-                item(key = "inbox") { PlaceRow(R.drawable.ic_folder, stringResource(R.string.notes), counts[Place.Inbox] ?: 0, true, tree.isEmpty(), Modifier.padding(start = 26.dp)) { open(Place.Inbox) } }
+                item(key = "inbox") { PlaceRow(folderIcon(app.prefs.inboxIcon), app.inboxName, counts[Place.Inbox] ?: 0, true, tree.isEmpty(), Modifier.padding(start = 26.dp), onLong = { inboxSheet = true }) { open(Place.Inbox) } }
                 items(tree, { "folder:" + it.folder.id }) { (folder, depth, hasChildren) ->
                     val folded = folder.id in app.prefs.folded
                     PlaceRow(
@@ -120,6 +121,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
     }
     if (newFolder) NewFolderSheet(app, null) { newFolder = false }
     if (newLabel) NewLabelSheet(app, { newLabel = false })
+    if (inboxSheet) InboxSheet(app) { inboxSheet = false }
     folderSheet?.let { FolderSheet(app, it) { folderSheet = null } }
     labelSheet?.let { LabelSheet(app, it) { labelSheet = null } }
 }

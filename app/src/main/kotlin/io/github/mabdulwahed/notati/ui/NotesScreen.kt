@@ -239,10 +239,7 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
             )
             if (selected) Box(Modifier.padding(start = 8.dp).size(20.dp).background(c.fill, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_check, null, c.onFill, 14.dp) }
             if (note.pinned) Box(Modifier.padding(start = 8.dp)) { Glyph(R.drawable.ic_pin_filled, stringResource(R.string.pinned), c.accent, 16.dp) }
-            if (others > 0 && !small) Row(Modifier.padding(start = 8.dp), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
-                Text("$others", color = c.muted, fontSize = 14.sp)
-                Glyph(R.drawable.ic_paperclip, stringResource(R.string.files), c.muted, 16.dp)
-            }
+            if (!small) FileCount(others)
         }
         val date = dateText(LocalContext.current, note.updatedAt, true)
         if (small) {
@@ -263,7 +260,10 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
             if (showFolder && note.archived) Chip(R.drawable.ic_archive, stringResource(R.string.archive), c.muted, c.field)
             for (label in labels) Chip(R.drawable.ic_tag, label.name, c.labelText(label.color), labelColor(label.color).copy(alpha = .16f))
         }
-        if (small) Text(date, Modifier.padding(top = 2.dp), c.muted, fontSize = 13.sp)
+        if (small) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(date, Modifier.weight(1f), c.muted, fontSize = 13.sp)
+            FileCount(others)
+        }
     } }
     when {
         pictures.isEmpty() -> text(frame)
@@ -275,6 +275,15 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
             text(Modifier.weight(1f))
             Thumbnail(app, pictures, Modifier.padding(top = 12.dp, end = 12.dp, bottom = 12.dp).size(72.dp).clip(RoundedCornerShape(12.dp)))
         }
+    }
+}
+
+/** How many files a note has besides its pictures, which are shown. */
+@Composable
+private fun FileCount(files: Int) {
+    if (files > 0) Row(Modifier.padding(start = 8.dp), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
+        Text("$files", color = LocalColors.current.muted, fontSize = 14.sp)
+        Glyph(R.drawable.ic_paperclip, stringResource(R.string.files), LocalColors.current.muted, 16.dp)
     }
 }
 

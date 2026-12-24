@@ -98,7 +98,8 @@
     <string name="delete">حذف</string>
     <string name="cancel">إلغاء</string>
     <string name="delete_folder">حذف مجلد «%1$s»؟</string>
-    <string name="delete_folder_hint">لن تُحذف ملاحظاته. تنتقل إلى المجلد الأعلى أو إلى «الملاحظات».</string>
+    <string name="delete_folder_hint">لن تُحذف ملاحظاته. تنتقل إلى المجلد الأعلى أو إلى «%1$s».</string>
+    <string name="inbox_hint">هنا كل ملاحظة ليس لها مجلد، لذلك لا يُحذف هذا المجلد.</string>
     <string name="delete_label">حذف وسم «%1$s»؟</string>
     <string name="delete_label_hint">لن تُحذف الملاحظات.</string>
 

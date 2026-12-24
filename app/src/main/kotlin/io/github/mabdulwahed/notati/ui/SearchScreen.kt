@@ -72,7 +72,7 @@ fun SearchScreen(app: AppState) {
     val found by produceState<List<Note>?>(null, words, folder, label, type, store.notes, store.folders, store.labels, app.prefs.sort) {
         val (notes, folders, labels) = Triple(store.notes, store.folders.associateBy { it.id }, store.labels.associateBy { it.id })
         val order = app.prefs.sort.order
-        val inbox = normalize(app.context.getString(R.string.notes))
+        val inbox = normalize(app.inboxName)
         value = if (!searching) null else withContext(Dispatchers.Default) {
             val names = (folders.values.map { it.id to it.name } + labels.values.map { it.id to it.name }).associate { (id, name) -> id to normalize(name) }
             notes.filter { n ->
@@ -100,7 +100,7 @@ fun SearchScreen(app: AppState) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(18.dp, 4.dp), Arrangement.spacedBy(8.dp)) {
-            FilterButton(R.drawable.ic_folder, if (folder == INBOX) stringResource(R.string.notes) else store.folders.find { it.id == folder }?.name, R.string.folder) { sheet = Filter.FOLDER }
+            FilterButton(R.drawable.ic_folder, if (folder == INBOX) app.inboxName else store.folders.find { it.id == folder }?.name, R.string.folder) { sheet = Filter.FOLDER }
             FilterButton(R.drawable.ic_tag, store.labels.find { it.id == label }?.name, R.string.label) { sheet = Filter.LABEL }
             FilterButton(R.drawable.ic_paperclip, type?.let { stringResource(typeName(it)) }, R.string.attachment) { sheet = Filter.ATTACHMENT }
         }

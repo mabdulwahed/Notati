@@ -40,6 +40,14 @@ class Prefs(private val store: SharedPreferences) {
     var recentLabels by mutableStateOf(store.getString("recentLabels", null).orEmpty().split(',').filter { it.isNotEmpty() })
         private set
 
+    /** The inbox is no folder of its own, so what it is called and its icon are kept here. Null is as the app has them. */
+    var inboxName by mutableStateOf(store.getString("inboxName", null))
+        private set
+    var inboxIcon by mutableStateOf(store.getString("inboxIcon", null))
+        private set
+
+    fun nameInbox(name: String) { inboxName = name; store.edit { putString("inboxName", name) } }
+    fun chooseInboxIcon(icon: String) { inboxIcon = icon; store.edit { putString("inboxIcon", icon) } }
     fun usedLabel(id: String) { recentLabels = (listOf(id) + (recentLabels - id)).take(20); store.edit { putString("recentLabels", recentLabels.joinToString(",")) } }
     fun chooseDark(on: Boolean) { dark = on; store.edit { putBoolean("dark", on) } }
     fun chooseSort(to: Sort) { sort = to; store.edit { putString("sort", to.name) } }
@@ -114,10 +122,12 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, private
         open(Screen.Editor(note.id))
     }
 
+    val inboxName get() = prefs.inboxName ?: context.getString(R.string.notes)
+
     /** The folder or label can be gone, as when it was deleted while its notes were open. */
     fun nameOf(place: Place): String? = when (place) {
         Place.All -> context.getString(R.string.all_notes)
-        Place.Inbox -> context.getString(R.string.notes)
+        Place.Inbox -> inboxName
         Place.Quick -> context.getString(R.string.quick)
         Place.Todo -> context.getString(R.string.todo)
         Place.Archive -> context.getString(R.string.archive)
