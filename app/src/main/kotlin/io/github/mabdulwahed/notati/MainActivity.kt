@@ -58,15 +58,20 @@ class MainActivity : ComponentActivity() {
         speak((base.applicationContext as App).prefs.english)
     }
 
-    /** The browser comes back here from Microsoft's page. */
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); signedIn(intent) }
-    private fun signedIn(intent: Intent?) { intent?.data?.let((application as App).sync::returned) }
+    /** The browser comes back here from Microsoft's page, and the widgets lead here. */
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); heard(intent) }
+    /** What a widget asked for, until it is done. */
+    private var wish by mutableStateOf<Intent?>(null)
+    private fun heard(intent: Intent?) {
+        if (Wish.of(intent) != null || intent?.hasExtra(Wish.NOTE) == true) wish = intent
+        intent?.data?.let((application as App).sync::returned)
+    }
 
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) (application as App).lock.left()
         // After the open note is stored
-        window.decorView.post { (application as App).sync.sync() }
+        window.decorView.post { (application as App).run { sync.sync(); refreshWidgets() } }
     }
 
     override fun onStart() { super.onStart(); (application as App).lock.returned() }
@@ -75,7 +80,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as App
-        if (savedInstanceState == null) signedIn(intent)
+        if (savedInstanceState == null) heard(intent)
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.syncInView() } }
         setContent {
             val dark = app.prefs.dark ?: isSystemInDarkTheme()
@@ -85,7 +90,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
                 window.decorView.setBackgroundColor((if (dark) Dark else Light).page.toArgb())
             }
-            NotatiTheme(dark, app.prefs.text) { Screens(app) }
+            NotatiTheme(dark, app.prefs.text) { Screens(app, wish) { wish = null } }
         }
     }
 }
@@ -93,7 +98,7 @@ class MainActivity : ComponentActivity() {
 private val PAGES = listSaver<List<Screen>, String>({ list -> list.map { it.key } }, { keys -> keys.map(Screen::of) })
 
 @Composable
-private fun Screens(application: App) {
+private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     val context = LocalContext.current
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
@@ -116,6 +121,12 @@ private fun Screens(application: App) {
     var opened by remember { mutableStateOf(lock.appOpen) }
     if (lock.appOpen) opened = true else LockPage(null, stringResource(R.string.app_locked), { activity.moveTaskToBack(true) }) { lock.openApp(activity) }
     if (!store.loaded || !opened) return Box(Modifier.fillMaxSize().background(c.page))
+    LaunchedEffect(wish, lock.appOpen) {
+        if (wish == null || !lock.appOpen) return@LaunchedEffect
+        val note = wish.getStringExtra(Wish.NOTE)
+        if (note == null) Wish.of(wish)?.let(app::grant) else if (store.note(note) != null) { app.home(); app.open(Screen.Editor(note)) }
+        onGranted()
+    }
     BackHandler(app.stack.size > 1) { app.back() }
     val pages = rememberSaveableStateHolder()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl

@@ -11,6 +11,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.data.*
 import io.github.mabdulwahed.notati.draw.Tool
 import io.github.mabdulwahed.notati.sync.Syncer
@@ -183,6 +184,17 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
     fun current(id: String) = store.note(id) ?: fresh?.takeIf { it.id == id }
     fun keep(note: Note, touch: Boolean = true) {
         if (store.note(note.id) == null && note.isEmpty) fresh = note else store.save(note, touch)
+    }
+
+    /** What the page of a new note does first in place of asking for its title. */
+    private var begin: Pair<String, Wish>? = null
+    fun begins(id: String) = begin?.takeIf { it.first == id }?.second.also { begin = null }
+
+    /** What a button on the phone's home screen asked for. */
+    fun grant(wish: Wish) {
+        home()
+        newNote(null)
+        begin = stack.last().let { (it as Screen.Editor).id to wish }
     }
 
     fun newNote(place: Place?) {

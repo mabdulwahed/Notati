@@ -555,6 +555,37 @@ class ScreensTest {
         until("finding nothing") { rule.onAllNodesWithText("العرض الفني · واتساب").fetchSemanticsNodes().isEmpty() }
     }
 
+    private fun widget(name: String, what: android.widget.RemoteViews, height: Int): View {
+        val frame = android.appwidget.AppWidgetHostView(activity).apply { setBackgroundColor(0xff31506b.toInt()) }
+        val view = what.apply(activity, frame)
+        frame.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1).apply { setMargins(20, 20, 20, 20) })
+        frame.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        frame.layout(0, 0, 800, height); shadowOf(Looper.getMainLooper()).idle()
+        val picture = android.graphics.Bitmap.createBitmap(800, height, android.graphics.Bitmap.Config.ARGB_8888)
+        frame.draw(android.graphics.Canvas(picture))
+        File("build/screens/$name.png").outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return view
+    }
+
+    @Test fun `the widgets show the last notes and lead into the app`() {
+        start()
+        app.prefs.chooseDark(true)
+        widget("widget-buttons", buttons(app), 200)
+        val list = widget("widget-notes", notes(app), 640).findViewById<android.widget.ListView>(R.id.list)
+        assertEquals(5, list.adapter.count)
+        app.prefs.toggleLocked("meet")
+        assertEquals("those of a locked folder stay out", listOf(SAMPLE_TITLE), widgetNotes(app).map { it.title })
+        app.prefs.toggleLocked("meet"); app.prefs.chooseLockApp(true)
+        assertTrue(widgetNotes(app).isEmpty())
+        app.prefs.chooseLockApp(false)
+        // What a press on them opens
+        fun press(intent: Intent) { rule.runOnUiThread { org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(activity, "onNewIntent", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Intent::class.java, intent)) }; rule.waitForIdle() }
+        press(Wish.intent(app, null).putExtra(Wish.NOTE, "ask"))
+        assertEquals("متى نبدأ التجربة؟ ومن يراجع النتائج؟\n", editor()!!.text.toString())
+        press(Wish.intent(app, Wish.DRAW)); assertTrue(drawView() != null)
+        press(Wish.intent(app, Wish.WRITE)); assertNull(drawView()); assertEquals("\n", editor()!!.text.toString())
+    }
+
     /** Answers for the finger. */
     private fun finger(ok: () -> Boolean): () -> Int {
         var asked = 0

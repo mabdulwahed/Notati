@@ -154,6 +154,13 @@
         <item quantity="many">بعد %1$s دقيقة</item>
         <item quantity="other">بعد %1$s دقيقة</item>
     </plurals>
+    <string name="attach_scan">مسح مستند</string>
+    <string name="scan_name">مستند %1$s</string>
+    <string name="scan_failed">تعذر فتح الماسح. يحتاج خدمات Google واتصالاً بالإنترنت أول مرة.</string>
+    <string name="widget_buttons">أزرار سريعة</string>
+    <string name="widget_buttons_what">ملاحظة جديدة أو رسم أو تسجيل أو مسح مستند بضغطة.</string>
+    <string name="widget_notes">آخر الملاحظات</string>
+    <string name="widget_notes_what">الملاحظات التي عُدّلت أخيراً.</string>
     <string name="note_file">ملاحظة</string>
     <string name="pdf_failed">تعذر إنشاء ملف PDF</string>
     <string name="move_to">نقل</string>

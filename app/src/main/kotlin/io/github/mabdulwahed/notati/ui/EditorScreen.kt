@@ -84,6 +84,7 @@ import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Preview
 import io.github.mabdulwahed.notati.data.linkOf
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.editor.EditorState
 import io.github.mabdulwahed.notati.editor.LinkPreview
@@ -380,7 +381,18 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     }
 
     /** A note that is still empty is only in memory, and the phone may close the app while its camera is open or while it records. */
-    private fun storeEmpty() { app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) } }
+    fun storeEmpty() { app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) } }
+
+    /** The paper that was scanned, as a PDF. */
+    fun attachScan(uri: Uri) = scope.launch {
+        val at = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT))
+        val file = File(context.cacheDir, "scan.pdf")
+        val att = withContext(Dispatchers.IO) { runCatching {
+            context.contentResolver.openInputStream(uri)!!.use { from -> file.outputStream().use { from.copyTo(it) } }
+            store.adopt(file, context.getString(R.string.scan_name, at) + ".pdf", "application/pdf")
+        }.getOrNull() }
+        if (att == null) context.toast(R.string.scan_failed) else add(att)
+    }
 
     fun attachFromCamera(file: File) = attach(listOf(context.uriFor(file))) { file.delete() }
 
@@ -469,7 +481,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val gone = open == null || note == null
     LaunchedEffect(gone) { if (gone) app.back(me) }
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))
-    if (fresh) LaunchedEffect(Unit) { open.start() }
+    val begin = remember { app.begins(id) }
+    if (fresh && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
@@ -493,6 +506,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         try { camera.launch(context.uriFor(file)) } catch (e: ActivityNotFoundException) { context.toast(R.string.no_app) }
     }
 
+    val scan = rememberScanner { open.attachScan(it) }
     val recorder = (context.applicationContext as App).recorder
     val microphone = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
         if (allowed) open.record()
@@ -538,6 +552,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         storing = scope.launch { keeping.withLock { if (strokes !== kept) { drawn = now.putDrawing(drawn, strokes); kept = strokes } } }
     }
     SideEffect { open.onDraw = ::draw }
+    LaunchedEffect(Unit) {
+        when (begin) {
+            Wish.DRAW -> draw(null)
+            Wish.RECORD -> if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO)
+            Wish.SCAN -> { open.storeEmpty(); scan() }
+            else -> Unit
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepDrawing() }
     if (!note.trashed && app.prefs.penOpens) PenPulled { out -> if (out) draw(null) else if (sketch?.strokes?.isEmpty() == true && drawn == null) sketch = null }
     LaunchedEffect(open, app.store.fetched) { open.lookAgain() }
@@ -610,6 +632,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
             if (panel == Panel.ATTACH) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ::takePicture,
+                { panel = Panel.NONE; open.storeEmpty(); scan() },
                 { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
             )
@@ -687,13 +710,14 @@ private object Camera : TakePicture() {
 }
 
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
     val c = LocalColors.current
     Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
             for ((row, onClick) in listOf(
                 listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
                 listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
+                listOf(R.drawable.ic_scan_line, R.string.attach_scan, R.string.file_place) to onScan,
                 listOf(R.drawable.ic_mic, R.string.attach_record, R.string.file_place) to onRecord,
                 listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
             )) {

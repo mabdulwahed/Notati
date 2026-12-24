@@ -70,6 +70,8 @@ class ShareActivity : ComponentActivity() {
         speak((base.applicationContext as App).prefs.english)
     }
 
+    override fun onStop() { super.onStop(); (application as App).refreshWidgets() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
