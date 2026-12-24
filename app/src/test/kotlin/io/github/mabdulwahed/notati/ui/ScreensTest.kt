@@ -1,9 +1,12 @@
 package io.github.mabdulwahed.notati.ui
 
+import androidx.activity.ComponentActivity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -33,6 +36,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -43,7 +48,8 @@ import java.time.Instant
 class ScreensTest {
     @get:Rule val rule = createEmptyComposeRule()
     private val app = ApplicationProvider.getApplicationContext<App>()
-    private lateinit var activity: MainActivity
+    private lateinit var activity: ComponentActivity
+    private fun activity(to: ComponentActivity) { activity = to }
 
     @Before fun load() {
         val until = System.currentTimeMillis() + 10_000
@@ -101,6 +107,40 @@ class ScreensTest {
         app.store.fileOf(note.attachments[0]).apply { parentFile!!.mkdirs(); outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         app.store.save(note)
         return note
+    }
+
+    private fun share(intent: Intent) { ActivityScenario.launch<ShareActivity>(intent.setClass(app, ShareActivity::class.java)).onActivity { shared = it }; rule.waitForIdle() }
+    private lateinit var shared: ShareActivity
+
+    private fun saveShare(): Note {
+        val before = app.store.notes.map { it.id }.toSet()
+        rule.onNodeWithText("حفظ").performClick()
+        val until = System.currentTimeMillis() + 10_000
+        while (!shared.isFinishing && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
+        assertTrue("the window closes", shared.isFinishing)
+        return app.store.notes.single { it.id !in before }
+    }
+
+    @Test fun `a page shared from another app is saved in the chosen folder`() {
+        share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Example page").putExtra(Intent.EXTRA_TEXT, "سطر أول\nhttps://example.com/a?b=1&c=2"))
+        activity(shared); shot("share")
+        row("اجتماعات").performClick()
+        shot("share-folder")
+        val note = saveShare()
+        assertEquals("Example page" to "meet", note.title to note.folderId)
+        assertTrue(note.body, sameHtml("""<p>سطر أول</p><p><a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a></p>""", note.body))
+        assertEquals("حُفظت في «اجتماعات»", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `shared files go to the inbox when no folder is chosen`() {
+        val uri = Uri.parse("content://other.app/1")
+        shadowOf(app.contentResolver).registerInputStream(uri, ByteArrayInputStream(ByteArray(2000)))
+        shadowOf(app.contentResolver).registerInputStream(Uri.parse("content://other.app/2"), ByteArrayInputStream(ByteArray(10)))
+        share(Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(uri, Uri.parse("content://other.app/2"), Uri.parse("file:///data/data/x/notati.db"))))
+        activity(shared); shot("share-files")
+        val note = saveShare()
+        assertEquals(listOf(2000L, 10L), note.attachments.map { app.store.fileOf(it).length() })
+        assertNull(note.folderId)
     }
 
     @Test fun `text follows the settings`() {

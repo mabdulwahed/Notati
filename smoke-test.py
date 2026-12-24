@@ -176,6 +176,17 @@ def run(apk):
     tap('حسناً')
     tap('كل الملاحظات')
     wait_for('frombackup')
+
+    # What another app shares is saved from a window over it.
+    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.SUBJECT', 'sharedpage',
+        '--es', 'android.intent.extra.TEXT', 'https://example.com', '-n', f'{APP}/io.github.mabdulwahed.notati.ShareActivity')
+    wait_for('حفظ في نوتاتي')
+    tap('smokefolder')
+    shot('11-share')
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    launch()
+    wait_for('sharedpage')
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

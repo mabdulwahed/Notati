@@ -67,6 +67,9 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         }
     }
 
+    /** Waits until all changes made so far are written. */
+    suspend fun written() { write {}.await() }
+
     // ---- Notes ----
 
     fun note(id: String) = notes.find { it.id == id }

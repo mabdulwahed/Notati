@@ -185,6 +185,14 @@
     <string name="backup_missing">مرفقات لم يوجد ملفها: %1$s</string>
     <string name="sample_title">جرّب المحرر من هنا</string>
 
+    <!-- Sharing to the app -->
+    <string name="save_to">حفظ في نوتاتي</string>
+    <string name="shared_files">المرفقات: %1$s</string>
+    <string name="saving">جارٍ الحفظ…</string>
+    <string name="saved_in">حُفظت في «%1$s»</string>
+    <string name="nothing_shared">لا يوجد ما يُحفظ</string>
+    <string name="share_failed">تعذر الحفظ. تأكد من وجود مساحة على الهاتف.</string>
+
     <!-- Settings -->
     <string name="appearance">المظهر</string>
     <string name="as_phone">حسب الجهاز</string>
