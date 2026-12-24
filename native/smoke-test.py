@@ -39,7 +39,13 @@ def screen():
 def wait_for(text, seconds=40):
     end = time.time() + seconds
     while time.time() < end:
-        found = next((box for t, box in screen() if text in t), None)
+        items = screen()
+        # The emulator's own launcher can stop responding right after boot. Only its dialog is dismissed: one about the app has to fail the test.
+        if any("Pixel Launcher isn't responding" in t for t, _ in items):
+            x1, y1, x2, y2 = next(box for t, box in items if t.strip() == 'Wait')
+            tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+            continue
+        found = next((box for t, box in items if text in t), None)
         if found:
             return found
         time.sleep(1)
