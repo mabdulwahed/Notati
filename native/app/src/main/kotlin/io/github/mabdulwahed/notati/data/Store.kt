@@ -1,0 +1,195 @@
+package io.github.mabdulwahed.notati.data
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.serialization.json.*
+import java.io.File
+import java.io.InputStream
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.Executors
+
+const val TRASH_DAYS = 30L
+const val MAX_VERSIONS = 50
+
+/**
+ * Every note, folder and label, in memory for the screens and in the database for good. Changes show at once; one thread writes them,
+ * in the order they were made. Called on the main thread.
+ */
+class Store(private val database: NotesDatabase, private val folder: File, private val deviceId: String, private val main: (() -> Unit) -> Unit) {
+    var notes by mutableStateOf<List<Note>>(emptyList())
+        private set
+    var folders by mutableStateOf<List<Folder>>(emptyList())
+        private set
+    var labels by mutableStateOf<List<Label>>(emptyList())
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+    /** Whether something could not be written, as when the phone is full. */
+    var failed by mutableStateOf(false)
+
+    private val writer = Executors.newSingleThreadExecutor()
+    internal val records get() = database.records()
+
+    /** `report` is off for work whose own screen says how it went. */
+    internal fun <T> write(report: Boolean = true, work: () -> T): Deferred<T> {
+        val done = CompletableDeferred<T>()
+        writer.execute {
+            try { done.complete(work()) } catch (e: Exception) {
+                Log.e("Store", "a change was not saved", e)
+                if (report) main { failed = true }
+                done.completeExceptionally(e)
+            }
+        }
+        return done
+    }
+
+    /** `first` makes the notes of an app that was never opened before. */
+    fun load(first: () -> List<Note>) = write {
+        val fresh = !File(folder, "opened").exists()
+        if (fresh) {
+            records.put(fromFirstTrial().ifEmpty(first))
+            File(folder, "opened").createNewFile()
+        }
+        // Read one by one, because Android hands over at most 2 MB of a query at a time, and one long note can fill much of that.
+        val (n, f, l) = Triple(records.noteIds().mapNotNull { records.note(it) }, records.folders(), records.labels())
+        main {
+            notes = n; folders = f; labels = l; loaded = true
+            val limit = Instant.now().minus(Duration.ofDays(TRASH_DAYS))
+            deleteForever(n.filter { it.trashed && it.trashedAt != null && runCatching { Instant.parse(it.trashedAt) }.getOrNull()?.isBefore(limit) == true })
+        }
+    }
+
+    /** The first trial of the editor kept its notes in one file. */
+    private fun fromFirstTrial(): List<Note> {
+        val file = File(folder, "notes.json")
+        if (!file.exists()) return emptyList()
+        return Json.parseToJsonElement(file.readText()).jsonArray.map { Note.of(it.jsonObject) }.also { file.renameTo(File(folder, "notes.old.json")) }
+    }
+
+    // ---- Notes ----
+
+    fun note(id: String) = notes.find { it.id == id }
+
+    /** Saves notes as they are now. With `touch` it counts as an edit of theirs. */
+    fun save(changed: List<Note>, touch: Boolean = true) {
+        if (changed.isEmpty()) return
+        val time = now()
+        val next = if (touch) changed.map { it.copy(updatedAt = time, deviceId = deviceId) } else changed
+        val byId = next.associateBy { it.id }
+        val known = notes.mapTo(HashSet()) { it.id }
+        notes = notes.map { byId[it.id] ?: it } + next.filter { it.id !in known }
+        write { database.runInTransaction { for (note in next) { keepOld(note); records.put(listOf(note)) } } }
+    }
+    fun save(note: Note, touch: Boolean = true) = save(listOf(note), touch)
+
+    fun deleteForever(list: List<Note>) {
+        if (list.isEmpty()) return
+        val ids = list.map { it.id }
+        notes = notes.filter { it.id !in ids }
+        // Copies of a note share its files.
+        val used = notes.flatMapTo(HashSet()) { n -> n.attachments.map { it.id } }
+        write {
+            database.runInTransaction { records.deleteNotes(ids); records.deleteVersionsOf(ids) }
+            for (att in list.flatMap { it.attachments }) if (att.id !in used) fileOf(att).parentFile!!.deleteRecursively()
+        }
+    }
+
+    /**
+     * Notes are saved every moment while typing. Of those saves, keep the text as it was before a new round of edits, once every
+     * ten minutes in a long one, and before a large part of the text disappears.
+     */
+    private val keptAt = HashMap<String, String>() // when, as `at` is when the text was written
+    private fun keepOld(next: Note) {
+        val old = records.note(next.id) ?: return
+        if (old.title == next.title && old.body == next.body) return
+        val last = records.versions(next.id).firstOrNull()
+        val removed = old.text.length - next.text.length
+        fun minutes(from: String) = runCatching { Duration.between(Instant.parse(from), Instant.parse(next.updatedAt)).toMinutes() }.getOrDefault(Long.MAX_VALUE)
+        if (last == null || minutes(old.updatedAt) >= 2 || minutes(keptAt[next.id] ?: last.at) >= 10 || (removed > 20 && removed > old.text.length * .3)) { keepVersion(old); keptAt[next.id] = next.updatedAt }
+    }
+
+    /** Puts a note's text in its history unless it is there already. Returns whether it was added. */
+    internal fun keepVersion(note: Note): Boolean {
+        if (note.title.isBlank() && note.text.isBlank()) return false
+        val all = records.versions(note.id)
+        if (all.any { it.title == note.title && it.body == note.body }) return false
+        records.add(Version(noteId = note.id, at = note.updatedAt, title = note.title, body = note.body, text = note.text))
+        records.deleteVersions(all.drop(MAX_VERSIONS - 1).map { it.id })
+        return true
+    }
+
+    // ---- Folders and labels ----
+
+    fun save(folder: Folder) = saveFolders(listOf(folder))
+    fun saveFolders(changed: List<Folder>) {
+        val next = changed.map { it.copy(updatedAt = now()) }
+        val ids = next.map { it.id }
+        folders = folders.filter { it.id !in ids } + next
+        write { records.putFolders(next) }
+    }
+
+    /** What is in the folder moves up one level, and from the top to the inbox. */
+    fun delete(folder: Folder) {
+        val up = folder.parentId?.takeIf { id -> folders.any { it.id == id } }
+        val inside = folders.filter { it.parentId == folder.id }.map { it.copy(parentId = up) }
+        folders = folders.filter { it.id != folder.id }
+        write { records.deleteFolder(folder.id) }
+        saveFolders(inside)
+        save(notes.filter { it.folderId == folder.id }.map { it.copy(folderId = up) }, touch = false)
+    }
+
+    /** Puts the folders under one parent in this order. */
+    fun arrange(order: List<Folder>) = saveFolders(order.mapIndexed { i, f -> f.copy(order = i) }.filter { f -> order.first { it.id == f.id }.order != f.order })
+
+    fun save(label: Label) {
+        val next = label.copy(updatedAt = now())
+        labels = labels.filter { it.id != label.id } + next
+        write { records.putLabels(listOf(next)) }
+    }
+
+    fun delete(label: Label) {
+        labels = labels.filter { it.id != label.id }
+        write { records.deleteLabel(label.id) }
+        save(notes.filter { label.id in it.labels }.map { it.copy(labels = it.labels - label.id) }, touch = false)
+    }
+
+    // ---- Attachments ----
+
+    fun fileOf(att: Attachment) = File(folder, "files/${safeName(att.id)}/${safeName(att.name)}")
+    private fun safeName(name: String) = name.replace(Regex("""[\\/:*?"<>|%#\u0000-\u001f]"""), "_").trimStart('.').takeLast(80).ifEmpty { "file" }
+
+    /** Copies a picked file into the app. Not for the main thread. */
+    fun add(resolver: ContentResolver, uri: Uri): Attachment {
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "file"
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val att = Attachment(buildJsonObject {
+            put("id", newKey()); put("name", name)
+            put("type", if (mime.startsWith("image/")) "image" else if (mime.startsWith("video/")) "video" else "file")
+            put("mime", mime); put("size", 0); put("driveItemId", ""); put("uploaded", false); put("hasThumb", false)
+        })
+        val to = fileOf(att)
+        resolver.openInputStream(uri)!!.use { copy(it, to) }
+        return Attachment(JsonObject(att.json + ("size" to JsonPrimitive(to.length()))))
+    }
+
+    internal fun copy(from: InputStream, to: File) {
+        to.parentFile!!.mkdirs()
+        val part = File(to.path + ".part")
+        part.outputStream().use { from.copyTo(it) }
+        check(part.renameTo(to)) { "${to.name} was not saved" }
+    }
+
+    /** Shows what a backup brought. */
+    internal fun reload() {
+        val (n, f, l) = Triple(records.noteIds().mapNotNull { records.note(it) }, records.folders(), records.labels())
+        main { notes = n; folders = f; labels = l }
+    }
+}

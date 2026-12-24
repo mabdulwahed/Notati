@@ -92,19 +92,25 @@ def run(apk):
     adb('install', apk)
     adb('logcat', '-c')
     launch(180)  # the emulator has only just booted
-    shot('1-list')
+    shot('1-folders')
+    tap('كل الملاحظات')
     tap('جرّب المحرر')
     wait_for('آخر تعديل')
+    tasks = wait_for('قائمة مهام')
     shot('2-sample')
-    key('BACK')
+    key('BACK', 'BACK')
 
-    # A note with a title and tasks.
+    # A folder, and in it a note with a title and tasks.
+    tap('مجلد جديد')
+    time.sleep(2)
+    write('smokefolder')
+    key('ENTER')
+    tap('smokefolder')
     # An old uiautomator can't look at a page with a blinking cursor. There the keyboard stays away (see the workflow), so the tools
-    # do not move, and the note is looked at after going out of it and in again.
+    # are where they were in the first note, and the note is looked at after going out of it and in again.
     old = int(adb('shell', 'getprop', 'ro.build.version.sdk')) < 30
     tap('ملاحظة جديدة')
-    tasks = wait_for('قائمة مهام')
-    tap('العنوان')
+    time.sleep(2)
     write('smoketest')
     key('ENTER')
     if not old:
@@ -135,17 +141,37 @@ def run(apk):
     time.sleep(2)
     adb('shell', 'am', 'force-stop', APP)
     launch()
+    tap('smokefolder')
     tap('smoketest')
     wait_for('two\none\nafter')
     shot('6-kept')
     key('BACK')
 
-    # A backup is chosen with the phone's file picker.
+    # A push to the side archives it, and that can be undone.
+    x1, y1, x2, y2 = wait_for('smoketest')
+    width = int(re.findall(r'\d+', adb('shell', 'wm', 'size'))[-2])
+    adb('shell', 'input', 'swipe', str(int(width * .8)), str((y1 + y2) // 2), str(int(width * .1)), str((y1 + y2) // 2), '300')
+    tap('تراجع')
+    wait_for('smoketest')
+    shot('7-undone')
+    key('BACK')
+
+    # Backups go through the phone's file picker.
+    if not old:
+        tap('خيارات أخرى')
+        tap('حفظ نسخة احتياطية')
+        time.sleep(3)
+        shot('8-save')
+        x1, y1, x2, y2 = next(box for t, box in screen() if t.split('\n')[0].lower() == 'save')
+        tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+        wait_for('حُفظت النسخة الاحتياطية')
+        tap('حسناً')
     backup()
     adb('push', f'{OUT}/notati-backup.zip', '/sdcard/Download/notati-backup.zip')
+    tap('خيارات أخرى')
     tap('فتح نسخة احتياطية')
     time.sleep(3)
-    shot('7-picker')
+    shot('9-picker')
     try:
         wait_for('notati-backup.zip', seconds=15)
     except AssertionError:
@@ -153,9 +179,10 @@ def run(apk):
         tap('Downloads')
     x1, y1, x2, y2 = wait_for('notati-backup.zip', first=True)  # not the button that previews it
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
-    wait_for('تطابق نص الملاحظات كلها')
-    shot('8-backup')
+    wait_for('ملاحظات أُضيفت: 1')
+    shot('10-backup')
     tap('حسناً')
+    tap('كل الملاحظات')
     wait_for('frombackup')
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'

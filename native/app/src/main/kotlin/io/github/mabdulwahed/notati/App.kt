@@ -1,11 +1,26 @@
 package io.github.mabdulwahed.notati
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.edit
+import androidx.room.Room
+import io.github.mabdulwahed.notati.data.Note
+import io.github.mabdulwahed.notati.data.NotesDatabase
+import io.github.mabdulwahed.notati.data.Store
+import io.github.mabdulwahed.notati.data.newKey
+import io.github.mabdulwahed.notati.text.parseHtml
+import io.github.mabdulwahed.notati.text.write
+import io.github.mabdulwahed.notati.ui.Prefs
 
 class App : Application() {
+    private val settings by lazy { getSharedPreferences("app", MODE_PRIVATE) }
+    val prefs by lazy { Prefs(settings) }
     val store by lazy {
-        val first = !filesDir.resolve("notes.json").exists()
-        Store(filesDir).also { if (first) it.save(Note.new(getString(R.string.sample_title), SAMPLE)) }
+        val deviceId = settings.getString("deviceId", null) ?: newKey().also { settings.edit { putString("deviceId", it) } }
+        val main = Handler(Looper.getMainLooper())
+        Store(Room.databaseBuilder(this, NotesDatabase::class.java, "notati.db").build(), filesDir, deviceId) { main.post(it) }
+            .also { it.load { listOf(parseHtml(SAMPLE).write().let { (html, text) -> Note(title = getString(R.string.sample_title), body = html, text = text, deviceId = deviceId) }) } }
     }
 }
 

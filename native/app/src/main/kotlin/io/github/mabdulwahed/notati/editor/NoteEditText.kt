@@ -56,6 +56,10 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
     /** The picture of an attachment, or null while it is not there yet. Call `pictureReady` when it is. */
     var pictureOf: (String) -> Bitmap? = { null }
 
+    /** A deleted note can be read, and its sections folded, but not written in. */
+    var readOnly = false
+        set(value) { field = value; if (value) { keyListener = null; showSoftInputOnFocus = false; isCursorVisible = false } }
+
     /** Shown in an empty note. The text always ends with a line break of its own, so Android never shows a hint by itself. */
     var emptyHint = ""
 
@@ -252,6 +256,7 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
     }
 
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (readOnly) return super.onKeyDown(code, event)
         if (code == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && backspace()) return true
         if (event.isCtrlPressed) when (code) {
             KeyEvent.KEYCODE_Z -> { if (event.isShiftPressed) redo() else undo(); return true }
@@ -264,9 +269,12 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean = when (id) {
-        android.R.id.undo -> { undo(); true }
-        android.R.id.redo -> { redo(); true }
-        android.R.id.paste -> super.onTextContextMenuItem(android.R.id.pasteAsPlainText)
+        android.R.id.undo, android.R.id.redo, android.R.id.cut, android.R.id.paste, android.R.id.pasteAsPlainText -> readOnly || when (id) {
+            android.R.id.undo -> { undo(); true }
+            android.R.id.redo -> { redo(); true }
+            android.R.id.cut -> super.onTextContextMenuItem(id)
+            else -> super.onTextContextMenuItem(android.R.id.pasteAsPlainText)
+        }
         else -> super.onTextContextMenuItem(id)
     }
 
@@ -476,7 +484,7 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
         val fromSide = (if (look.rtl) layoutWidth() - along else along) / dp
         val markerAt = look.indent - MARKER_WIDTH - 6..look.indent + 2
         when (look.marker) {
-            is Marker.Check -> if (at == doc.startOf(i) && fromSide.toInt() in markerAt) return { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); change { d, _, _ -> d.toggleTask(i) } }
+            is Marker.Check -> if (!readOnly && at == doc.startOf(i) && fromSide.toInt() in markerAt) return { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); change { d, _, _ -> d.toggleTask(i) } }
             is Marker.Fold -> if (at == doc.startOf(i) && fromSide.toInt() in markerAt) return { change { d, _, _ -> d.setSectionOpen(i, !look.marker.open) } }
             else -> Unit
         }
