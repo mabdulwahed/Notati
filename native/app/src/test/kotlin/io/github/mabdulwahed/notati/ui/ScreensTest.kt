@@ -145,6 +145,9 @@ class ScreensTest {
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
         val new = app.store.notes.maxBy { it.updatedAt }
         assertEquals("نص" to "meet", new.text to new.folderId)
+        row("نص").performClick(); rule.waitForIdle()
+        assertTrue("only a new note is opened for writing", !editor()!!.hasFocus() && rule.onAllNodesWithText("تم").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
 
         rule.onNodeWithText("المجلدات", useUnmergedTree = true).performClick()
         row("كل الملاحظات").performClick()

@@ -277,7 +277,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val scope = rememberCoroutineScope()
     val me = Screen.Editor(id)
     val note = app.current(id)
-    val fresh = remember { app.fresh?.id == id }
+    val fresh = remember { app.fresh?.id == id && app.store.note(id) == null }
     // In other colours the views are made again, from what was written until then.
     val last = remember { arrayOfNulls<OpenNote>(1) }
     val open = remember(c) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
