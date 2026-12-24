@@ -34,7 +34,7 @@ import io.github.mabdulwahed.notati.data.flatten
 
 /** The folders, the labels, and the places that gather notes from all of them. */
 @Composable
-fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit) {
+fun HomeScreen(app: AppState) {
     val c = LocalColors.current
     val store = app.store
     var folderSheet by remember { mutableStateOf<Folder?>(null) }
@@ -42,7 +42,6 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
     var inboxSheet by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf(false) }
     var newLabel by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
     val scroll = rememberLazyListState()
     val scrolled by remember { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
 
@@ -58,7 +57,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
     Box(Modifier.fillMaxSize().background(c.page).statusBarsPadding()) {
         Column {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(R.drawable.ic_ellipsis, stringResource(R.string.more)) { more = true }
+                GlyphButton(R.drawable.ic_ellipsis, stringResource(R.string.settings)) { app.open(Screen.Settings) }
                 GlyphButton(if (c.dark) R.drawable.ic_sun else R.drawable.ic_moon, stringResource(if (c.dark) R.string.light_mode else R.string.dark_mode)) { app.prefs.chooseDark(!c.dark) }
                 Text(if (scrolled) stringResource(R.string.app_name) else "", Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 Row(
@@ -112,13 +111,6 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
         NewNoteButton(Modifier.align(Alignment.BottomEnd)) { app.newNote(null) }
     }
 
-    if (more) Sheet(null, { more = false }) {
-        CardColumn {
-            MenuRow(R.drawable.ic_save, stringResource(R.string.backup_save)) { more = false; onSaveBackup() }
-            HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-            MenuRow(R.drawable.ic_folder_open, stringResource(R.string.backup_open)) { more = false; onOpenBackup() }
-        }
-    }
     if (newFolder) NewFolderSheet(app, null) { newFolder = false }
     if (newLabel) NewLabelSheet(app, { newLabel = false })
     if (inboxSheet) InboxSheet(app) { inboxSheet = false }
@@ -156,7 +148,7 @@ fun PlaceRow(
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp).then(inside), verticalAlignment = Alignment.CenterVertically) {
             before?.invoke()
             IconTile(icon, tint, back)
-            Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right))
+            Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), c.text, fontSize = sizeOf(name, 17), maxLines = 1, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl, textAlign = TextAlign.Right))
             Text("$count", color = c.muted, fontSize = 16.sp)
             Spacer(Modifier.width(8.dp))
             Glyph(R.drawable.ic_chevron_left, null, c.muted.copy(alpha = .7f), 18.dp)

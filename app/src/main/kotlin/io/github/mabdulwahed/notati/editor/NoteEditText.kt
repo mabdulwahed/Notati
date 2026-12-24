@@ -22,6 +22,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import io.github.mabdulwahed.notati.ui.TextLook
+import io.github.mabdulwahed.notati.ui.pairedTypeface
 import io.github.mabdulwahed.notati.text.*
 import kotlin.math.abs
 
@@ -44,7 +46,7 @@ data class EditorState(
  * One line break more than the note has stands at the end of the shown text, because Android does not draw a bullet in an empty last line.
  */
 @SuppressLint("ViewConstructor", "AppCompatCustomView")
-class NoteEditText(context: Context, private val colors: EditorColors) : EditText(context) {
+class NoteEditText(context: Context, private val colors: EditorColors, private val textLook: TextLook = TextLook()) : EditText(context) {
     var doc = Doc()
         private set
     var state = EditorState()
@@ -99,7 +101,8 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
         gravity = Gravity.START or Gravity.TOP
         setTextColor(colors.text)
         setHintTextColor(colors.faint)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * textLook.arabic / 100)
+        if (textLook.paired) typeface = pairedTypeface(context)
         highlightColor = (colors.fill and 0xffffff) or 0x55000000
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
@@ -378,7 +381,7 @@ class NoteEditText(context: Context, private val colors: EditorColors) : EditTex
             val spans = if (inPlace && old.look == look) old.spans else {
                 old?.let { for (span in it.spans) s.removeSpan(span) }
                 buildList {
-                    add(LineSpan(look, colors, dp) to (to + 1))
+                    add(LineSpan(look, colors, dp, textLook.latin) to (to + 1))
                     if (look.align != null) add(AlignmentSpan.Standard(look.align) to (to + 1))
                     if (doc.lines[i].isAtom) add(AtomSpan(look, look.picture?.let(pictureOf), maxOf(1, layoutWidth() - (look.indent * dp).toInt()), colors, dp) to to)
                 }.map { (span, end) -> s.setSpan(span, from, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); span }

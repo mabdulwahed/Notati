@@ -78,6 +78,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private val id = note.id
     private val store = app.store
     private val readOnly = note.trashed
+    private val look = app.prefs.text
     var attachments by mutableStateOf(note.attachments)
         private set
     var state by mutableStateOf(EditorState())
@@ -96,7 +97,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private val loading = HashSet<String>()
 
     val title = EditText(context)
-    val body = NoteEditText(context, colors.editor)
+    val body = NoteEditText(context, colors.editor, look)
     val view = ScrollView(context)
 
     init {
@@ -104,8 +105,8 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         title.apply {
             background = null
             setPadding(0, 0, 0, dp(6))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            sizeTitle(note.title)
+            if (look.paired) typeface = pairedTypeface(context, 700) else setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(colors.editor.text); setHintTextColor(colors.editor.faint)
             hint = context.getString(R.string.title)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
@@ -118,7 +119,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence, a: Int, b: Int, c: Int) = Unit
                 override fun onTextChanged(s: CharSequence, a: Int, b: Int, c: Int) = Unit
-                override fun afterTextChanged(s: Editable) { body.startRtl = rtlOf(s); changes++ }
+                override fun afterTextChanged(s: Editable) { sizeTitle(s); body.startRtl = rtlOf(s); changes++ }
             })
             setOnEditorActionListener { _, _, _ -> body.requestFocus(); body.setSelection(0); true }
         }
@@ -144,15 +145,16 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             isFocusableInTouchMode = true
             // A tap on the empty part of the page writes at the end.
             setOnClickListener { body.requestFocus(); body.setSelection(body.doc.text.length); if (!readOnly) keyboard(true) }
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark) { Column { Labels(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Labels(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
 
     private fun rtlOf(s: CharSequence) = s.firstNotNullOfOrNull { io.github.mabdulwahed.notati.editor.isRtl(it) } ?: true
+    private fun sizeTitle(s: CharSequence) = title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * (if (rtlOf(s)) look.arabic else look.english) / 100)
     private fun inText(id: String) = attachments.any { it.id == id && it.isPicture }
 
     @Composable
@@ -295,7 +297,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val fresh = remember { app.fresh?.id == id && app.store.note(id) == null }
     // In other colours the views are made again, from what was written until then.
     val last = remember { arrayOfNulls<OpenNote>(1) }
-    val open = remember(c) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
+    val open = remember(c, app.prefs.text) { last[0]?.save(); app.current(id)?.let { OpenNote(context, app, it, c, scope) }.also { last[0] = it } }
     // After a while in the background, an empty new note is gone.
     LaunchedEffect(open == null) { if (open == null) app.back(me) }
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))

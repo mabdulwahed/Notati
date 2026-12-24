@@ -27,6 +27,8 @@ class Prefs(private val store: SharedPreferences) {
     /** Null follows the phone. */
     var dark by mutableStateOf(if (store.contains("dark")) store.getBoolean("dark", false) else null)
         private set
+    var text by mutableStateOf(TextLook(store.getBoolean("pairedFont", false), store.getInt("arabicSize", 100), store.getInt("englishSize", 100)))
+        private set
     var sort by mutableStateOf(Sort.entries.find { it.name == store.getString("sort", null) } ?: Sort.UPDATED)
         private set
     /** Folded folders. */
@@ -49,7 +51,8 @@ class Prefs(private val store: SharedPreferences) {
     fun nameInbox(name: String) { inboxName = name; store.edit { putString("inboxName", name) } }
     fun chooseInboxIcon(icon: String) { inboxIcon = icon; store.edit { putString("inboxIcon", icon) } }
     fun usedLabel(id: String) { recentLabels = (listOf(id) + (recentLabels - id)).take(20); store.edit { putString("recentLabels", recentLabels.joinToString(",")) } }
-    fun chooseDark(on: Boolean) { dark = on; store.edit { putBoolean("dark", on) } }
+    fun chooseDark(on: Boolean?) { dark = on; store.edit { if (on == null) remove("dark") else putBoolean("dark", on) } }
+    fun chooseText(to: TextLook) { text = to; store.edit { putBoolean("pairedFont", to.paired); putInt("arabicSize", to.arabic); putInt("englishSize", to.english) } }
     fun chooseSort(to: Sort) { sort = to; store.edit { putString("sort", to.name) } }
     fun toggleFolded(id: String) { folded = folded.toggled(id); store.edit { putStringSet("folded", folded) } }
     fun toggleGrid(key: String) { grids = grids.toggled(key); store.edit { putStringSet("grids", grids) } }
@@ -80,6 +83,7 @@ sealed interface Screen {
     val key: String
     data object Home : Screen { override val key = "home" }
     data object Search : Screen { override val key = "search" }
+    data object Settings : Screen { override val key = "settings" }
     data class Notes(val place: Place) : Screen { override val key = "notes/${place.key}" }
     data class Editor(val id: String) : Screen { override val key = "note/$id" }
 
@@ -87,6 +91,7 @@ sealed interface Screen {
         fun of(key: String) = when {
             key == "home" -> Home
             key == "search" -> Search
+            key == "settings" -> Settings
             key.startsWith("notes/") -> Notes(Place.of(key.removePrefix("notes/")))
             else -> Editor(key.removePrefix("note/"))
         }

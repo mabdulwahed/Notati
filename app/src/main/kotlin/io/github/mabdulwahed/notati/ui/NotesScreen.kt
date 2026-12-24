@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.*
@@ -235,7 +236,7 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
         Row(verticalAlignment = if (small) Alignment.Top else Alignment.CenterVertically) {
             Text(
                 marked(contents.title.ifEmpty { note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) }, words), Modifier.weight(1f), c.text,
-                fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis, style = style,
+                fontSize = sizeOf(contents.title, 17), fontWeight = FontWeight.SemiBold, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis, style = style,
             )
             if (selected) Box(Modifier.padding(start = 8.dp).size(20.dp).background(c.fill, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_check, null, c.onFill, 14.dp) }
             if (note.pinned) Box(Modifier.padding(start = 8.dp)) { Glyph(R.drawable.ic_pin_filled, stringResource(R.string.pinned), c.accent, 16.dp) }
@@ -243,15 +244,15 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
         }
         val date = dateText(LocalContext.current, note.updatedAt, true)
         if (small) {
-            if (contents.text.isNotEmpty()) Text(marked(contents.text, words), color = c.muted, fontSize = 15.sp, lineHeight = 22.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, style = style)
+            if (contents.text.isNotEmpty()) Text(marked(contents.text, words), color = c.muted, fontSize = sizeOf(contents.text, 15), lineHeight = 1.45.em, maxLines = 5, overflow = TextOverflow.Ellipsis, style = style)
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(date, color = c.muted, fontSize = 15.sp, maxLines = 1)
             // A text far into a long note is not laid out for one line.
-            Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = sizeOf(contents.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         for (task in contents.tasks.take(TASKS_SHOWN)) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Box(Modifier.size(18.dp).then(if (task.done) Modifier.background(c.fill, CircleShape) else Modifier.border(1.5.dp, c.muted, CircleShape)), Alignment.Center) { if (task.done) Glyph(R.drawable.ic_check, null, c.onFill, 12.dp) }
-            Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (task.done) TextDecoration.LineThrough else null)
+            Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = sizeOf(task.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (task.done) TextDecoration.LineThrough else null)
         }
         if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)
         val folder = if (showFolder) app.store.folders.find { it.id == note.folderId } else null

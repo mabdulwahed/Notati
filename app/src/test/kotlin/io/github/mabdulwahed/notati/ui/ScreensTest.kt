@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.core.graphics.withTranslation
@@ -100,6 +101,37 @@ class ScreensTest {
         app.store.fileOf(note.attachments[0]).apply { parentFile!!.mkdirs(); outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         app.store.save(note)
         return note
+    }
+
+    @Test fun `text follows the settings`() {
+        val note = pictured()
+        start()
+        button("الإعدادات").performClick()
+        shot("settings")
+        rule.onNodeWithText("Inter + IBM Plex Sans Arabic").performClick()
+        shot("settings-font")
+        rule.onNodeWithContentDescription("النص العربي").performSemanticsAction(SemanticsActions.SetProgress) { it(125f) }
+        rule.onNodeWithContentDescription("النص الإنجليزي").performSemanticsAction(SemanticsActions.SetProgress) { it(90f) }
+        assertEquals(TextLook(true, 125, 90), app.prefs.text)
+        assertEquals("kept for the next time", TextLook(true, 125, 90), Prefs(app.getSharedPreferences("app", 0)).text)
+        shot("settings-sizes")
+        rule.onNodeWithText("رخص الخطوط").performScrollTo()
+        shot("settings-end")
+        rule.onNodeWithText("رخص الخطوط").performClick()
+        shot("licences")
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst().performSemanticsAction(SemanticsActions.Dismiss)
+        rule.waitForIdle()
+        rule.onNodeWithText("داكن").performScrollTo().performClick()
+        assertEquals(true, app.prefs.dark)
+        shot("settings-dark")
+        rule.onNodeWithText("حسب الجهاز").performScrollTo().performClick()
+        assertEquals(null, app.prefs.dark)
+        rule.onNodeWithText("نوتاتي").performClick()
+        shot("home-font"); openMeetings(); shot("notes-font")
+        rule.onNodeWithText(note.title).performClick()
+        rule.waitForIdle(); Thread.sleep(500); shot("note-font")
+        val sp = activity.resources.displayMetrics.scaledDensity
+        assertEquals(17 * 1.25f * sp, editor()!!.textSize, .5f)
     }
 
     @Test fun `the first note is shown, edited and saved`() {

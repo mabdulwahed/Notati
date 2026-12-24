@@ -49,7 +49,7 @@ data class Look(
 const val MARKER_WIDTH = 32
 
 /** Draws what is around the letters of one line: its indent, bullet, number, box, quote bar and background. */
-class LineSpan(val look: Look, private val colors: EditorColors, private val dp: Float) :
+class LineSpan(val look: Look, private val colors: EditorColors, private val dp: Float, private val latin: Float) :
     MetricAffectingSpan(), LeadingMarginSpan, LineBackgroundSpan, LineHeightSpan {
 
     override fun updateMeasureState(p: TextPaint) = update(p)
@@ -61,6 +61,7 @@ class LineSpan(val look: Look, private val colors: EditorColors, private val dp:
     }
 
     private fun update(p: TextPaint) {
+        if (!look.rtl) p.textSize *= latin
         when {
             look.folded -> p.textSize = 1f
             look.kind == Kind.HEADING -> {

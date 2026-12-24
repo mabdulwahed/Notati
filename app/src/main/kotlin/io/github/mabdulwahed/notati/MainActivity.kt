@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
                 window.decorView.setBackgroundColor((if (dark) Dark else Light).page.toArgb())
             }
-            NotatiTheme(dark) { Screens(app) }
+            NotatiTheme(dark, app.prefs.text) { Screens(app) }
         }
     }
 }
@@ -90,8 +90,9 @@ private fun Screens(application: App) {
             shown += key
             pages.SaveableStateProvider(key) {
                 when (val screen = stack.last()) {
-                    Screen.Home -> HomeScreen(app, backup.save, backup.open)
+                    Screen.Home -> HomeScreen(app)
                     Screen.Search -> SearchScreen(app)
+                    Screen.Settings -> SettingsScreen(app, backup.save, backup.open)
                     is Screen.Notes -> NotesScreen(app, screen.place)
                     is Screen.Editor -> EditorScreen(app, screen.id, stack.getOrNull(stack.size - 2))
                 }
@@ -152,11 +153,11 @@ private fun rememberBackup(app: AppState): Backup {
     }
 
     busy?.let {
-        AlertDialog({}, {}, text = { Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(); Text(stringResource(it)) } })
+        AlertDialog({}, {}, text = { AsOnPage { Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(); Text(stringResource(it)) } } })
     }
     result?.let { (title, text) ->
         val close = { result = null }
-        AlertDialog(close, { TextButton(close) { Text(stringResource(R.string.ok)) } }, title = title?.let { { Text(it) } }, text = { Text(text) })
+        AlertDialog(close, { TextButton(close) { AsOnPage { Text(stringResource(R.string.ok)) } } }, title = title?.let { { AsOnPage { Text(it) } } }, text = { AsOnPage { Text(text) } })
     }
     return Backup({ saver.launch("notati-${LocalDate.now()}.zip") }) { opener.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
 }

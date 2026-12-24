@@ -74,10 +74,10 @@
     <string name="new_label">وسم جديد</string>
     <string name="dark_mode">الوضع الداكن</string>
     <string name="light_mode">الوضع الفاتح</string>
-    <string name="more">خيارات أخرى</string>
+    <string name="settings">الإعدادات</string>
     <string name="fold">طي المجلد</string>
     <string name="unfold">فتح المجلد</string>
-    <string name="local_only">ملاحظاتك محفوظة على هذا الهاتف فقط، دون مزامنة. احفظ نسخة احتياطية من قائمة الخيارات.</string>
+    <string name="local_only">ملاحظاتك محفوظة على هذا الهاتف فقط، دون مزامنة. احفظ نسخة احتياطية من الإعدادات.</string>
     <string name="save_failed">لم يُحفظ آخر تعديل. تأكد من وجود مساحة على الهاتف.</string>
 
     <!-- Folders and labels -->
@@ -184,4 +184,27 @@
     <string name="backup_in_history">موجودة بنص مختلف: %1$s. بقي نص الهاتف كما هو.</string>
     <string name="backup_missing">مرفقات لم يوجد ملفها: %1$s</string>
     <string name="sample_title">جرّب المحرر من هنا</string>
+
+    <!-- Settings -->
+    <string name="appearance">المظهر</string>
+    <string name="as_phone">حسب الجهاز</string>
+    <string name="light">فاتح</string>
+    <string name="dark">داكن</string>
+    <string name="font">الخط</string>
+    <string name="phone_font">خط الجهاز</string>
+    <string name="paired_font" translatable="false">Inter + IBM Plex Sans Arabic</string>
+    <string name="font_sample">أفكار اليوم 2026 Notes</string>
+    <string name="text_size">حجم النص</string>
+    <string name="arabic_size">النص العربي</string>
+    <string name="english_size">النص الإنجليزي</string>
+    <string name="arabic_sample">هكذا تظهر ملاحظاتك بالعربية</string>
+    <string name="english_sample" translatable="false">This is how English notes look</string>
+    <string name="usual_size">الحجم المعتاد</string>
+    <string name="storage">المرفقات والتخزين</string>
+    <string name="attachments_size">المرفقات على الهاتف</string>
+    <string name="no_attachments">لا توجد</string>
+    <string name="backup">النسخ الاحتياطي</string>
+    <string name="about">حول التطبيق</string>
+    <string name="version">الإصدار</string>
+    <string name="font_licences">رخص الخطوط</string>
 </resources>

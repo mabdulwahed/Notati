@@ -145,21 +145,25 @@ def run(apk):
     shot('7-undone')
     key('BACK')
 
-    # Backups go through the phone's file picker.
-    tap('خيارات أخرى')
+    # The other font, then backups, which go through the phone's file picker.
+    tap('الإعدادات')
+    tap('Inter + IBM Plex Sans Arabic')
+    shot('8-font')
+    height = int(re.findall(r'\d+', adb('shell', 'wm', 'size'))[-1])
+    adb('shell', 'input', 'swipe', str(width // 2), str(int(height * .85)), str(width // 2), str(int(height * .2)), '400')
+    time.sleep(1)
     tap('حفظ نسخة احتياطية')
     time.sleep(3)
-    shot('8-save')
+    shot('9-save')
     x1, y1, x2, y2 = next(box for t, box in screen() if t.split('\n')[0].lower() == 'save')
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
     wait_for('حُفظت النسخة الاحتياطية')
     tap('حسناً')
     backup()
     adb('push', f'{OUT}/notati-backup.zip', '/sdcard/Download/notati-backup.zip')
-    tap('خيارات أخرى')
     tap('فتح نسخة احتياطية')
     time.sleep(3)
-    shot('9-picker')
+    shot('10-picker')
     try:
         wait_for('notati-backup.zip', seconds=15)
     except AssertionError:

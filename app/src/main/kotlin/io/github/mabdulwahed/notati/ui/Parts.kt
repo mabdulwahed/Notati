@@ -10,11 +10,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -23,7 +21,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.data.findRanges
 import androidx.compose.foundation.selection.selectable
@@ -90,8 +87,7 @@ fun CardColumn(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Sheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = LocalColors.current.page) {
-    // The dialog a sheet lives in does not take the direction of the page behind it.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    AsOnPage {
         Column(Modifier.fillMaxWidth().padding(18.dp, 0.dp, 18.dp, 18.dp).imePadding()) {
             if (title != null) Text(title, Modifier.padding(bottom = 14.dp).semantics { heading() }, LocalColors.current.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrRtl))
             content()
@@ -101,9 +97,9 @@ fun Sheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.
 
 @Composable
 fun Confirm(title: String, text: String?, action: String, onClose: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
-    onClose, { TextButton({ onClose(); onConfirm() }) { Text(action, color = LocalColors.current.red, fontSize = 16.sp) } },
-    dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel), fontSize = 16.sp) } },
-    title = { Text(title, fontSize = 19.sp) }, text = text?.let { { Text(it, fontSize = 16.sp) } },
+    onClose, { TextButton({ onClose(); onConfirm() }) { AsOnPage { Text(action, color = LocalColors.current.red, fontSize = 16.sp) } } },
+    dismissButton = { TextButton(onClose) { AsOnPage { Text(stringResource(R.string.cancel), fontSize = 16.sp) } } },
+    title = { AsOnPage { Text(title, fontSize = 19.sp) } }, text = text?.let { { AsOnPage { Text(it, fontSize = 16.sp) } } },
 )
 
 /** The floating button for a new note. */
