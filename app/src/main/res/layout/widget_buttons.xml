@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_back"
+    android:backgroundTint="#F2F2F7"
+    android:orientation="horizontal"
+    android:padding="8dp">
+    <ImageView
+        android:id="@+id/write"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_button"
+        android:contentDescription="@string/new_note"
+        android:scaleType="center"
+        android:src="@drawable/ic_square_pen" />
+    <ImageView
+        android:id="@+id/draw"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/widget_button"
+        android:contentDescription="@string/draw"
+        android:scaleType="center"
+        android:src="@drawable/ic_signature" />
+    <ImageView
+        android:id="@+id/record"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/widget_button"
+        android:contentDescription="@string/attach_record"
+        android:scaleType="center"
+        android:src="@drawable/ic_mic" />
+    <ImageView
+        android:id="@+id/scan"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/widget_button"
+        android:contentDescription="@string/attach_scan"
+        android:scaleType="center"
+        android:src="@drawable/ic_scan_line" />
+</LinearLayout>

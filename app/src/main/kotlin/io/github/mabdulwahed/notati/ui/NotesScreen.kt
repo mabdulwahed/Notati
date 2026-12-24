@@ -55,7 +55,7 @@ fun NotesScreen(app: AppState, place: Place) {
     if (name == null) return
 
     val gathered = place == Place.Archive || place == Place.Trash
-    val notes = remember(store.notes, store.folders, app.prefs.sort) { app.notesIn(place).sortedWith(app.prefs.sort.order) }
+    val notes = remember(store.notes, store.folders, app.hidden, app.prefs.sort) { app.notesIn(place).sortedWith(app.prefs.sort.order) }
     val (pinned, others) = remember(notes) { notes.partition { it.pinned && !gathered } }
     val grid = place.key in app.prefs.grids
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -64,7 +64,7 @@ fun NotesScreen(app: AppState, place: Place) {
     var menu by remember { mutableStateOf<Folder?>(null) }
     var clearing by remember { mutableStateOf(false) }
     val inside = remember(store.folders, place) { if (place is Place.InFolder) childrenOf(store.folders)[place.id].orEmpty() else emptyList() }
-    val counts = remember(store.notes, store.folders) { app.folderCounts() }
+    val counts = remember(store.notes, store.folders, app.hidden) { app.folderCounts() }
     val path = remember(store.folders, place) { if (place is Place.InFolder) ancestors(place.id, store.folders) else emptyList() }
     BackHandler(chosen.isNotEmpty()) { selected = emptySet() }
 
@@ -80,13 +80,14 @@ fun NotesScreen(app: AppState, place: Place) {
             val header: @Composable () -> Unit = {
                 Column {
                     if (path.isNotEmpty()) PathLine(app, path, name)
-                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, style = fromSide())
+                    Text(name, Modifier.padding(vertical = 4.dp).fillMaxWidth().semantics { heading() }, c.text, fontSize = 26.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, style = fromSide())
                     if (place == Place.Trash) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.trash_hint), Modifier.weight(1f), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
                         if (notes.isNotEmpty()) TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.trash_clear), color = c.red, fontSize = 16.sp) }
                     } else SearchButton { app.open(Screen.Search) }
-                    for (f in inside) PlaceRow(folderIcon(f.icon), f.name, counts[f.id] ?: 0, f === inside.first(), f === inside.last(), onLong = { menu = f }) { if (chosen.isEmpty()) app.open(Screen.Notes(Place.InFolder(f.id))) }
-                    if (inside.isNotEmpty()) Spacer(Modifier.height(18.dp))
+                    if (inside.isNotEmpty()) FlowRow(Modifier.padding(bottom = 18.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                        for (f in inside) FolderButton(f, counts[f.id] ?: 0, f.id in app.hidden, { app.whenOpen(f.id in app.hidden) { menu = f } }) { if (chosen.isEmpty()) app.open(Screen.Notes(Place.InFolder(f.id))) }
+                    }
                 }
             }
             val card: @Composable (Note, Shape, Boolean, Modifier) -> Unit = { note, shape, small, modifier ->
@@ -130,6 +131,24 @@ fun NotesScreen(app: AppState, place: Place) {
     menu?.let { FolderSheet(app, it) { menu = null } }
     if (newFolder) NewFolderSheet(app, (place as Place.InFolder).id) { newFolder = false }
     if (clearing) Confirm(stringResource(R.string.trash_clear_confirm), null, stringResource(R.string.delete_forever), { clearing = false }) { store.deleteForever(notes) }
+}
+
+/** A folder in a folder. It has a frame and no card, so that it is not taken for a note. */
+@Composable
+private fun FolderButton(folder: Folder, count: Int, locked: Boolean, onLong: () -> Unit, onClick: () -> Unit) {
+    val c = LocalColors.current
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.clip(shape).border(1.dp, c.accent.copy(alpha = .45f), shape)
+            .combinedClickable(role = Role.Button, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong() }, onClick = onClick)
+            .heightIn(min = 48.dp).padding(horizontal = 14.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Glyph(folderIcon(folder.icon), null, c.accent, 20.dp)
+        Text(folder.name, Modifier.weight(1f, fill = false), c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (locked) Glyph(R.drawable.ic_lock, stringResource(R.string.folder_locked), c.muted, 16.dp) else Text("$count", color = c.muted, fontSize = 15.sp)
+    }
 }
 
 /**
@@ -233,7 +252,7 @@ private const val TASKS_SHOWN = 3
 
 /** What a list shows of a note. `words` are those searched for. */
 @Composable
-fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, below: (@Composable () -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val contents = remember(note, words) { contentsOf(note, words) }
@@ -283,6 +302,7 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
             if (showFolder && note.archived) Chip(R.drawable.ic_archive, stringResource(R.string.archive), c.muted, c.field)
             for (label in labels) Chip(R.drawable.ic_tag, label.name, c.labelText(label.color), labelColor(label.color).copy(alpha = .16f))
         }
+        below?.invoke()
         if (small) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(date, Modifier.weight(1f), c.muted, fontSize = 13.sp)
             FileCount(others)
@@ -316,7 +336,7 @@ fun Thumbnail(app: AppState, pictures: List<Attachment>, modifier: Modifier) {
     val c = LocalColors.current
     val first = pictures.first()
     val picture by produceState(thumbnails[first.id], first.id, app.store.fetched) {
-        if (value == null) value = withContext(reading) { readPicture(app.store.fileOf(first), 480) }?.also { thumbnails.put(first.id, it) }
+        if (value == null) value = withContext(reading) { readPicture(app.store.shownFile(first), 480) }?.also { thumbnails.put(first.id, it) }
     }
     Box(modifier.background(c.field), Alignment.Center) {
         val shown = picture

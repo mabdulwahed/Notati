@@ -3,4 +3,6 @@
     <files-path name="files" path="files/" />
     <!-- Where the camera app puts a picture until it is copied into its note -->
     <cache-path name="camera" path="camera/" />
+    <!-- Notes on their way to other apps as PDFs -->
+    <cache-path name="share" path="share/" />
 </paths>

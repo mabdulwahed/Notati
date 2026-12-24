@@ -1,5 +1,6 @@
 package io.github.mabdulwahed.notati
 
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import io.github.mabdulwahed.notati.data.Microphone
@@ -13,14 +14,18 @@ import androidx.room.Room
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.NotesDatabase
 import io.github.mabdulwahed.notati.data.Loaded
+import io.github.mabdulwahed.notati.data.PdfTexts
 import io.github.mabdulwahed.notati.data.Previews
+import io.github.mabdulwahed.notati.data.textOf
 import io.github.mabdulwahed.notati.data.download
 import io.github.mabdulwahed.notati.data.Store
 import io.github.mabdulwahed.notati.data.newKey
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.write
 import io.github.mabdulwahed.notati.sync.*
+import io.github.mabdulwahed.notati.ui.Lock
 import io.github.mabdulwahed.notati.ui.Prefs
+import io.github.mabdulwahed.notati.ui.askPhone
 import io.github.mabdulwahed.notati.ui.inAppLanguage
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -39,6 +44,11 @@ class App : Application() {
         }
     }
     val player by lazy { Player(this) }
+    /** Reads the pages of a PDF. Tests put another in its place. */
+    internal var readPdf: (File) -> List<String> = ::textOf
+    val pdfs by lazy { PdfTexts(store, MainScope()) { readPdf(it) } }
+    internal var askPhone: (Activity, String, (Boolean) -> Unit) -> Unit = ::askPhone
+    val lock by lazy { Lock(prefs) { activity, title, done -> askPhone(activity, title, done) } }
     private val network by lazy { PhoneNetwork(this) }
     /** Lets the page of an open note store what was just written in it. */
     var beforeNoteChanges: (String) -> Unit = {}
@@ -46,7 +56,7 @@ class App : Application() {
     internal var drive: (Account) -> Drive = { OneDrive(it) }
     val sync by lazy {
         val account = Account(getSharedPreferences("auth", MODE_PRIVATE))
-        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }) {
+        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }, { prefs.keepUnder.takeIf { it > 0 }?.let { it * 1024L * 1024 } }) {
             Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }) { title ->
                 inAppLanguage(prefs.english).getString(R.string.conflict_copy, title).trim()
             }

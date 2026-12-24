@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import android.app.Activity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -145,14 +147,17 @@ private fun LabelRow(label: Label, on: Boolean, onToggle: () -> Unit) {
     }
 }
 
-private enum class Step { MENU, RENAME, LOOK, SUBFOLDER, ARRANGE, DELETE }
+private enum class Step { MENU, RENAME, LOOK, SUBFOLDER, MOVE, ARRANGE, DELETE }
 
 /** Everything that can be done to a folder. */
 @Composable
 fun FolderSheet(app: AppState, folder: Folder, onClose: () -> Unit) {
+    val context = LocalContext.current
     val c = LocalColors.current
     var step by remember { mutableStateOf(Step.MENU) }
     val siblings = remember { childrenOf(app.store.folders).values.first { list -> list.any { it.id == folder.id } } }
+    val room = remember { roomFor(folder, app.store.folders) }
+    val up = remember { ancestors(folder.id, app.store.folders).lastOrNull()?.id }
     when (step) {
         Step.SUBFOLDER -> NewFolderSheet(app, folder.id, onClose)
         Step.DELETE -> Confirm(stringResource(R.string.delete_folder, folder.name), stringResource(R.string.delete_folder_hint, app.inboxName), stringResource(R.string.delete), onClose) { app.store.delete(folder) }
@@ -160,16 +165,45 @@ fun FolderSheet(app: AppState, folder: Folder, onClose: () -> Unit) {
             NameForm(stringResource(R.string.folder_name), stringResource(R.string.save), folder.name, { taken(app, it, folder.parentId, folder.id) }, { app.store.save(folder.copy(name = it)); onClose() })
         }
         Step.LOOK -> Sheet(stringResource(R.string.change_icon), onClose) { IconGrid(folder.icon) { app.store.save(folder.copy(icon = it)); onClose() } }
+        Step.MOVE -> MoveFolderSheet(app, folder, room, onClose)
         Step.ARRANGE -> Sheet(stringResource(R.string.arrange), onClose) { Arrange(app, siblings) }
         Step.MENU -> Sheet(folder.name, onClose) {
             CardColumn {
                 MenuRow(R.drawable.ic_pencil, stringResource(R.string.rename)) { step = Step.RENAME }
                 MenuRow(folderIcon(folder.icon), stringResource(R.string.change_icon)) { step = Step.LOOK }
                 MenuRow(R.drawable.ic_folder_plus, stringResource(R.string.new_subfolder)) { step = Step.SUBFOLDER }
+                if (up != null || room.isNotEmpty()) MenuRow(R.drawable.ic_folder_input, stringResource(R.string.move_to)) { step = Step.MOVE }
+                val locked = folder.id in app.prefs.lockedFolders
+                // One in a locked folder is locked with it.
+                if (locked || folder.id !in app.lock.locked(app.store.folders)) MenuRow(if (locked) R.drawable.ic_lock_open else R.drawable.ic_lock, stringResource(if (locked) R.string.unlock_folder else R.string.lock_folder)) {
+                    if (!locked && !context.hasScreenLock()) context.toast(R.string.no_screen_lock)
+                    else app.lock.ask(context as Activity, folder.name) { app.lock.lock(folder, !locked); if (!locked) app.lock.close(); context.toast(if (locked) R.string.folder_unlocked else R.string.folder_now_locked) }
+                    onClose()
+                }
                 if (siblings.size > 1) MenuRow(R.drawable.ic_arrow_up_down, stringResource(R.string.arrange)) { step = Step.ARRANGE }
                 MenuRow(R.drawable.ic_trash_2, stringResource(R.string.delete), c.red) { step = Step.DELETE }
             }
         }
+    }
+}
+
+/** The folder goes under another, or stands on its own. Where one of its name already is, it cannot go. */
+@Composable
+private fun MoveFolderSheet(app: AppState, folder: Folder, room: List<Branch>, onClose: () -> Unit) = Sheet(stringResource(R.string.move_folder, folder.name), onClose) {
+    val c = LocalColors.current
+    val now = remember { ancestors(folder.id, app.store.folders).lastOrNull()?.id }
+    @Composable
+    fun Place(icon: Int, name: String, id: String?, depth: Int = 0) {
+        val taken = id != now && taken(app, folder.name, id, folder.id)
+        PickRow(icon, name, id == now, depth, hint = if (taken) stringResource(R.string.name_taken) else null, enabled = !taken) {
+            if (id != now) app.store.move(folder, id)
+            if (id != null && id in app.prefs.folded) app.prefs.toggleFolded(id) // show where it went
+            onClose()
+        }
+    }
+    Column(Modifier.clip(RoundedCornerShape(18.dp)).background(c.card).verticalScroll(rememberScrollState())) {
+        Place(R.drawable.ic_house, stringResource(R.string.no_parent), null)
+        for ((f, depth) in room) Place(folderIcon(f.icon), f.name, f.id, depth)
     }
 }
 
@@ -271,11 +305,14 @@ fun FolderPicker(app: AppState, title: String, now: Set<String?>, onClose: () ->
 }
 
 @Composable
-fun PickRow(icon: Int?, text: String, on: Boolean, depth: Int = 0, tint: Color = LocalColors.current.accent, onClick: () -> Unit) {
+fun PickRow(icon: Int?, text: String, on: Boolean, depth: Int = 0, tint: Color = LocalColors.current.accent, hint: String? = null, enabled: Boolean = true, role: Role = Role.RadioButton, onClick: () -> Unit) {
     val c = LocalColors.current
-    Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, onClick = onClick).heightIn(min = 52.dp).padding(start = (16 + 24 * minOf(depth, 6)).dp, end = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().selectable(on, enabled, role, onClick = onClick).heightIn(min = 52.dp).padding(start = (16 + 24 * minOf(depth, 6)).dp, end = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         if (icon != null) Glyph(icon, null, tint, 22.dp)
-        Text(text, Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(text, color = if (enabled) c.text else c.muted, fontSize = 17.sp, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hint != null) Text(hint, color = c.muted, fontSize = 14.sp)
+        }
         if (on) Glyph(R.drawable.ic_check, null, c.accent, 22.dp)
     }
 }

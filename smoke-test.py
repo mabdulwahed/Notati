@@ -62,6 +62,22 @@ def tap(text, seconds=40):
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
 
 
+def scroll_to(text):
+    """Moves the page up until the text shows, clear of the bottom edge."""
+    for _ in range(12):
+        if any(text in t and box[3] < 2200 for t, box in screen()):
+            return
+        adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
+        time.sleep(1)
+
+
+def tap_save():
+    """The button of the window for shared things, whose title starts with the same word."""
+    wait_for('حفظ في نوتاتي')
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+
+
 def key(*names):
     for name in names:
         adb('shell', 'input', 'keyevent', name)
@@ -106,6 +122,7 @@ def run(apk):
     key('ENTER')
     tap('smokefolder')
     tap('ملاحظة جديدة')
+    tap('إظهار شريط الأدوات')  # it stays from here on
     time.sleep(2)
     write('smoketest')
     key('ENTER')
@@ -149,8 +166,7 @@ def run(apk):
     tap('الإعدادات')
     tap('Inter + IBM Plex Sans Arabic')
     shot('8-font')
-    height = int(re.findall(r'\d+', adb('shell', 'wm', 'size'))[-1])
-    adb('shell', 'input', 'swipe', str(width // 2), str(int(height * .85)), str(width // 2), str(int(height * .2)), '400')
+    scroll_to('حفظ نسخة احتياطية')
     time.sleep(1)
     tap('حفظ نسخة احتياطية')
     time.sleep(3)
@@ -161,6 +177,7 @@ def run(apk):
     tap('حسناً')
     backup()
     adb('push', f'{OUT}/notati-backup.zip', '/sdcard/Download/notati-backup.zip')
+    scroll_to('فتح نسخة احتياطية')
     tap('فتح نسخة احتياطية')
     time.sleep(3)
     shot('10-picker')
@@ -184,8 +201,7 @@ def run(apk):
     wait_for('حفظ في نوتاتي')
     tap('smokefolder')
     shot('11-share')
-    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
-    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap_save()
     launch()
     wait_for('sharedpage')
     # The page's own title, read from the web. The network is no part of the test.
@@ -256,6 +272,28 @@ def run(apk):
     time.sleep(2)
     shot('14-drawn')
 
+    # In a note of its own, a pen on the drawing goes on with it, where Android would write letters in the note.
+    key('BACK')
+    tap('ملاحظة جديدة')
+    tap('رسم')
+    wait_for('ممحاة')
+    for line in ((200, 700, 850, 1000), (850, 700, 200, 1000)):
+        adb('shell', 'input', 'swipe', *map(str, line), '400')
+    tap('تم')
+    wait_for('الكلمات: 0')
+    time.sleep(2)
+    shot('14-drawn-alone')
+    adb('shell', 'input', 'stylus', 'swipe', '400', '760', '700', '840', '300')
+    wait_for('ممحاة')
+    tap('تم')
+    wait_for('الكلمات: 0')
+
+    # Sharing a note makes a PDF of it.
+    tap('مشاركة')
+    wait_for('.pdf')
+    shot('14-share-pdf')
+    key('BACK')
+
     # The page of all files, and the app in English.
     for _ in range(5):
         if any('الإعدادات' in t for t, _ in screen()):
@@ -275,6 +313,59 @@ def run(apk):
     tap('Settings')
     tap('العربية')
     wait_for('المظهر')
+
+    # A note made into a PDF, shared back into the app, and found by a word that only the PDF has.
+    key('BACK')
+    tap('ملاحظة جديدة')
+    write('zebra')
+    key('ENTER')
+    write('offer giraffe')
+    tap('مشاركة')
+    tap('Notati')
+    tap_save()
+    time.sleep(2)
+    for _ in range(4):
+        if any('بحث في الملاحظات' in t for t, _ in screen()):
+            break
+        key('BACK')
+    tap('بحث في الملاحظات')
+    write('giraffe')
+    wait_for('صفحة 1')
+    shot('16-search-pdf')
+
+    # The buttons for the home screen
+    key('HOME')
+    adb('shell', 'am', 'start', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity', '-a', f'{APP}.DRAW')
+    wait_for('ممحاة')
+    tap('تم')
+    key('BACK')
+
+    # The lock, with the code of the phone in place of a finger
+    adb('shell', 'locksettings', 'set-pin', '1234')
+    tap('الإعدادات')
+    scroll_to('قفل التطبيق')
+    tap('قفل التطبيق')
+    time.sleep(3)
+    shot('17-ask')
+    write('1234')
+    key('ENTER')
+    time.sleep(2)
+    adb('shell', 'am', 'force-stop', APP)
+    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity')
+    time.sleep(3)
+    shot('18-locked')
+    # The phone's own window for the code is over the page. The first press may only close the keyboard.
+    for _ in range(4):
+        if any('فتح القفل' in t for t, _ in screen()):
+            break
+        key('BACK')
+    tap('فتح القفل')
+    time.sleep(3)
+    write('1234')
+    key('ENTER')
+    wait_for('مجلداتي')
+    adb('shell', 'locksettings', 'clear', '--old', '1234')
+
     log = adb('logcat', '-d')
     assert f'Process: {APP}' not in log, 'the app crashed'
     assert f'ANR in {APP}' not in log, 'the app stopped responding'

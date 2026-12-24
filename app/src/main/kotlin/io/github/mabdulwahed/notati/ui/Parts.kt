@@ -48,13 +48,13 @@ import java.util.Locale
 fun Glyph(@DrawableRes icon: Int, label: String?, tint: Color, size: Dp = 24.dp) = Icon(painterResource(icon), label, Modifier.size(size), tint)
 
 @Composable
-fun GlyphButton(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, on: Boolean = false, enabled: Boolean = true, tint: Color = LocalColors.current.accent, onClick: () -> Unit) {
+fun GlyphButton(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, on: Boolean = false, enabled: Boolean = true, tint: Color = LocalColors.current.accent, glyph: Dp = 24.dp, onClick: () -> Unit) {
     val c = LocalColors.current
     Box(
         modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(if (on) c.soft else Color.Transparent)
             .selectable(on, enabled, Role.Button, onClick = onClick),
         Alignment.Center,
-    ) { Glyph(icon, label, if (!enabled) c.muted.copy(alpha = .4f) else if (on) c.accent else tint) }
+    ) { Glyph(icon, label, if (!enabled) c.muted.copy(alpha = .4f) else if (on) c.accent else tint, glyph) }
 }
 
 /** One row of a group that looks like a single card. */
@@ -137,6 +137,9 @@ fun onwards() = if (LocalLayoutDirection.current == LayoutDirection.Rtl) R.drawa
 fun backwards() = if (LocalLayoutDirection.current == LayoutDirection.Rtl) R.drawable.ic_chevron_right else R.drawable.ic_chevron_left
 
 /** `short` is for lists: the time today, then yesterday, the day of the week, and the date. */
+/** "25 December". */
+fun dayText(context: Context, day: LocalDate): String = day.format(DateTimeFormatter.ofPattern("d MMMM", if (context.resources.getBoolean(R.bool.rtl)) arabic else Locale.ENGLISH))
+
 fun dateText(context: Context, iso: String, short: Boolean): String {
     val at = runCatching { Instant.parse(iso) }.getOrNull()?.atZone(ZoneId.systemDefault()) ?: return ""
     val locale = if (context.resources.getBoolean(R.bool.rtl)) arabic else Locale.ENGLISH

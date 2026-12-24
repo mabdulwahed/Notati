@@ -1,6 +1,8 @@
 package io.github.mabdulwahed.notati.data
 
 import android.content.ContentResolver
+import android.graphics.Bitmap
+import io.github.mabdulwahed.notati.ui.readPicture
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -139,6 +141,17 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         return true
     }
 
+    /** What was in the note before, newest first. */
+    fun versions(id: String): Deferred<List<Version>> = write(report = false) { records.versions(id) }
+
+    /** Puts the text of an earlier version in the note. The one it takes the place of is kept among the versions. */
+    fun restore(version: Version) {
+        val old = note(version.noteId) ?: return
+        write { keepVersion(old) }
+        save(old.copy(title = version.title, body = version.body, text = version.text))
+        arrivals[old.id] = (arrivals[old.id] ?: 0) + 1
+    }
+
     // ---- Folders and labels ----
 
     fun save(folder: Folder) = saveFolders(listOf(folder))
@@ -171,6 +184,9 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         save(notes.filter { it.folderId == folder.id }.map { it.copy(folderId = up) }, touch = false)
     }
 
+    /** Moves the folder with all that is in it, to the top without a parent. It comes after those arranged by hand there. */
+    fun move(folder: Folder, parentId: String?) = save(folder.copy(parentId = parentId, order = null))
+
     /** Puts the folders under one parent in this order. */
     fun arrange(order: List<Folder>) = saveFolders(order.mapIndexed { i, f -> f.copy(order = i) }.filter { f -> order.first { it.id == f.id }.order != f.order })
 
@@ -189,6 +205,29 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     // ---- Attachments ----
 
     fun fileOf(att: Attachment) = File(folder, "files/${safeName(att.id)}/${safeName(att.name)}")
+    /** A small copy of a picture whose file was removed from the phone. Both it and the note of the removal lie beside where the file was. */
+    private fun smallOf(att: Attachment) = File(fileOf(att).parentFile!!, ".small")
+    private fun freedMark(att: Attachment) = File(fileOf(att).parentFile!!, ".freed")
+
+    /** What there is here to show of a picture. */
+    fun shownFile(att: Attachment) = fileOf(att).let { file -> if (file.exists()) file else smallOf(att).takeIf { it.exists() } ?: file }
+
+    /** Whether the file was removed to make room, so that it comes back only when it is wanted. */
+    fun isFreed(att: Attachment) = freedMark(att).exists()
+
+    /** Removes the file from the phone. The caller has made sure that OneDrive has it. Not for the main thread. */
+    internal fun free(att: Attachment) {
+        if (att.isPicture) runCatching { readPicture(fileOf(att), 480)?.let { small -> smallOf(att).outputStream().use { small.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it) } } }
+        check(freedMark(att).createNewFile() || freedMark(att).exists())
+        fileOf(att).delete()
+    }
+
+    /** The file is here again. */
+    internal fun brought(att: Attachment) { freedMark(att).delete(); smallOf(att).delete() }
+
+    /** The day a file was last opened decides when a large one may go. */
+    fun used(att: Attachment) { fileOf(att).setLastModified(System.currentTimeMillis()) }
+
     private fun safeName(name: String) = name.replace(Regex("""[\\/:*?"<>|%#\u0000-\u001f]"""), "_").trimStart('.').takeLast(80).ifEmpty { "file" }
 
     /** Copies a picked file into the app. Not for the main thread. */

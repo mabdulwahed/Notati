@@ -128,8 +128,68 @@ class NoteEditTextTest {
     private fun idle() { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); layout() }
     private fun sites() = view.text.getSpans(0, view.text.length, SiteSpan::class.java).sortedBy { view.text.getSpanStart(it) }.map { it.site }
 
+    /** The window has another width than the one the tests give the view, and what is as wide as the view is made again after each change of it. */
+    private fun settled() { idle(); view.refresh(); layout(); check() }
+    private fun cards() = view.text.getSpans(0, view.text.length, CardSpan::class.java)
+
+    @Test fun `an address alone on its line is a card that opens and has a menu`() {
+        load("<p>قبل</p><p>https://a.org/x </p><ul><li><p>https://b.org</p></li></ul><p>في https://c.org جملة</p><h2>https://d.org</h2>")
+        view.setSelection(0); settled()
+        assertEquals(2, cards().size)
+        assertEquals(listOf("c.org", "d.org"), sites())
+        val x = view.width / 2f
+        var opened = ""
+        view.onOpenLink = { opened = it }
+        tap(x, middleOf(1)); assertEquals("https://a.org/x", opened)
+        var held: Mark? = null
+        view.onHoldLink = { held = it }
+        view.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, x, middleOf(1), 0))
+        assertTrue(view.performLongClick())
+        assertEquals("https://a.org/x", held?.href)
+        opened = ""
+        view.dispatchTouchEvent(MotionEvent.obtain(0, 900, MotionEvent.ACTION_UP, x, middleOf(1), 0))
+        assertEquals("", opened)
+
+        // The title that arrives changes the card and not its height.
+        val height = view.layout.height
+        view.previewOf = { if (it == "https://a.org/x") LinkPreview("A title", null) else null }
+        settled()
+        assertEquals(listOf("A title"), cards().mapNotNull { it.preview?.title })
+        assertEquals(height, view.layout.height)
+
+        // At the cursor it is an address that can be changed.
+        view.setSelection(view.doc.endOf(1)); settled()
+        assertEquals(1, cards().size)
+        view.setSelection(0); settled()
+        assertEquals(2, cards().size)
+
+        view.change { d, _, _ -> d.showLinkAsText(1, true) }; settled()
+        assertEquals(1, cards().size)
+        assertEquals(listOf("a.org", "c.org", "d.org"), sites())
+        val written = view.doc.write().html
+        assertTrue(written, "data-link=\"text\"" in written)
+        load(written); view.setSelection(0); settled()
+        assertEquals("kept with the note", 1, cards().size)
+    }
+
+    @Test fun `taking a link out`() {
+        fun out(html: String, line: Int, cursor: Int): Pair<String, Int> {
+            val doc = parseHtml(html)
+            val link = (doc.marks + doc.addresses).first { doc.lineAt(it.start) == line }
+            return doc.withoutLink(link, cursor, cursor).let { it.doc.text to it.start }
+        }
+        assertEquals("a\nb" to 2, out("<p>a</p><p>https://a.org</p><p>b</p>", 1, 16))
+        assertEquals("b" to 0, out("<p>https://a.org</p><p>b</p>", 0, 5))
+        assertEquals("" to 0, out("<p>https://a.org</p>", 0, 13))
+        assertEquals("في جملة" to 7, out("<p>في https://c.org جملة</p>", 0, 21))
+        assertEquals("في هذا" to 2, out("<p>في <a href=\"https://c.org\">هذا</a></p>", 0, 2))
+        // The rest of a paragraph does not join the one before.
+        val rest = parseHtml("<p>a</p><p>https://a.org<br>b</p>").let { it.withoutLink(it.addresses.single(), 0, 0).doc }
+        assertEquals("<p dir=\"auto\">a</p><p dir=\"auto\">b</p>", rest.write().html)
+    }
+
     @Test fun `an address is shown as its site until the cursor is at it`() {
-        load("<p>قبل</p><p>${address.replace("&", "&amp;")}</p><p>اقرأ <a href=\"https://a.org/x\">https://a.org/x</a> ثم <a href=\"https://b.org\">هذا</a></p><p>بعد</p>")
+        load("<p>قبل</p><p data-link=\"text\">${address.replace("&", "&amp;")}</p><p>اقرأ <a href=\"https://a.org/x\">https://a.org/x</a> ثم <a href=\"https://b.org\">هذا</a></p><p>بعد</p>")
         view.setSelection(0); idle(); check()
         assertEquals(listOf("example.com", "a.org"), sites())
         assertEquals("one row each", 4, view.layout.lineCount - 1)

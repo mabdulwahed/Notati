@@ -34,6 +34,8 @@ data class Line(
     val joined: Boolean = false,
     /** Places of files in the web version's text, just before this line. The app lists files under the note, and keeps the places. */
     val hidden: List<Hidden> = emptyList(),
+    /** On the first line of a paragraph: a link that is alone on a line of it stays a word, and is not shown as a card. */
+    val linkAsText: Boolean = false,
 ) {
     val isAtom get() = kind == Kind.RULE || kind == Kind.ATTACHMENT
     val item get() = path.lastOrNull { it is Item } as Item?
@@ -61,6 +63,16 @@ data class Doc(
     val addresses: List<Mark> by lazy { findAddresses() }
     /** Links whose text is the address itself. */
     val bareLinks: List<Mark> by lazy { addresses + marks.filter { it.style == Style.LINK && isAddress(text.substring(it.start, it.end)) } }
+
+    /** The web address that is all there is on a line of a paragraph. */
+    fun loneLink(line: Int): Mark? {
+        if (lines[line].kind != Kind.PARAGRAPH) return null
+        val (from, to) = startOf(line) to endOf(line)
+        return bareLinks.find { it.start >= from && it.end <= to && text.substring(from, it.start).isBlank() && text.substring(it.end, to).isBlank() }
+    }
+
+    /** The web address that is shown as a card in the place of a line. */
+    fun cardOf(line: Int): Mark? = if (lines[blockOf(line).first].linkAsText || isFolded(line)) null else loneLink(line)
 
     init { check(text.count { it == '\n' } + 1 == lines.size) { "${lines.size} lines do not fit the text" } }
 

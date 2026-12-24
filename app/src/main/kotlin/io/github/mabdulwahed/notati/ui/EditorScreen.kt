@@ -10,6 +10,7 @@ import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -78,11 +79,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mabdulwahed.notati.data.Attachment
+import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Note
-import io.github.mabdulwahed.notati.data.linksOf
+import io.github.mabdulwahed.notati.data.Preview
+import io.github.mabdulwahed.notati.data.linkOf
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.editor.EditorState
+import io.github.mabdulwahed.notati.editor.LinkPreview
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.CoroutineScope
@@ -122,6 +127,12 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private val density = context.resources.displayMetrics.density
     private val loading = HashSet<String>()
 
+    /** The cards that links have in the text, by the keys of their pages. */
+    private val previews = HashMap<String, LinkPreview>()
+
+    /** Small copies, until the pictures come from OneDrive. */
+    private val small = HashMap<String, Bitmap>()
+
     val title = EditText(context)
     val body = NoteEditText(context, colors.editor, look)
     val view = ScrollView(context)
@@ -156,6 +167,9 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             onState = { this@OpenNote.state = it }
             onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
             onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> if (att.isDrawing && !this@OpenNote.readOnly) onDraw(att) else context.openFile(store, att) } }
+            drawable = { id -> !this@OpenNote.readOnly && attachments.any { it.id == id && it.isDrawing } }
+            onHoldLink = { this@OpenNote.onHoldLink(it) }
+            previewOf = { href -> linkOf(href)?.let { this@OpenNote.previews[it.key] } }
             onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
             load(parseHtml(note.body, ::inText))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
@@ -167,7 +181,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(18), dp(12), dp(18), dp(24))
+            setPadding(dp(18), 0, dp(18), dp(24))
             // Focus rests here, so opening a note does not bring up the keyboard.
             isFocusableInTouchMode = true
             // A tap on the empty part of the page writes at the end.
@@ -176,7 +190,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Links(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Pages(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
@@ -185,13 +199,19 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private fun sizeTitle(s: CharSequence) = title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * (if (rtlOf(s)) look.arabic else look.english) / 100)
     private fun inText(id: String) = attachments.any { it.id == id && it.isPicture }
 
+    /** Asks for what was written here before. */
+    var onVersions: () -> Unit = {}
+
     @Composable
     private fun Meta() {
         val c = LocalColors.current
         val words = remember(doc) { doc.text.replace(ATOM, ' ').split(Regex("\\s+")).count { it.isNotEmpty() } }
         val letters = remember(doc) { doc.text.count { it != '\n' && it != ATOM } }
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.last_edit, dateText(LocalContext.current, app.current(id)?.updatedAt ?: "", false)), color = c.muted, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.versions), role = Role.Button) { onVersions() }.heightIn(min = 48.dp).padding(end = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_history, null, c.accent, 16.dp)
+                Text(stringResource(R.string.last_edit, dateText(LocalContext.current, app.current(id)?.updatedAt ?: "", false)), color = c.muted, fontSize = 13.sp)
+            }
             Text(stringResource(R.string.counts, "$words", "$letters"), color = c.muted, fontSize = 13.sp)
         }
     }
@@ -217,14 +237,24 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
     }
 
-    /** The pages the text leads to. */
+    /** Finds out what the pages say whose links are shown as cards. */
     @Composable
-    private fun Links() {
-        val links = remember(doc) { linksOf(doc) }
-        if (links.isEmpty()) return
+    private fun Pages() {
+        val links = remember(doc) { doc.lines.indices.mapNotNull { doc.cardOf(it) }.mapNotNull { linkOf(it.href!!) }.distinctBy { it.key } }
         LaunchedEffect(links) { if (writing) delay(2000); app.previews.want(links) } // an address may still be being typed
-        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) { for (l in links) LinkCard(l, app.previews[l]) { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(l.url))) } }
+        for (link in links) key(link.key) { app.previews[link]?.let { page -> LaunchedEffect(page) { show(link, page) } } }
     }
+
+    private suspend fun show(link: Link, page: Preview) {
+        val picture = page.picture?.let { withContext(Dispatchers.IO) { readPicture(it, 480) } }
+        previews[link.key] = LinkPreview(page.title, picture)
+        body.refresh()
+    }
+
+    /** Asks for the menu of a link. */
+    var onHoldLink: (Mark) -> Unit = {}
+
+    fun shareLink(href: String) = context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, href), null))
 
     @Composable
     private fun Files() {
@@ -323,17 +353,24 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     fun close() { player.pause(); save(); store.deleteFiles(removed) }
 
-    private fun picture(id: String): Bitmap? {
+    internal fun picture(id: String): Bitmap? {
         cache[id]?.let { return it }
         val att = attachments.find { it.id == id } ?: return null
-        if (!loading.add(id)) return null // being read, or not readable
-        scope.launch {
-            val bitmap = withContext(Dispatchers.IO) { readPicture(store.fileOf(att), context.resources.displayMetrics.widthPixels) } ?: return@launch
-            cache.put(id, bitmap)
-            loading.remove(id)
-            body.pictureReady(id)
+        if (loading.add(id)) scope.launch { // otherwise it is being read, or not readable
+            val file = store.fileOf(att)
+            val (whole, bitmap) = withContext(Dispatchers.IO) {
+                if (file.exists()) store.used(att)
+                file.exists() to readPicture(store.shownFile(att), context.resources.displayMetrics.widthPixels)
+            }
+            if (bitmap != null) {
+                if (whole) { cache.put(id, bitmap); small -= id; loading.remove(id) } else small[id] = bitmap
+                body.pictureReady(id)
+            }
+            // Its coming is heard by `lookAgain`.
+            val sync = (context.applicationContext as App).sync
+            if (!whole && store.isFreed(att) && sync.has(att)) sync.bring(att) {}
         }
-        return null
+        return small[id]
     }
 
     /** An empty file for the camera app to write a picture to. */
@@ -344,7 +381,18 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     }
 
     /** A note that is still empty is only in memory, and the phone may close the app while its camera is open or while it records. */
-    private fun storeEmpty() { app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) } }
+    fun storeEmpty() { app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) } }
+
+    /** The paper that was scanned, as a PDF. */
+    fun attachScan(uri: Uri) = scope.launch {
+        val at = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT))
+        val file = File(context.cacheDir, "scan.pdf")
+        val att = withContext(Dispatchers.IO) { runCatching {
+            context.contentResolver.openInputStream(uri)!!.use { from -> file.outputStream().use { from.copyTo(it) } }
+            store.adopt(file, context.getString(R.string.scan_name, at) + ".pdf", "application/pdf")
+        }.getOrNull() }
+        if (att == null) context.toast(R.string.scan_failed) else add(att)
+    }
 
     fun attachFromCamera(file: File) = attach(listOf(context.uriFor(file))) { file.delete() }
 
@@ -362,15 +410,20 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
     }
 
+    private var sharing: Job? = null
     fun share() {
-        val text = listOf(title.text.toString(), doc.text.replace(ATOM.toString(), "")).filter { it.isNotBlank() }.joinToString("\n\n")
-        context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        if (sharing?.isActive == true) return
+        keyboard(false)
+        sharing = scope.launch { context.sharePdf(app, title.text.toString(), doc, attachments) }
     }
 
     fun keyboard(show: Boolean) {
         val keyboard = context.getSystemService(InputMethodManager::class.java)
         if (show) keyboard.showSoftInput(if (title.hasFocus()) title else body, 0) else keyboard.hideSoftInputFromWindow(view.windowToken, 0)
     }
+
+    /** The last line can be scrolled out from under the button that brings the tools back. */
+    fun makeRoomBelow(more: Boolean) = view.getChildAt(0).run { setPadding(paddingLeft, paddingTop, paddingRight, ((if (more) 80 else 24) * density).toInt()) }
 
     fun rest() { keyboard(false); (view.getChildAt(0)).requestFocus() }
 
@@ -409,7 +462,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private fun unfolded(html: String) = html.replace(Regex("(<details[^>]*) open=\"\""), "$1")
     private var saved = 0
 
-    companion object { private val cache = object : LruCache<String, Bitmap>(64 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 } }
+    companion object { internal val cache = object : LruCache<String, Bitmap>(64 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 } }
 }
 
 /** `behind` is the page the note was opened from. */
@@ -428,14 +481,19 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val gone = open == null || note == null
     LaunchedEffect(gone) { if (gone) app.back(me) }
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))
-    if (fresh) LaunchedEffect(Unit) { open.start() }
+    val begin = remember { app.begins(id) }
+    if (fresh && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
     var labels by remember { mutableStateOf(false) }
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
+    var versions by remember { mutableStateOf(false) }
+    SideEffect { open.onVersions = { panel = Panel.NONE; open.save(); open.keyboard(false); versions = true } }
     var held by remember { mutableStateOf<Attachment?>(null) }
     SideEffect { open.onHold = { held = it } }
+    var heldLink by remember(open) { mutableStateOf<Mark?>(null) }
+    SideEffect { open.onHoldLink = { heldLink = it }; open.body.heldLink = heldLink }
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
@@ -448,6 +506,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         try { camera.launch(context.uriFor(file)) } catch (e: ActivityNotFoundException) { context.toast(R.string.no_app) }
     }
 
+    val scan = rememberScanner { open.attachScan(it) }
     val recorder = (context.applicationContext as App).recorder
     val microphone = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
         if (allowed) open.record()
@@ -493,6 +552,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         storing = scope.launch { keeping.withLock { if (strokes !== kept) { drawn = now.putDrawing(drawn, strokes); kept = strokes } } }
     }
     SideEffect { open.onDraw = ::draw }
+    LaunchedEffect(Unit) {
+        when (begin) {
+            Wish.DRAW -> draw(null)
+            Wish.RECORD -> if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO)
+            Wish.SCAN -> { open.storeEmpty(); scan() }
+            else -> Unit
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepDrawing() }
     if (!note.trashed && app.prefs.penOpens) PenPulled { out -> if (out) draw(null) else if (sketch?.strokes?.isEmpty() == true && drawn == null) sketch = null }
     LaunchedEffect(open, app.store.fetched) { open.lookAgain() }
@@ -510,6 +577,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     fun toggle(to: Panel) {
         panel = if (panel == to) Panel.NONE else to
         open.keyboard(panel == Panel.NONE)
+    }
+    // Without the keyboard nothing is written, so the cursor goes with it. It may only be away for another keyboard to come.
+    @OptIn(ExperimentalLayoutApi::class)
+    val keyboard = WindowInsets.isImeVisible
+    var hadKeyboard by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboard) {
+        if (hadKeyboard && !keyboard && panel == Panel.NONE && !link) { delay(500); open.rest() }
+        hadKeyboard = keyboard
     }
     BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else leave() }
 
@@ -536,7 +611,6 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     leave()
                 }
             }
-            if (open.writing && !note.trashed) TextButton({ panel = Panel.NONE; open.rest() }) { Text(stringResource(R.string.done), color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
         HorizontalDivider(color = c.line)
         Box(Modifier.weight(1f).clipToBounds()) {
@@ -545,37 +619,56 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     @SuppressLint("ClickableViewAccessibility")
                     val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
                     open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
+                    open.makeRoomBelow(app.prefs.toolsAway)
                 })
             }
+            if (app.prefs.toolsAway && !note.trashed) GlyphButton(
+                R.drawable.ic_type, stringResource(R.string.tools_back), Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f)),
+                tint = c.text, glyph = 22.dp,
+            ) { app.prefs.putToolsAway(false) }
         }
         if (!note.trashed) {
             if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
             if (panel == Panel.ATTACH) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ::takePicture,
+                { panel = Panel.NONE; open.storeEmpty(); scan() },
                 { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
             )
-            HorizontalDivider(color = c.line)
-            if (recorder.noteId == id) { RecordingBar(recorder, open::endRecording); HorizontalDivider(color = c.line) }
-            Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
-                val s = open.state
-                val body = open.body
-                val fit = Modifier.weight(1f, fill = false) // narrower than usual where eight do not fit
-                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), fit, on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
-                GlyphButton(R.drawable.ic_signature, stringResource(R.string.draw), fit, tint = c.text) { draw(null) }
-                GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), fit, on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
-                GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), fit, on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
-                GlyphButton(R.drawable.ic_italic, stringResource(R.string.italic), fit, on = Style.ITALIC in s.styles, tint = c.text) { body.start(); body.toggle(Style.ITALIC) }
-                GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), fit, on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
-                GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), fit, on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
-                GlyphButton(R.drawable.ic_type, stringResource(R.string.format), fit, on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }
+            if (recorder.noteId == id) { HorizontalDivider(color = c.line); RecordingBar(recorder, open::endRecording) }
+            if (app.prefs.toolsAway) Spacer(Modifier.navigationBarsPadding())
+            else {
+                HorizontalDivider(color = c.line)
+                Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(horizontal = 4.dp), Arrangement.SpaceAround) {
+                    val s = open.state
+                    val body = open.body
+                    @Composable
+                    fun RowScope.Tool(icon: Int, name: Int, on: Boolean = false, tint: Color = c.text, onClick: () -> Unit) =
+                        GlyphButton(icon, stringResource(name), Modifier.weight(1f, fill = false), on, tint = tint, glyph = 22.dp, onClick = onClick)
+                    Tool(R.drawable.ic_paperclip, R.string.attach, panel == Panel.ATTACH, c.accent) { toggle(Panel.ATTACH) }
+                    Tool(R.drawable.ic_signature, R.string.draw) { draw(null) }
+                    Tool(R.drawable.ic_list_checks, R.string.tasks, s.list == ListKind.TASKS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
+                    Tool(R.drawable.ic_bold, R.string.bold, Style.BOLD in s.styles) { body.start(); body.toggle(Style.BOLD) }
+                    Tool(R.drawable.ic_italic, R.string.italic, Style.ITALIC in s.styles) { body.start(); body.toggle(Style.ITALIC) }
+                    Tool(R.drawable.ic_heading, R.string.heading, s.heading > 0) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
+                    Tool(R.drawable.ic_list, R.string.bullets, s.list == ListKind.BULLETS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
+                    Tool(R.drawable.ic_type, R.string.format, panel == Panel.FORMAT) { body.start(); toggle(Panel.FORMAT) }
+                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); app.prefs.putToolsAway(true) }
+                }
             }
         }
     }
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
+    if (versions) VersionsSheet(app, note, open::picture, { versions = false }) { version ->
+        versions = false
+        open.save()
+        app.store.restore(version)
+        context.toast(R.string.version_restored)
+    }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
     held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
+    heldLink?.let { LinkMenu(open, it, note.trashed) { heldLink = null } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false
@@ -617,13 +710,14 @@ private object Camera : TakePicture() {
 }
 
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
     val c = LocalColors.current
     Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
             for ((row, onClick) in listOf(
                 listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
                 listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
+                listOf(R.drawable.ic_scan_line, R.string.attach_scan, R.string.file_place) to onScan,
                 listOf(R.drawable.ic_mic, R.string.attach_record, R.string.file_place) to onRecord,
                 listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
             )) {
@@ -700,6 +794,35 @@ private fun RowScope.Piece(on: Boolean, onClick: () -> Unit, enabled: Boolean = 
 @Composable
 private fun RowScope.Tool(icon: Int, name: Int, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
     Piece(on, onClick, enabled) { Glyph(icon, stringResource(name), it, 22.dp) }
+
+@Composable
+private fun LinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val c = LocalColors.current
+    val doc = open.doc
+    val href = link.href!!
+    // What the menu was opened for may have changed under it.
+    val line = if (link.end <= doc.text.length) doc.lineAt(link.start) else return
+    val bare = link in doc.bareLinks
+    val divider = @Composable { HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+    Sheet(siteOf(href).ifEmpty { href }, onClose) {
+        CardColumn {
+            MenuRow(R.drawable.ic_globe, stringResource(R.string.link_open)) { onClose(); open.body.onOpenLink(href) }
+            divider()
+            MenuRow(R.drawable.ic_copy, stringResource(R.string.link_copy)) { onClose(); context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, href)) }
+            divider()
+            MenuRow(R.drawable.ic_share, stringResource(R.string.share)) { onClose(); open.shareLink(href) }
+            if (readOnly) return@CardColumn
+            divider()
+            if (doc.loneLink(line) == link) {
+                val card = doc.cardOf(line) == link
+                MenuRow(if (card) R.drawable.ic_type else R.drawable.ic_image, stringResource(if (card) R.string.link_as_text else R.string.link_as_card)) { onClose(); open.body.change { d, _, _ -> d.showLinkAsText(line, card) } }
+                divider()
+            }
+            MenuRow(R.drawable.ic_trash_2, stringResource(if (bare) R.string.link_delete else R.string.link_remove), c.red) { onClose(); open.body.edit { d, a, b -> d.withoutLink(link, a, b) } }
+        }
+    }
+}
 
 @Composable
 private fun LinkSheet(now: String?, onClose: () -> Unit, onSet: (String?) -> Unit) {

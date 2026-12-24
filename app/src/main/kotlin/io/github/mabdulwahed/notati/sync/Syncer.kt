@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.edit
 import io.github.mabdulwahed.notati.data.Attachment
+import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Store
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
@@ -29,7 +30,7 @@ enum class SyncState { SIGNED_OUT, SYNCED, SYNCING, OFFLINE, FAILED }
 /** Decides when to sync, and says how it stands. Used on the main thread. */
 class Syncer(
     private val account: Account, private val store: Store, private val prefs: SharedPreferences, private val network: Network, private val scope: CoroutineScope,
-    private val wifiOnly: () -> Boolean, private val engine: () -> Engine,
+    private val wifiOnly: () -> Boolean, private val keepUnder: () -> Long?, private val engine: () -> Engine,
 ) {
     var state by mutableStateOf(if (!account.signedIn) SyncState.SIGNED_OUT else if (network.online) SyncState.SYNCED else SyncState.OFFLINE)
         private set
@@ -109,6 +110,7 @@ class Syncer(
                     waiting = result.waiting
                 } while ((result.again || more) && ++rounds < 4)
                 last = Instant.now().toString(); prefs.edit { putString("last", last) }
+                keepUnder()?.let { worker.freeOld(it, System.currentTimeMillis() - UNUSED) }
                 state = SyncState.SYNCED; reason = ""
             } catch (e: IOException) { failed(e) } finally { sending = null }
         }
@@ -128,6 +130,26 @@ class Syncer(
     /** The network is there again. */
     fun connected() { if (state == SyncState.OFFLINE || waiting > 0) sync() }
 
+    /** Whether files are being removed from the phone. */
+    var freeing by mutableStateOf(false)
+        private set
+
+    fun removable(notes: List<Note>) = if (account.signedIn) worker.removable(notes) else emptyList()
+
+    /** Removes from the phone every file that OneDrive has. `done` hears how many bytes that made free, or null if it could not be asked. */
+    fun free(done: (Long?) -> Unit) {
+        if (freeing) return
+        freeing = true
+        scope.launch {
+            val bytes = try {
+                job?.join()
+                val notes = store.notes
+                worker.free(withContext(Dispatchers.IO) { worker.removable(notes) })
+            } catch (e: IOException) { Log.w("Syncer", "not freed", e); null } finally { freeing = false }
+            done(bytes)
+        }
+    }
+
     /** Whether a file that is not on the phone can be brought from OneDrive. */
     fun has(att: Attachment) = account.signedIn && att.driveItemId != null
 
@@ -139,4 +161,6 @@ class Syncer(
             done(here)
         }
     }
+
+    private companion object { const val UNUSED = 30L * 24 * 60 * 60 * 1000 }
 }

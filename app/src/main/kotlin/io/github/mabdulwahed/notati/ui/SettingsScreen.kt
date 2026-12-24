@@ -1,5 +1,8 @@
 package io.github.mabdulwahed.notati.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import android.widget.Toast
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -17,6 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import io.github.mabdulwahed.notati.data.flatten
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +58,7 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
             BackButton(stringResource(R.string.app_title)) { app.back(Screen.Settings) }
         }
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.settings), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.settings), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
 
             AccountCard(app)
 
@@ -91,6 +100,8 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 CardColumn { SwitchRow(R.drawable.ic_pen_line, stringResource(R.string.pen_opens), stringResource(R.string.pen_opens_what), prefs.penOpens, prefs::choosePenOpens) }
             }
 
+            LockCard(app)
+
             GroupTitle(stringResource(R.string.backup))
             CardColumn {
                 MenuRow(R.drawable.ic_save, stringResource(R.string.backup_save), onClick = onSaveBackup)
@@ -99,15 +110,43 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
             }
 
             GroupTitle(stringResource(R.string.storage))
-            val bytes = remember(app.store.notes) { app.store.notes.flatMap { it.attachments }.distinctBy { it.id }.sumOf { it.size } }
+            val files = remember(app.store.notes) { app.store.notes.flatMap { it.attachments }.distinctBy { it.id } }
+            // What they take on the phone, and how much of that OneDrive has too.
+            val room by produceState<Pair<Long, Long>?>(null, app.store.notes, app.store.fetched, app.sync.freeing, app.sync.state) {
+                val notes = app.store.notes
+                value = withContext(Dispatchers.IO) { files.sumOf { app.store.fileOf(it).length() } to app.sync.removable(notes).sumOf { app.store.fileOf(it).length() } }
+            }
+            var freeing by remember { mutableStateOf(false) }
+            var choosing by remember { mutableStateOf(false) }
             var previews by remember { mutableLongStateOf(app.previews.size()) }
             CardColumn {
-                if (bytes == 0L) InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), stringResource(R.string.no_attachments))
-                else MenuRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), value = sizeText(context, bytes), leads = true) { app.open(Screen.Files) }
+                if (files.isEmpty()) InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), stringResource(R.string.no_attachments))
+                else MenuRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), value = room?.let { roomText(context, it.first) }, leads = true) { app.open(Screen.Files) }
+                if (app.sync.state != SyncState.SIGNED_OUT) {
+                    val under = prefs.keepUnder
+                    Line()
+                    MenuRow(R.drawable.ic_calendar_clock, stringResource(R.string.free_old), value = if (under == 0) stringResource(R.string.free_never) else stringResource(R.string.free_over, "$under"), leads = true) { choosing = true }
+                    val free = room?.second ?: 0
+                    if (app.sync.freeing) { Line(); InfoRow(R.drawable.ic_brush_cleaning, stringResource(R.string.freeing), "") }
+                    else if (free > 0) { Line(); MenuRow(R.drawable.ic_brush_cleaning, stringResource(R.string.free_now), value = sizeText(context, free)) { freeing = true } }
+                }
                 if (previews > 0) {
                     Line()
                     // They are read again from the pages when they are needed.
                     MenuRow(R.drawable.ic_globe, stringResource(R.string.clear_previews), value = sizeText(context, previews)) { app.previews.clear(); previews = 0 }
+                }
+            }
+
+            if (app.sync.state != SyncState.SIGNED_OUT) Text(stringResource(R.string.free_what), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+            if (freeing) Confirm(stringResource(R.string.free_confirm), stringResource(R.string.free_confirm_what), stringResource(R.string.free_do), { freeing = false }) {
+                app.sync.free { bytes -> Toast.makeText(context, freedText(context, bytes), Toast.LENGTH_LONG).show() }
+            }
+            if (choosing) Sheet(stringResource(R.string.free_old), { choosing = false }) {
+                CardColumn {
+                    for (size in listOf(5, 10, 25, 50, 100, 0)) {
+                        if (size != 5) Line(16)
+                        PickRow(null, if (size == 0) stringResource(R.string.free_never) else stringResource(R.string.free_over, "$size"), prefs.keepUnder == size) { prefs.chooseKeepUnder(size); choosing = false }
+                    }
                 }
             }
 
@@ -151,6 +190,63 @@ private fun AccountCard(app: AppState) {
     }
     Text(syncText(context, sync, app.prefs.wifiOnly), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), if (sync.reason.isNotEmpty() || sync.expired) c.red else c.muted, fontSize = 14.sp, lineHeight = 21.sp)
     if (leaving) Confirm(stringResource(R.string.sign_out_confirm), stringResource(R.string.sign_out_what), stringResource(R.string.sign_out), { leaving = false }, sync::signOut)
+}
+
+@Composable
+private fun LockCard(app: AppState) {
+    val c = LocalColors.current
+    val activity = LocalActivity.current ?: return
+    val prefs = app.prefs
+    val lock = app.lock
+    var after by remember { mutableStateOf(false) }
+    var folders by remember { mutableStateOf(false) }
+    fun guarded(title: Int, work: () -> Unit) = if (activity.hasScreenLock()) lock.ask(activity, activity.getString(title), work) else activity.toast(R.string.no_screen_lock)
+    GroupTitle(stringResource(R.string.lock))
+    CardColumn {
+        SwitchRow(R.drawable.ic_fingerprint, stringResource(R.string.lock_app), stringResource(R.string.lock_app_what), prefs.lockApp) { on -> guarded(R.string.lock_app) { prefs.chooseLockApp(on) } }
+        Line()
+        val names = app.store.folders.filter { it.id in prefs.lockedFolders }.joinToString(if (prefs.english) ", " else "، ") { it.name }
+        LeadRow(R.drawable.ic_lock, stringResource(R.string.locked_folders), names.ifEmpty { stringResource(R.string.locked_none) }) { if (app.store.folders.isEmpty()) activity.toast(R.string.no_folders) else guarded(R.string.locked_folders) { folders = true } }
+        if (prefs.lockApp || names.isNotEmpty()) { Line(); LeadRow(R.drawable.ic_history, stringResource(R.string.lock_after), afterText(prefs.lockAfter)) { after = true } }
+    }
+    Text(stringResource(R.string.lock_what), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+    if (after) Sheet(stringResource(R.string.lock_after), { after = false }) {
+        CardColumn { for (m in Lock.AFTER) { if (m != Lock.AFTER.first()) Line(16); PickRow(null, afterText(m), m == prefs.lockAfter) { prefs.chooseLockAfter(m); after = false } } }
+    }
+    if (folders) Sheet(stringResource(R.string.locked_folders), { folders = false; lock.close() }) {
+        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(c.card).verticalScroll(rememberScrollState())) {
+            for ((folder, depth) in flatten(app.store.folders)) {
+                val own = folder.id in prefs.lockedFolders
+                val within = !own && folder.id in lock.locked(app.store.folders)
+                PickRow(folderIcon(folder.icon), folder.name, own || within, depth, hint = if (within) stringResource(R.string.locked_with) else null, enabled = !within, role = Role.Checkbox) { lock.lock(folder, !own) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun afterText(minutes: Int) = if (minutes == 0) stringResource(R.string.lock_at_once) else pluralStringResource(R.plurals.lock_minutes, minutes, "$minutes")
+
+/** A row that opens a choice, with what is chosen under its name. */
+@Composable
+private fun LeadRow(icon: Int, text: String, value: String, onClick: () -> Unit) {
+    val c = LocalColors.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(16.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Glyph(icon, null, c.accent, 22.dp)
+        Column(Modifier.weight(1f)) {
+            Text(text, color = c.text, fontSize = 17.sp)
+            Text(value, color = c.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)
+    }
+}
+
+private fun roomText(context: Context, bytes: Long) = if (bytes == 0L) context.getString(R.string.size_none) else sizeText(context, bytes)
+
+private fun freedText(context: Context, bytes: Long?) = when (bytes) {
+    null -> context.getString(R.string.free_failed)
+    0L -> context.getString(R.string.free_nothing)
+    else -> context.getString(R.string.freed, sizeText(context, bytes))
 }
 
 /** How syncing stands, in full. */

@@ -53,7 +53,7 @@ fun Context.start(intent: Intent) = try { startActivity(intent) } catch (e: Acti
 /** Does `work` with the file, which may have to come from OneDrive first. */
 fun Context.withFile(store: Store, att: Attachment, work: (File) -> Unit) {
     val file = store.fileOf(att)
-    if (file.exists()) return work(file)
+    if (file.exists()) { store.used(att); return work(file) }
     val sync = (applicationContext as App).sync
     if (!sync.has(att)) return toast(R.string.file_missing)
     toast(R.string.file_coming)
@@ -110,14 +110,14 @@ private class Placed(val note: Note, val att: Attachment) { val key = "${note.id
 fun FilesScreen(app: AppState) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
-    val all = remember(app.store.notes) { app.store.notes.sortedByDescending { it.updatedAt }.flatMap { n -> n.attachments.map { Placed(n, it) } } }
+    val all = remember(app.store.notes, app.hidden) { app.notes.sortedByDescending { it.updatedAt }.flatMap { n -> n.attachments.map { Placed(n, it) } } }
     var held by remember { mutableStateOf<Placed?>(null) }
     Column(Modifier.fillMaxSize().background(c.page).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             BackButton(stringResource(R.string.settings)) { app.back(Screen.Files) }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(18.dp, 0.dp, 18.dp, 48.dp)) {
-            item(key = "title") { Text(stringResource(R.string.attachment), Modifier.padding(top = 4.dp, bottom = 12.dp).semantics { heading() }, c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+            item(key = "title") { Text(stringResource(R.string.attachment), Modifier.padding(top = 4.dp, bottom = 12.dp).semantics { heading() }, c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             itemsIndexed(all, { _, it -> it.key }) { i, it ->
                 Column(
                     Modifier.animateItem().fillMaxWidth().clip(cardShape(i == 0, i == all.lastIndex)).background(c.card)

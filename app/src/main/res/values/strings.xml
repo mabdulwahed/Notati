@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The name under the icon, which the phone shows whatever the app's language is -->
-    <string name="app_name" translatable="false">نوتاتي</string>
+    <string name="app_name" translatable="false">Notati</string>
     <string name="app_title">نوتاتي</string>
     <string name="notes">الملاحظات</string>
     <string name="new_note">ملاحظة جديدة</string>
@@ -75,7 +75,14 @@
     <string name="code">كود</string>
     <string name="link">رابط</string>
     <string name="link_address">عنوان الرابط</string>
+    <string name="tools_away">إخفاء شريط الأدوات</string>
+    <string name="tools_back">إظهار شريط الأدوات</string>
     <string name="link_remove">إزالة الرابط</string>
+    <string name="link_open">فتح الرابط</string>
+    <string name="link_copy">نسخ الرابط</string>
+    <string name="link_as_text">عرض كنص بدل البطاقة</string>
+    <string name="link_as_card">عرض كبطاقة</string>
+    <string name="link_delete">حذف الرابط</string>
     <string name="save">حفظ</string>
     <string name="undo">تراجع</string>
     <string name="redo">إعادة</string>
@@ -113,6 +120,52 @@
     <string name="change_color">تغيير اللون</string>
     <string name="arrange">ترتيب المجلدات</string>
     <string name="arrange_hint">اسحب من المقبض لتغيير الترتيب.</string>
+    <string name="versions">النسخ السابقة</string>
+    <string name="versions_none">لا توجد نسخ سابقة بعد. يحفظ التطبيق نسخة كلما عدت إلى تعديل الملاحظة.</string>
+    <string name="versions_what">اضغط نسخة لتقرأها كاملة. استعادتها لا تضيّع النص الحالي، فهو يُحفظ مع النسخ. النسخ على هذا الهاتف فقط.</string>
+    <string name="version_restore">استعادة هذه النسخة</string>
+    <string name="version_others">بقية النسخ</string>
+    <string name="version_restored">استُعيدت النسخة</string>
+    <string name="page_number">صفحة %1$s</string>
+    <string name="lock">القفل</string>
+    <string name="lock_app">قفل التطبيق</string>
+    <string name="lock_app_what">بالبصمة أو الوجه أو رمز الهاتف</string>
+    <string name="locked_folders">المجلدات المقفلة</string>
+    <string name="locked_none">لا يوجد</string>
+    <string name="locked_with">مقفل مع المجلد الذي فوقه</string>
+    <string name="no_folders">لا توجد مجلدات بعد.</string>
+    <string name="lock_after">يُقفل بعد الخروج</string>
+    <string name="lock_at_once">فوراً</string>
+    <string name="lock_what">ملاحظات المجلد المقفل لا تظهر في «كل الملاحظات» ولا في البحث حتى تفتحه. القفل على هذا الهاتف فقط، ولا يغيّر ملفاتك في OneDrive.</string>
+    <string name="app_locked">نوتاتي مقفل</string>
+    <string name="folder_locked">هذا المجلد مقفل</string>
+    <string name="unlock_folders">فتح المجلدات المقفلة</string>
+    <string name="unlock">فتح القفل</string>
+    <string name="lock_folder">قفل المجلد</string>
+    <string name="unlock_folder">إلغاء قفل المجلد</string>
+    <string name="folder_now_locked">المجلد مقفل الآن</string>
+    <string name="folder_unlocked">أُلغي قفل المجلد</string>
+    <string name="no_screen_lock">اضبط أولاً قفل شاشة لهاتفك من إعدادات الهاتف.</string>
+    <plurals name="lock_minutes">
+        <item quantity="zero">بعد %1$s دقيقة</item>
+        <item quantity="one">بعد دقيقة</item>
+        <item quantity="two">بعد دقيقتين</item>
+        <item quantity="few">بعد %1$s دقائق</item>
+        <item quantity="many">بعد %1$s دقيقة</item>
+        <item quantity="other">بعد %1$s دقيقة</item>
+    </plurals>
+    <string name="attach_scan">مسح مستند</string>
+    <string name="scan_name">مستند %1$s</string>
+    <string name="scan_failed">تعذر فتح الماسح. يحتاج خدمات Google واتصالاً بالإنترنت أول مرة.</string>
+    <string name="widget_buttons">أزرار سريعة</string>
+    <string name="widget_buttons_what">ملاحظة جديدة أو رسم أو تسجيل أو مسح مستند بضغطة.</string>
+    <string name="widget_notes">آخر الملاحظات</string>
+    <string name="widget_notes_what">الملاحظات التي عُدّلت أخيراً.</string>
+    <string name="note_file">ملاحظة</string>
+    <string name="pdf_failed">تعذر إنشاء ملف PDF</string>
+    <string name="move_to">نقل</string>
+    <string name="move_folder">نقل «%1$s» إلى</string>
+    <string name="no_parent">بدون مجلد أب</string>
     <string name="move_up">نقل لأعلى</string>
     <string name="move_down">نقل لأسفل</string>
     <string name="delete">حذف</string>
@@ -135,7 +188,7 @@
     </plurals>
     <string name="search">بحث في الملاحظات</string>
     <string name="search_clear">مسح البحث</string>
-    <string name="search_hint">ابحث في العناوين والنصوص والوسوم وأسماء المرفقات.</string>
+    <string name="search_hint">ابحث في العناوين والنصوص والوسوم وأسماء المرفقات وداخل ملفات PDF.</string>
     <string name="search_none">لا توجد نتائج</string>
     <string name="folder">المجلد</string>
     <string name="label">الوسم</string>
@@ -236,6 +289,19 @@
     <string name="no_files">لا توجد مرفقات في ملاحظاتك</string>
     <string name="no_attachments">لا توجد</string>
     <string name="clear_previews">مسح معاينات الروابط</string>
+    <string name="size_none">لا شيء</string>
+    <string name="free_old">إزالة غير المستخدم</string>
+    <string name="free_over">أكبر من %1$s م.ب</string>
+    <string name="free_never">لا تُزال</string>
+    <string name="free_what">الملفات الكبيرة التي لم تُفتح منذ 30 يوماً تُزال من الهاتف وتبقى في OneDrive، وتُنزّل عند فتحها.</string>
+    <string name="free_now">تفريغ المساحة</string>
+    <string name="freeing">جارٍ تفريغ المساحة…</string>
+    <string name="free_confirm">إزالة المرفقات المرفوعة من الهاتف؟</string>
+    <string name="free_confirm_what">تبقى كلها في OneDrive، وتُنزّل عند فتحها. إن حذفتها من OneDrive فلن تبقى منها نسخة، ولا تشملها النسخة الاحتياطية وهي خارج الهاتف.</string>
+    <string name="free_do">إزالة من الهاتف</string>
+    <string name="freed">أُفرغ من الهاتف %1$s</string>
+    <string name="free_nothing">لم يُزل شيء، إذ لم يتأكد وجود الملفات كاملة في OneDrive</string>
+    <string name="free_failed">تعذر الاتصال بـ OneDrive، وقد لا تكون المساحة أُفرغت كلها</string>
     <string name="backup">النسخ الاحتياطي</string>
     <string name="about">حول التطبيق</string>
     <string name="version">الإصدار</string>

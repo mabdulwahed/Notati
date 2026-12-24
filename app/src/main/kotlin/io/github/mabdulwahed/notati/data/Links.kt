@@ -24,7 +24,7 @@ data class Link(val key: String, val url: String) {
     val host = siteOf(key)
 }
 
-private fun linkOf(url: String): Link? {
+fun linkOf(url: String): Link? {
     if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return null
     val rest = url.substringAfter("//").substringBefore('#')
     return Link("https://$rest", url).takeIf { '.' in it.host }

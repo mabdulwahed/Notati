@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
 import android.view.ContextThemeWrapper
+import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -10,6 +11,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.data.*
 import io.github.mabdulwahed.notati.draw.Tool
 import io.github.mabdulwahed.notati.sync.Syncer
@@ -64,6 +66,27 @@ class Prefs(private val store: SharedPreferences) {
     var wifiOnly by mutableStateOf(store.getBoolean("wifiOnly", true))
         private set
     fun chooseWifiOnly(on: Boolean) { wifiOnly = on; store.edit { putBoolean("wifiOnly", on) } }
+
+    /** Whether the tools above the keyboard are put away. They are until they are asked for, as they take from the page. */
+    var toolsAway by mutableStateOf(store.getBoolean("toolsAway", true))
+        private set
+    fun putToolsAway(away: Boolean) { toolsAway = away; store.edit { putBoolean("toolsAway", away) } }
+
+    /** Files of more megabytes leave the phone when they were not opened for a month and OneDrive has them. 0 keeps all. */
+    var keepUnder by mutableIntStateOf(store.getInt("keepUnder", 10))
+        private set
+    fun chooseKeepUnder(size: Int) { keepUnder = size; store.edit { putInt("keepUnder", size) } }
+
+    /** The lock. After how many minutes away it closes, and the folders that have one of their own. */
+    var lockApp by mutableStateOf(store.getBoolean("lockApp", false))
+        private set
+    var lockAfter by mutableIntStateOf(store.getInt("lockAfter", 1))
+        private set
+    var lockedFolders by mutableStateOf(store.getStringSet("lockedFolders", null).orEmpty().toSet())
+        private set
+    fun chooseLockApp(on: Boolean) { lockApp = on; store.edit { putBoolean("lockApp", on) } }
+    fun chooseLockAfter(minutes: Int) { lockAfter = minutes; store.edit { putInt("lockAfter", minutes) } }
+    fun toggleLocked(id: String) { lockedFolders = lockedFolders.toggled(id); store.edit { putStringSet("lockedFolders", lockedFolders) } }
 
     // ---- The drawing page: which colour and width each tool had last ----
     var penColor by mutableIntStateOf(store.getInt("penColor", 0))
@@ -144,7 +167,7 @@ sealed interface Screen {
 }
 
 @Stable
-class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val sync: Syncer, private val scope: CoroutineScope, stack: List<Screen>) {
+class AppState(val context: Context, val store: Store, val prefs: Prefs, val previews: Previews, val pdfs: PdfTexts, val sync: Syncer, val lock: Lock, private val scope: CoroutineScope, stack: List<Screen>) {
     var stack by mutableStateOf(stack)
         private set
     val snackbar = SnackbarHostState()
@@ -161,6 +184,17 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
     fun current(id: String) = store.note(id) ?: fresh?.takeIf { it.id == id }
     fun keep(note: Note, touch: Boolean = true) {
         if (store.note(note.id) == null && note.isEmpty) fresh = note else store.save(note, touch)
+    }
+
+    /** What the page of a new note does first in place of asking for its title. */
+    private var begin: Pair<String, Wish>? = null
+    fun begins(id: String) = begin?.takeIf { it.first == id }?.second.also { begin = null }
+
+    /** What a button on the phone's home screen asked for. */
+    fun grant(wish: Wish) {
+        home()
+        newNote(null)
+        begin = stack.last().let { (it as Screen.Editor).id to wish }
     }
 
     fun newNote(place: Place?) {
@@ -187,9 +221,17 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
         is Place.WithLabel -> store.labels.find { it.id == place.id }?.name
     }
 
+    /** The folders whose notes are out of sight until they are unlocked. */
+    val hidden: Set<String> get() = if (lock.foldersOpen) emptySet() else lock.locked(store.folders)
+    /** The notes that may be seen now. */
+    val notes: List<Note> get() = hidden.let { h -> if (h.isEmpty()) store.notes else store.notes.filter { it.folderId !in h } }
+
+    /** Does `work` once the locked folders are open, if any is concerned. */
+    fun whenOpen(concerned: Boolean = hidden.isNotEmpty(), work: () -> Unit) { if (concerned) lock.openFolders(context as Activity, work) else work() }
+
     fun notesIn(place: Place): List<Note> {
         val folders = store.folders.mapTo(HashSet()) { it.id }
-        return store.notes.filter { n ->
+        return (if (place is Place.InFolder) store.notes else notes).filter { n ->
             when (place) {
                 Place.Trash -> n.trashed
                 Place.Archive -> !n.trashed && n.archived

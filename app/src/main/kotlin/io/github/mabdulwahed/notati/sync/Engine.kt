@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -71,8 +72,9 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         for (list in listOf(Folders(), Labels())) list.sync(whole || gone.isNotEmpty() || items.any { it.name == list.name + ".json" })
 
         // 3. What was deleted here. OneDrive keeps it in its recycle bin for a while.
-        for (mark in io { marks.notes() }) if (store.note(mark.id) == null) io { drive.remove(mark.itemId); marks.dropNote(mark.id) }
+        for (mark in io { marks.notes() }) if (store.note(mark.id) == null) { io { drive.remove(mark.itemId); marks.dropNote(mark.id) }; deleted += mark.id }
         for (mark in io { marks.files() }) if (store.notes.none { n -> n.attachments.any { it.id == mark.id } }) io { drive.remove(mark.itemId); marks.dropFile(mark.id) }
+        removeEmptyFolders()
 
         // 4. The files before the notes that name them
         val waiting = sendFiles(largeToo, onProgress)
@@ -108,8 +110,27 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     private suspend fun lost(mark: NoteMark) {
         beforeChange(mark.id)
         val note = store.note(mark.id)
-        if (note != null && note.trashed && hashOf(note) == mark.hash) store.deleteForever(listOf(note))
+        if (note != null && note.trashed && hashOf(note) == mark.hash) { store.deleteForever(listOf(note)); deleted += note.id }
         io { marks.dropNote(mark.id) }
+    }
+
+    /** Notes that are gone for good, whose folders of files are not needed any more. */
+    private val deleted = HashSet<String>()
+
+    /**
+     * Each note's files are in a folder of their own, which is left empty when they go. The folder of a deleted note goes at once.
+     * Any other empty one waits a day, as another phone makes a folder before a long upload into it is done.
+     */
+    private suspend fun removeEmptyFolders() {
+        val now = Instant.now()
+        val last = io { marks.meta("swept") }?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        if (deleted.isEmpty() && last != null && last.isAfter(now.minus(DAY))) return
+        val gone = deleted.toSet()
+        io {
+            for (folder in drive.emptyFolders("attachments")) if (folder.name in gone || folder.changed.isBefore(now.minus(DAY))) drive.remove(folder.id)
+            marks.put(Meta("swept", now.toString()))
+        }
+        deleted -= gone
     }
 
     private suspend fun lost(mark: FileMark) {
@@ -187,14 +208,34 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     private suspend fun fetchMissing(largeToo: Boolean) {
         for (att in store.notes.filter { !it.trashed }.flatMap { it.attachments }.distinctBy { it.id }) {
             if (att.driveItemId == null || att.isLarge || (!largeToo && !att.isPicture) || att.driveItemId in notThere) continue
-            if (!io { store.fileOf(att).exists() }) try { fetch(att) } catch (e: DriveError) { if (e.status == 404) notThere += att.driveItemId!!; Log.w("Engine", "not fetched", e) }
+            if (!io { store.fileOf(att).exists() || store.isFreed(att) }) try { fetch(att) } catch (e: DriveError) { if (e.status == 404) notThere += att.driveItemId!!; Log.w("Engine", "not fetched", e) }
         }
     }
 
     suspend fun fetch(att: Attachment) {
         val id = att.driveItemId ?: throw IOException("not in OneDrive")
-        io { drive.download(id, store.fileOf(att)) }
+        io { drive.download(id, store.fileOf(att)); store.brought(att) }
         store.fetched++
+    }
+
+    /** What could be removed from the phone, as OneDrive should have it. Not for the main thread. */
+    fun removable(notes: List<Note>) = notes.flatMap { it.attachments }.distinctBy { it.id }.filter { it.uploaded && it.driveItemId != null && store.fileOf(it).exists() }
+
+    /** Removes files over `limit` bytes that nobody opened since `before`. */
+    suspend fun freeOld(limit: Long, before: Long): Long {
+        val notes = store.notes
+        return free(io { removable(notes).filter { store.fileOf(it).run { length() > limit && lastModified() < before } } })
+    }
+
+    /** Removes files from the phone, each after OneDrive has said that it has all of it. Returns how many bytes that made free. */
+    suspend fun free(files: List<Attachment>): Long {
+        var bytes = 0L
+        for (att in files) bytes += io {
+            val file = store.fileOf(att)
+            val size = file.length()
+            if (size == 0L || drive.sizeOf(att.driveItemId!!) != size) 0 else { store.free(att); size }
+        }
+        return bytes
     }
 
     /** For another account: everything here is sent to it, as if it had never been sent. */
@@ -268,6 +309,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     }
 
     private companion object {
+        val DAY: Duration = Duration.ofDays(1)
         val NOTE = Regex("([0-9a-fA-F-]{36})\\.json")
         fun hashOf(note: Note) = hashOf(note.toJson().toString())
         fun hashOf(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }

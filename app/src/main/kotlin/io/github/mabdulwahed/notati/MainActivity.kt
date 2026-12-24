@@ -14,6 +14,7 @@ import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -45,6 +46,7 @@ import io.github.mabdulwahed.notati.data.restoreBackup
 import io.github.mabdulwahed.notati.data.saveBackup
 import io.github.mabdulwahed.notati.ui.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,21 +58,29 @@ class MainActivity : ComponentActivity() {
         speak((base.applicationContext as App).prefs.english)
     }
 
-    /** The browser comes back here from Microsoft's page. */
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); signedIn(intent) }
-    private fun signedIn(intent: Intent?) { intent?.data?.let((application as App).sync::returned) }
+    /** The browser comes back here from Microsoft's page, and the widgets lead here. */
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); heard(intent) }
+    /** What a widget asked for, until it is done. */
+    private var wish by mutableStateOf<Intent?>(null)
+    private fun heard(intent: Intent?) {
+        if (Wish.of(intent) != null || intent?.hasExtra(Wish.NOTE) == true) wish = intent
+        intent?.data?.let((application as App).sync::returned)
+    }
 
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) (application as App).lock.left()
         // After the open note is stored
-        window.decorView.post { (application as App).sync.sync() }
+        window.decorView.post { (application as App).run { sync.sync(); refreshWidgets() } }
     }
+
+    override fun onStart() { super.onStart(); (application as App).lock.returned() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as App
-        if (savedInstanceState == null) signedIn(intent)
+        if (savedInstanceState == null) heard(intent)
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.syncInView() } }
         setContent {
             val dark = app.prefs.dark ?: isSystemInDarkTheme()
@@ -80,7 +90,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
                 window.decorView.setBackgroundColor((if (dark) Dark else Light).page.toArgb())
             }
-            NotatiTheme(dark, app.prefs.text) { Screens(app) }
+            NotatiTheme(dark, app.prefs.text) { Screens(app, wish) { wish = null } }
         }
     }
 }
@@ -88,19 +98,35 @@ class MainActivity : ComponentActivity() {
 private val PAGES = listSaver<List<Screen>, String>({ list -> list.map { it.key } }, { keys -> keys.map(Screen::of) })
 
 @Composable
-private fun Screens(application: App) {
+private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     val context = LocalContext.current
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
     val store = application.store
     var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
-    val app = remember { AppState(context, store, application.prefs, application.previews, application.sync, scope, kept) }
+    val app = remember { AppState(context, store, application.prefs, application.previews, application.pdfs, application.sync, application.lock, scope, kept) }
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
     LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }
     val backup = rememberBackup(app)
 
-    if (!store.loaded) return Box(Modifier.fillMaxSize().background(c.page))
+    // Not while a note is being written, when each moment has notes of its own.
+    LaunchedEffect(store.notes, store.fetched) { delay(3000); app.pdfs.look() }
+
+    val lock = app.lock
+    val activity = LocalActivity.current!!
+    // The list of recent apps shows no picture of a locked one.
+    LaunchedEffect(app.prefs.lockApp, app.prefs.lockedFolders) { activity.setRecentsScreenshotEnabled(!app.prefs.lockApp && app.prefs.lockedFolders.isEmpty()) }
+    // Once it was open it stays under the lock, as a note may wait there for a picture from the camera.
+    var opened by remember { mutableStateOf(lock.appOpen) }
+    if (lock.appOpen) opened = true else LockPage(null, stringResource(R.string.app_locked), { activity.moveTaskToBack(true) }) { lock.openApp(activity) }
+    if (!store.loaded || !opened) return Box(Modifier.fillMaxSize().background(c.page))
+    LaunchedEffect(wish, lock.appOpen) {
+        if (wish == null || !lock.appOpen) return@LaunchedEffect
+        val note = wish.getStringExtra(Wish.NOTE)
+        if (note == null) Wish.of(wish)?.let(app::grant) else if (store.note(note) != null) { app.home(); app.open(Screen.Editor(note)) }
+        onGranted()
+    }
     BackHandler(app.stack.size > 1) { app.back() }
     val pages = rememberSaveableStateHolder()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -120,13 +146,19 @@ private fun Screens(application: App) {
                 when (val screen = stack.last()) {
                     Screen.Home -> HomeScreen(app)
                     Screen.Search -> SearchScreen(app)
-                    Screen.Settings -> SettingsScreen(app, backup.save, backup.open)
+                    Screen.Settings -> SettingsScreen(app, { app.whenOpen { backup.save() } }, backup.open)
                     Screen.Files -> FilesScreen(app)
                     is Screen.Notes -> NotesScreen(app, screen.place)
                     is Screen.Editor -> EditorScreen(app, screen.id, stack.getOrNull(stack.size - 2))
                 }
             }
         }
+        // The place of the page can be in a locked folder.
+        val top = app.stack.last()
+        val folder = when (top) { is Screen.Notes -> (top.place as? Place.InFolder)?.id; is Screen.Editor -> app.current(top.id)?.folderId; else -> null }
+        val closed = folder != null && folder in app.hidden
+        if (closed || !lock.appOpen) Box(Modifier.fillMaxSize().background(c.page))
+        if (closed && lock.appOpen) key(top.key) { LockPage(app.nameOf(Place.InFolder(folder)).orEmpty(), stringResource(R.string.folder_locked), { app.back(top) }) { lock.openFolders(activity) } }
         // A page that was left starts from its top when it is opened again.
         LaunchedEffect(app.stack) {
             val open = app.stack.indices.map { pageKey(app.stack.take(it + 1)) }.toSet()

@@ -118,6 +118,17 @@ class OneDriveTest {
         assertTrue(Uri.decode(asked.first().path).endsWith("approot:/attachments/n/فيديو 1.mp4:/createUploadSession"))
     }
 
+    @Test fun `it tells the size of a file and which folders are empty`() {
+        signedIn()
+        reply = { Reply(200, """{"id":"i","size":5000000000,"file":{}}""") }
+        assertEquals(5_000_000_000L, drive.sizeOf("i"))
+        reply = { Reply(404, "") }
+        assertNull(drive.sizeOf("i")); assertTrue(drive.emptyFolders("attachments").isEmpty())
+        reply = { a -> if (a.path.contains("children")) Reply(200, """{"value":[{"id":"1","name":"a","folder":{"childCount":0},"lastModifiedDateTime":"2026-12-24T21:33:00Z"},{"id":"2","name":"b","folder":{"childCount":2},"lastModifiedDateTime":"2026-12-24T21:33:00Z"},{"id":"3","name":"c.pdf"}],"@odata.nextLink":"$base/v1.0/next"}""")
+            else Reply(200, """{"value":[{"id":"4","name":"d","folder":{"childCount":0},"lastModifiedDateTime":"2026-12-24T21:33:00.123Z"}]}""") }
+        assertEquals(listOf("1", "4"), drive.emptyFolders("attachments").map { it.id })
+    }
+
     @Test fun `a file that is cut off is not kept`() {
         signedIn()
         val to = File(folder.root, "x/a.pdf")
