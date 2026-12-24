@@ -81,8 +81,9 @@ class ScreensTest {
 
     private fun start() { ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle() }
 
-    private fun shot(name: String) {
-        rule.waitForIdle()
+    private fun shot(name: String) { rule.waitForIdle(); picture(name) }
+    /** Without waiting for a page that never rests. */
+    private fun picture(name: String) {
         val root = activity.window.decorView
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread {
@@ -370,6 +371,65 @@ class ScreensTest {
         rule.onNodeWithText("لا توجد مرفقات في ملاحظاتك").assertExists()
         rule.onNodeWithText("الإعدادات").performClick(); rule.waitForIdle()
         rule.onNodeWithText("المرفقات على الهاتف").assertHasNoClickAction()
+    }
+
+    private class FakeTape : Tape {
+        val did = ArrayList<String>()
+        var empty = false
+        override fun start(to: File, onFailure: () -> Unit) { did += "start"; to.writeText(if (empty) "" else "sound") }
+        override fun pause() { did += "pause" }
+        override fun resume() { did += "resume" }
+        override fun stop() { did += "stop"; if (empty) throw RuntimeException("stop failed") }
+        override fun loudness() = .3f
+    }
+
+    @Test fun `a voice recording is made while writing, and played`() {
+        val tape = FakeTape(); app.recorder.tape = tape
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        start(); openMeetings()
+        row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        rule.mainClock.autoAdvance = false // the time on the bar never rests
+        fun go() = repeat(5) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(200) }
+        button("إرفاق").performClick(); go(); picture("attach-record")
+        rule.onNodeWithText("تسجيل صوتي").performClick(); go()
+        assertEquals("ask", app.recorder.noteId)
+        assertEquals("io.github.mabdulwahed.notati.RecordingService", shadowOf(app).nextStartedService.component!!.className)
+        rule.onNodeWithText("يجري التسجيل").assertExists()
+        rule.runOnUiThread { editor()!!.text.insert(0, "أثناء التسجيل ") }
+        android.os.SystemClock.sleep(65_000); go()
+        picture("recording")
+        button("إيقاف مؤقت").performClick(); go()
+        rule.onNodeWithText("التسجيل متوقف مؤقتاً").assertExists()
+        android.os.SystemClock.sleep(60_000); go()
+        button("متابعة التسجيل").performClick(); go()
+        rule.onNodeWithText("حفظ").performClick(); go(); go()
+        assertEquals(listOf("start", "pause", "resume", "stop"), tape.did)
+        assertNull(app.recorder.noteId)
+        val note = app.store.note("ask")!!
+        val att = note.attachments.single()
+        assertTrue(att.isSound && att.name.endsWith(".m4a") && app.store.fileOf(att).readText() == "sound" && note.text.startsWith("أثناء التسجيل"))
+        assertTrue("without the time it was paused", att.json.getValue("duration").toString().toLong() in 65_000L..80_000L)
+
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(app.store.fileOf(att).path), org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(70_000, 0))
+        button("تشغيل").performClick(); go()
+        assertTrue(app.player.playing && app.player.id == att.id && app.player.length == 70_000)
+        rule.onNodeWithContentDescription("موضع التشغيل").performSemanticsAction(SemanticsActions.SetProgress) { it(30_000f) }; go()
+        picture("playing")
+        assertTrue(app.player.position in 29_000..32_000)
+        button("إيقاف مؤقت").performClick(); go()
+        assertTrue(!app.player.playing)
+
+        // Leaving the note keeps what is being recorded, and a recording without its page goes to its note too.
+        button("إرفاق").performClick(); go(); rule.onNodeWithText("تسجيل صوتي").performClick(); go()
+        rule.onNodeWithText("اجتماعات").performClick(); go(); go()
+        assertEquals(2, app.store.note("ask")!!.attachments.size)
+        rule.runOnUiThread { assertTrue(app.recorder.start("en", "a.m4a")); assertTrue(!app.recorder.start("ask", "b.m4a")); assertTrue(app.recorder.finish()) }
+        assertEquals(1, app.store.note("en")!!.attachments.size)
+        // Nothing was recorded, or it was given up.
+        tape.empty = true
+        rule.runOnUiThread { app.recorder.start("en", "a.m4a"); assertTrue(!app.recorder.finish()); tape.empty = false; app.recorder.start("en", "a.m4a"); app.recorder.cancel() }
+        assertEquals(1, app.store.note("en")!!.attachments.size)
+        assertTrue(File(app.filesDir, "recording").list()!!.isEmpty())
     }
 
     @Test fun `a picture is taken with the camera`() {

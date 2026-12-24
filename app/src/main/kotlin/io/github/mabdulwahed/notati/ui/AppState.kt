@@ -24,7 +24,10 @@ enum class Sort(val label: Int, val order: Comparator<Note>) {
 }
 
 /** The app's language in place of the phone's, for an activity that is just made. */
-fun ContextThemeWrapper.speak(english: Boolean) = applyOverrideConfiguration(Configuration().apply { fontScale = 0f; setLocale(Locale.forLanguageTag(if (english) "en" else "ar")) })
+fun ContextThemeWrapper.speak(english: Boolean) = applyOverrideConfiguration(spoken(english))
+/** The same for what is not an activity, only to read its words. */
+fun Context.inAppLanguage(english: Boolean): Context = createConfigurationContext(spoken(english))
+private fun spoken(english: Boolean) = Configuration().apply { fontScale = 0f; setLocale(Locale.forLanguageTag(if (english) "en" else "ar")) }
 
 /** What is chosen on this phone alone. */
 class Prefs(private val store: SharedPreferences) {

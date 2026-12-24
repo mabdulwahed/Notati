@@ -35,6 +35,11 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDoc
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import android.Manifest
+import android.app.Activity
+import android.provider.Settings
+import io.github.mabdulwahed.notati.App
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -224,9 +229,10 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
                 Text(stringResource(R.string.files), color = c.muted, fontSize = 15.sp)
             }
             for (att in files) Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).combinedClickable(onLongClick = { hold(att) }) { context.openFile(store, att) }.padding(12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).combinedClickable(onLongClick = { hold(att) }) { if (att.isSound) play(att) else context.openFile(store, att) }.padding(12.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
+                if (att.isSound) { SoundRow(player, att) { play(att) }; return@Row }
                 FileIcon(att)
                 Column(Modifier.weight(1f)) {
                     Text(att.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
@@ -236,6 +242,27 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
     }
 
+    private val player = (context.applicationContext as App).player
+    private val recorder = (context.applicationContext as App).recorder
+
+    private fun play(att: Attachment) {
+        if (recorder.noteId != null) return context.toast(R.string.recording) // it would be recorded too
+        if (!store.fileOf(att).exists()) return context.toast(R.string.file_missing)
+        // Another app may play what the phone can't by itself.
+        if (!player.toggle(att.id, store.fileOf(att))) context.openFile(store, att)
+    }
+
+    fun record() {
+        player.pause()
+        storeEmpty()
+        val at = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT))
+        if (!recorder.start(id, context.getString(R.string.recording_name, at) + ".m4a")) context.toast(R.string.record_failed)
+    }
+
+    fun endRecording() { if (recorder.noteId == id && !recorder.finish()) context.toast(R.string.record_empty) }
+
+    fun add(att: Attachment) { attachments = attachments + att; changes++ }
+
     /** Asks for the menu of a picture or file. */
     var onHold: (Attachment) -> Unit = {}
     private fun hold(att: Attachment) { if (!readOnly) onHold(att) }
@@ -244,6 +271,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     private val removed = ArrayList<Attachment>()
 
     fun remove(att: Attachment) {
+        if (player.id == att.id) player.stop()
         removed += att
         attachments = attachments.filter { it.id != att.id }
         val line = doc.lines.indexOfFirst { it.attachment == att.id }
@@ -258,7 +286,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         if (back.isNotEmpty()) { removed -= back.toSet(); attachments = attachments + back }
     }
 
-    fun close() { save(); store.deleteFiles(removed) }
+    fun close() { player.pause(); save(); store.deleteFiles(removed) }
 
     private fun picture(id: String): Bitmap? {
         cache[id]?.let { return it }
@@ -275,11 +303,13 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     /** An empty file for the camera app to write a picture to. */
     fun fileForCamera(): File {
-        // A note that is still empty is only in memory, and the phone may close the app while its camera is open.
-        app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) }
+        storeEmpty()
         val dir = File(context.cacheDir, "camera").apply { deleteRecursively(); mkdirs() }
         return File(dir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT)) + ".jpg")
     }
+
+    /** A note that is still empty is only in memory, and the phone may close the app while its camera is open or while it records. */
+    private fun storeEmpty() { app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) } }
 
     fun attachFromCamera(file: File) = attach(listOf(context.uriFor(file))) { file.delete() }
 
@@ -372,10 +402,26 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         try { camera.launch(context.uriFor(file)) } catch (e: ActivityNotFoundException) { context.toast(R.string.no_app) }
     }
 
+    val recorder = (context.applicationContext as App).recorder
+    val microphone = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
+        if (allowed) open.record()
+        else {
+            context.toast(R.string.mic_denied)
+            // Android does not ask again after a second no.
+            if ((context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false) context.start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }
+    }
+    DisposableEffect(open) {
+        val into = { note: String, att: Attachment -> (note == id).also { if (it) open.add(att) } }
+        recorder.intoOpenNote = into
+        onDispose { if (recorder.intoOpenNote === into) recorder.intoOpenNote = null }
+    }
+
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { open.save() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { (context.applicationContext as App).player.pause(); open.save() }
     DisposableEffect(open) { onDispose { open.close() } }
     fun leave() {
+        open.endRecording()
         open.save()
         open.keyboard(false)
         app.back(me)
@@ -402,6 +448,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 }
                 GlyphButton(R.drawable.ic_share, stringResource(R.string.share)) { open.share() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete), tint = c.red) {
+                    open.endRecording()
                     open.save()
                     app.store.note(id)?.takeIf { !it.isEmpty }?.let { app.trash(listOf(it)) }
                     leave()
@@ -422,9 +469,11 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
             if (panel == Panel.ATTACH) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ::takePicture,
+                { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
             )
             HorizontalDivider(color = c.line)
+            if (recorder.noteId == id) { RecordingBar(recorder, open::endRecording); HorizontalDivider(color = c.line) }
             Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
                 val s = open.state
                 val body = open.body
@@ -468,13 +517,14 @@ private object Camera : TakePicture() {
 }
 
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onFile: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
     val c = LocalColors.current
     Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
             for ((row, onClick) in listOf(
                 listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
                 listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
+                listOf(R.drawable.ic_mic, R.string.attach_record, R.string.file_place) to onRecord,
                 listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
             )) {
                 if (onClick !== onPicture) HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)

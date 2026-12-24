@@ -176,6 +176,19 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         return Attachment(JsonObject(att.json + ("size" to JsonPrimitive(to.length()))))
     }
 
+    /** Moves a file the app made itself to where the attachments are. */
+    fun adopt(file: File, name: String, mime: String, more: Map<String, JsonElement> = emptyMap()): Attachment {
+        val att = Attachment(buildJsonObject {
+            put("id", newKey()); put("name", name); put("type", "file"); put("mime", mime); put("size", file.length())
+            put("driveItemId", ""); put("uploaded", false); put("hasThumb", false)
+            more.forEach { (k, v) -> put(k, v) }
+        })
+        val to = fileOf(att)
+        to.parentFile!!.mkdirs()
+        check(file.renameTo(to)) { "$name was not saved" }
+        return att
+    }
+
     /** Removes files that were taken out of a note, except those another note has too. */
     fun deleteFiles(list: List<Attachment>) {
         val used = notes.flatMapTo(HashSet()) { n -> n.attachments.map { it.id } }

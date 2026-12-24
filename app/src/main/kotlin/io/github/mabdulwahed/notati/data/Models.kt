@@ -73,6 +73,7 @@ data class Attachment(val json: JsonObject) {
     val mime get() = json.string("mime") ?: "application/octet-stream"
     val size get() = json["size"]?.jsonPrimitive?.longOrNull ?: 0
     val isPicture get() = type == "image"
+    val isSound get() = mime.startsWith("audio/")
 }
 
 @Immutable

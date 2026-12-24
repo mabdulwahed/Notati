@@ -227,6 +227,22 @@ def run(apk):
     time.sleep(2)
     shot('14-taken')
 
+    # A voice recording, made and played. The emulator's microphone hears nothing, which makes a file all the same.
+    tap('إرفاق')
+    tap('تسجيل صوتي')
+    tap('While using the app')
+    wait_for('يجري التسجيل')
+    key('KEYCODE_POWER')  # it goes on while the screen is off
+    time.sleep(4)
+    key('KEYCODE_WAKEUP')
+    adb('shell', 'wm', 'dismiss-keyguard')
+    time.sleep(2)
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap('تشغيل')
+    wait_for('موضع التشغيل')
+    shot('14-recording')
+
     # The page of all files, and the app in English.
     for _ in range(5):
         if any('الإعدادات' in t for t, _ in screen()):

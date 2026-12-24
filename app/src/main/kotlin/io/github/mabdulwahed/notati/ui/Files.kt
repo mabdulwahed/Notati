@@ -89,7 +89,7 @@ fun FileIcon(att: Attachment, modifier: Modifier = Modifier) = Box(modifier.size
     val icon = when {
         att.isPicture -> R.drawable.ic_image
         att.type == "video" -> R.drawable.ic_film
-        att.mime.startsWith("audio/") -> R.drawable.ic_music
+        att.isSound -> R.drawable.ic_music
         att.mime == "application/pdf" -> R.drawable.ic_file_text
         else -> R.drawable.ic_file
     }

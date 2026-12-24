@@ -1,6 +1,10 @@
 package io.github.mabdulwahed.notati
 
 import android.app.Application
+import android.content.Intent
+import io.github.mabdulwahed.notati.data.Microphone
+import io.github.mabdulwahed.notati.data.Player
+import io.github.mabdulwahed.notati.data.Recorder
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
@@ -24,6 +28,13 @@ class App : Application() {
     /** Reads a page on the web. Tests put another in its place. */
     internal var loadPage: (String, Int) -> Loaded = ::download
     val previews by lazy { Previews(File(cacheDir, "links"), MainScope()) { url, limit -> loadPage(url, limit) } }
+    /** In the files folder, as the phone may empty the cache at any time. */
+    val recorder by lazy {
+        Recorder(File(filesDir, "recording"), store, Microphone(this)) { on ->
+            if (on) startForegroundService(Intent(this, RecordingService::class.java)) else RecordingService.end()
+        }
+    }
+    val player by lazy { Player(this) }
     val store by lazy {
         val deviceId = settings.getString("deviceId", null) ?: newKey().also { settings.edit { putString("deviceId", it) } }
         val main = Handler(Looper.getMainLooper())
