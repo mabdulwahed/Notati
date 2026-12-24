@@ -36,7 +36,7 @@ def screen():
     return [(f"{n.get('text', '')}\n{n.get('content-desc', '')}", tuple(map(int, re.findall(r'\d+', n.get('bounds'))))) for n in root.iter('node')]
 
 
-def wait_for(text, seconds=40):
+def wait_for(text, seconds=40, first=False):
     end = time.time() + seconds
     while time.time() < end:
         items = screen()
@@ -45,7 +45,7 @@ def wait_for(text, seconds=40):
             x1, y1, x2, y2 = next(box for t, box in items if t.strip() == 'Wait')
             tap_at((x1 + x2) / 2, (y1 + y2) / 2)
             continue
-        found = next((box for t, box in items if text in t), None)
+        found = next((box for t, box in items if (t.startswith(text) if first else text in t)), None)
         if found:
             return found
         time.sleep(1)
@@ -146,11 +146,12 @@ def run(apk):
     tap('فتح نسخة احتياطية')
     time.sleep(3)
     shot('7-picker')
-    if not any('notati-backup.zip' in t for t, _ in screen()):
+    try:
+        wait_for('notati-backup.zip', seconds=15)
+    except AssertionError:
         tap('Show roots')
         tap('Downloads')
-        wait_for('notati-backup.zip')
-    x1, y1, x2, y2 = next(box for t, box in screen() if t.startswith('notati-backup.zip'))  # not the button that previews it
+    x1, y1, x2, y2 = wait_for('notati-backup.zip', first=True)  # not the button that previews it
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
     wait_for('تطابق نص الملاحظات كلها')
     shot('8-backup')
