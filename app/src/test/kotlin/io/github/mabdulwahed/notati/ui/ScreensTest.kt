@@ -160,6 +160,36 @@ class ScreensTest {
         assertEquals(sample.updatedAt, folded.updatedAt)
     }
 
+    @Test fun `labels are put on a note, a new one and before anything is written`() {
+        start(); openMeetings()
+        row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        button("إضافة وسم").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("سفر").onLast().performClick()
+        rule.onAllNodesWithText("متابعة").onLast().performClick(); rule.waitForIdle()
+        shot("labels")
+        rule.onAllNodesWithText("سفر").onLast().performClick(); rule.waitForIdle()
+        assertEquals(listOf("follow"), app.store.note("ask")!!.labels)
+        rule.onNodeWithText("وسم جديد").performClick(); rule.waitForIdle()
+        rule.onNode(hasSetTextAction() and hasText("اسم الوسم")).performTextInput("عاجل")
+        rule.onNodeWithText("إنشاء").performClick(); rule.waitForIdle()
+        assertEquals(listOf("متابعة", "عاجل"), app.store.note("ask")!!.labels.map { id -> app.store.labels.first { it.id == id }.name })
+        shot("labelled")
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+
+        val count = app.store.notes.size
+        button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        button("إضافة وسم").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("سفر").onLast().performClick(); rule.waitForIdle()
+        assertEquals(count, app.store.notes.size)
+        val body = editor()!!
+        rule.runOnUiThread { body.text.insert(0, "نص") }
+        shot("labels-recent")
+        assertEquals("travel", app.prefs.recentLabels.first())
+        activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        if (app.store.notes.size == count) { activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        assertEquals(listOf("travel"), app.store.notes.first { it.text == "نص" && !it.trashed }.labels)
+    }
+
     @Test fun `a note that is only looked at does not keep the phone busy`() {
         start()
         button("ملاحظة جديدة").performClick()

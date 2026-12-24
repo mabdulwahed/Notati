@@ -119,7 +119,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
         }
     }
     if (newFolder) NewFolderSheet(app, null) { newFolder = false }
-    if (newLabel) NewLabelSheet(app) { newLabel = false }
+    if (newLabel) NewLabelSheet(app, { newLabel = false })
     folderSheet?.let { FolderSheet(app, it) { folderSheet = null } }
     labelSheet?.let { LabelSheet(app, it) { labelSheet = null } }
 }

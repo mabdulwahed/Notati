@@ -36,12 +36,18 @@ class Prefs(private val store: SharedPreferences) {
     var grids by mutableStateOf(store.getStringSet("grids", null).orEmpty().toSet())
         private set
 
+    /** Labels in the order they were last put on a note, for suggesting them. */
+    var recentLabels by mutableStateOf(store.getString("recentLabels", null).orEmpty().split(',').filter { it.isNotEmpty() })
+        private set
+
+    fun usedLabel(id: String) { recentLabels = (listOf(id) + (recentLabels - id)).take(20); store.edit { putString("recentLabels", recentLabels.joinToString(",")) } }
     fun chooseDark(on: Boolean) { dark = on; store.edit { putBoolean("dark", on) } }
     fun chooseSort(to: Sort) { sort = to; store.edit { putString("sort", to.name) } }
     fun toggleFolded(id: String) { folded = folded.toggled(id); store.edit { putStringSet("folded", folded) } }
     fun toggleGrid(key: String) { grids = grids.toggled(key); store.edit { putStringSet("grids", grids) } }
 }
 
+fun <T> List<T>.toggled(item: T) = if (item in this) this - item else this + item
 fun <T> Set<T>.toggled(item: T) = if (item in this) this - item else this + item
 
 /** A set of notes to look at. Its text form is what is kept when Android closes the app. */

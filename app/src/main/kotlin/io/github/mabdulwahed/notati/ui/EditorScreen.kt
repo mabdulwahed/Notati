@@ -147,7 +147,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark) { Files() } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark) { Column { Labels(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
@@ -164,6 +164,21 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             Text(stringResource(R.string.last_edit, dateText(LocalContext.current, app.current(id)?.updatedAt ?: "", false)), color = c.muted, fontSize = 13.sp)
             Text(stringResource(R.string.counts, "$words", "$letters"), color = c.muted, fontSize = 13.sp)
         }
+    }
+
+    /** Asks for the sheet where the note's labels are chosen. */
+    var onLabels: () -> Unit = {}
+
+    @Composable
+    private fun Labels() {
+        val c = LocalColors.current
+        val mine = app.current(id)?.labels.orEmpty()
+        val labels = store.labels.filter { it.id in mine }
+        if (labels.isEmpty()) return
+        FlowRow(
+            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.heightIn(min = 48.dp),
+            Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterVertically,
+        ) { for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f)) }
     }
 
     @Composable
@@ -287,6 +302,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     if (fresh) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
+    var labels by remember { mutableStateOf(false) }
+    SideEffect { open.onLabels = { open.save(); open.keyboard(false); labels = true } }
     var panel by remember { mutableStateOf(Panel.NONE) }
     var link by remember { mutableStateOf(false) }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
@@ -348,9 +365,10 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 val s = open.state
                 val body = open.body
                 GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), on = panel == Panel.ATTACH) { toggle(Panel.ATTACH) }
+                // Italic is in the panel only: eight buttons do not fit a narrow phone.
+                GlyphButton(R.drawable.ic_tag, stringResource(R.string.add_label), on = note.labels.isNotEmpty()) { panel = Panel.NONE; open.onLabels() }
                 GlyphButton(R.drawable.ic_list_checks, stringResource(R.string.tasks), on = s.list == ListKind.TASKS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
                 GlyphButton(R.drawable.ic_bold, stringResource(R.string.bold), on = Style.BOLD in s.styles, tint = c.text) { body.start(); body.toggle(Style.BOLD) }
-                GlyphButton(R.drawable.ic_italic, stringResource(R.string.italic), on = Style.ITALIC in s.styles, tint = c.text) { body.start(); body.toggle(Style.ITALIC) }
                 GlyphButton(R.drawable.ic_heading, stringResource(R.string.heading), on = s.heading > 0, tint = c.text) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
                 GlyphButton(R.drawable.ic_list, stringResource(R.string.bullets), on = s.list == ListKind.BULLETS, tint = c.text) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
                 GlyphButton(R.drawable.ic_type, stringResource(R.string.format), on = panel == Panel.FORMAT, tint = c.text) { body.start(); toggle(Panel.FORMAT) }
@@ -358,6 +376,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         }
     }
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
+    if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false

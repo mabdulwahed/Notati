@@ -301,7 +301,7 @@ private val thumbnails = object : LruCache<String, Bitmap>(48 * 1024) { override
 private val reading = Dispatchers.IO.limitedParallelism(2)
 
 @Composable
-private fun Chip(icon: Int, text: String, tint: Color, back: Color) = Row(Modifier.background(back, RoundedCornerShape(9.dp)).padding(8.dp, 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+fun Chip(icon: Int, text: String, tint: Color, back: Color) = Row(Modifier.background(back, RoundedCornerShape(9.dp)).padding(8.dp, 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
     Glyph(icon, null, tint, 13.dp)
     Text(text, color = tint, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }

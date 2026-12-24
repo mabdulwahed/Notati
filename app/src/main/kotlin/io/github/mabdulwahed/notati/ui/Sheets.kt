@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -103,11 +104,44 @@ fun ColorDots(colors: Map<String, Pair<Color, Int>>, chosen: String?, onChoose: 
 }
 
 @Composable
-fun NewLabelSheet(app: AppState, onClose: () -> Unit) = Sheet(stringResource(R.string.new_label), onClose) {
+fun NewLabelSheet(app: AppState, onClose: () -> Unit, onMade: (Label) -> Unit = {}) = Sheet(stringResource(R.string.new_label), onClose) {
     var color by remember { mutableStateOf("gray") }
-    NameForm(stringResource(R.string.label_name), stringResource(R.string.create), taken = { n -> app.store.labels.any { it.name.equals(n, true) } }, onSubmit = { app.store.save(Label(name = it, color = color)); onClose() }) {
+    NameForm(stringResource(R.string.label_name), stringResource(R.string.create), taken = { n -> app.store.labels.any { it.name.equals(n, true) } }, onSubmit = { name -> Label(name = name, color = color).let { app.store.save(it); onMade(it) }; onClose() }) {
         Text(stringResource(R.string.color), color = LocalColors.current.muted, fontSize = 15.sp)
         ColorDots(LABEL_COLORS, color) { color = it }
+    }
+}
+
+/** The labels of a note: each tap adds one or takes it off, and the sheet stays open for the next. */
+@Composable
+fun NoteLabelsSheet(app: AppState, chosen: List<String>, onClose: () -> Unit, onToggle: (String) -> Unit) {
+    val c = LocalColors.current
+    var new by remember { mutableStateOf(app.store.labels.isEmpty()) }
+    // In the order of when the sheet was opened, so that no row moves from under the finger.
+    val (recent, others) = remember {
+        val byId = app.store.labels.associateBy { it.id }
+        val recent = app.prefs.recentLabels.mapNotNull { byId[it] }.take(5)
+        recent to (app.store.labels - recent.toSet()).sortedWith(compareBy(byName) { it.name })
+    }
+    if (new) NewLabelSheet(app, onClose) { onToggle(it.id) }
+    else Sheet(stringResource(R.string.labels), onClose) {
+        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(c.card).verticalScroll(rememberScrollState())) {
+            for ((title, labels) in listOf(R.string.labels_recent to recent, R.string.labels_other to others)) if (labels.isNotEmpty()) {
+                if (recent.isNotEmpty()) Text(stringResource(title), Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), c.muted, fontSize = 14.sp)
+                for (l in labels) LabelRow(l, l.id in chosen) { onToggle(l.id) }
+            }
+            MenuRow(R.drawable.ic_plus, stringResource(R.string.new_label)) { new = true }
+        }
+    }
+}
+
+@Composable
+private fun LabelRow(label: Label, on: Boolean, onToggle: () -> Unit) {
+    val c = LocalColors.current
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onToggle() }.heightIn(min = 52.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_tag, null, c.labelText(label.color), 22.dp)
+        Text(label.name, Modifier.weight(1f), c.text, fontSize = 17.sp, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (on) Glyph(R.drawable.ic_check, null, c.accent, 22.dp)
     }
 }
 
