@@ -181,11 +181,11 @@ fun InboxSheet(app: AppState, onClose: () -> Unit) {
         Step.RENAME -> Sheet(stringResource(R.string.rename), onClose) {
             NameForm(stringResource(R.string.folder_name), stringResource(R.string.save), app.inboxName, { taken(app, it, null) }, { app.prefs.nameInbox(it); onClose() })
         }
-        Step.LOOK -> Sheet(stringResource(R.string.change_icon), onClose) { IconGrid(app.prefs.inboxIcon) { app.prefs.chooseInboxIcon(it); onClose() } }
+        Step.LOOK -> Sheet(stringResource(R.string.change_icon), onClose) { IconGrid(app.prefs.inboxIcon ?: "") { app.prefs.chooseInboxIcon(it); onClose() } }
         else -> Sheet(app.inboxName, onClose) {
             CardColumn {
                 MenuRow(R.drawable.ic_pencil, stringResource(R.string.rename)) { step = Step.RENAME }
-                MenuRow(folderIcon(app.prefs.inboxIcon), stringResource(R.string.change_icon)) { step = Step.LOOK }
+                MenuRow(app.inboxIcon, stringResource(R.string.change_icon)) { step = Step.LOOK }
                 MenuRow(R.drawable.ic_square_pen, stringResource(R.string.new_note)) { onClose(); app.newNote(Place.Inbox) }
             }
             Text(stringResource(R.string.inbox_hint), Modifier.padding(8.dp, 12.dp, 8.dp, 0.dp), LocalColors.current.muted, fontSize = 14.sp, lineHeight = 21.sp)
@@ -265,7 +265,7 @@ fun FolderPicker(app: AppState, title: String, now: Set<String?>, onClose: () ->
     val c = LocalColors.current
     Column(Modifier.clip(RoundedCornerShape(18.dp)).background(c.card).verticalScroll(rememberScrollState())) {
         if (onAny != null) PickRow(R.drawable.ic_notebook_text, stringResource(R.string.any), now.isEmpty()) { onAny(); onClose() }
-        PickRow(folderIcon(app.prefs.inboxIcon), app.inboxName, null in now) { onChoose(null); onClose() }
+        PickRow(app.inboxIcon, app.inboxName, null in now) { onChoose(null); onClose() }
         for ((folder, depth) in flatten(app.store.folders)) PickRow(folderIcon(folder.icon), folder.name, folder.id in now, depth) { onChoose(folder.id); onClose() }
     }
 }

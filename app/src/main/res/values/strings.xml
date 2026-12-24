@@ -99,6 +99,7 @@
     <string name="cancel">إلغاء</string>
     <string name="delete_folder">حذف مجلد «%1$s»؟</string>
     <string name="delete_folder_hint">لن تُحذف ملاحظاته. تنتقل إلى المجلد الأعلى أو إلى «%1$s».</string>
+    <string name="inbox">الوارد</string>
     <string name="inbox_hint">هنا كل ملاحظة ليس لها مجلد، لذلك لا يُحذف هذا المجلد.</string>
     <string name="delete_label">حذف وسم «%1$s»؟</string>
     <string name="delete_label_hint">لن تُحذف الملاحظات.</string>
@@ -134,7 +135,7 @@
     <string name="search_results">نتائج البحث</string>
     <string name="more_tasks">و%1$s غيرها</string>
     <string name="empty_folder">لا توجد ملاحظات في هذا المجلد</string>
-    <string name="empty_inbox">الملاحظات التي لا تتبع مجلداً تظهر هنا</string>
+    <string name="empty_inbox">الملاحظات التي ليس لها مجلد تظهر هنا</string>
     <string name="empty_all">لا توجد ملاحظات بعد</string>
     <string name="empty_quick">لا توجد ملاحظات في الوصول السريع</string>
     <string name="empty_todo">لا توجد مهام غير مكتملة</string>

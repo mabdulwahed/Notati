@@ -75,7 +75,7 @@ fun HomeScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit
                 places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open)
 
                 item(key = "folders") { GroupTitle(stringResource(R.string.my_folders)) }
-                item(key = "inbox") { PlaceRow(folderIcon(app.prefs.inboxIcon), app.inboxName, counts[Place.Inbox] ?: 0, true, tree.isEmpty(), Modifier.padding(start = 26.dp), onLong = { inboxSheet = true }) { open(Place.Inbox) } }
+                item(key = "inbox") { PlaceRow(app.inboxIcon, app.inboxName, counts[Place.Inbox] ?: 0, true, tree.isEmpty(), Modifier.padding(start = 26.dp), onLong = { inboxSheet = true }) { open(Place.Inbox) } }
                 items(tree, { "folder:" + it.folder.id }) { (folder, depth, hasChildren) ->
                     val folded = folder.id in app.prefs.folded
                     PlaceRow(

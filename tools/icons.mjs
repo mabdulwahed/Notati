@@ -5,8 +5,8 @@ const out = new URL('../app/src/main/res/drawable/', import.meta.url)
 const shapes = {
   path: (a) => a.d,
   line: (a) => `M${a.x1},${a.y1}L${a.x2},${a.y2}`,
-  polyline: (a) => 'M' + a.points.trim().replace(/\s+/g, 'L'),
-  polygon: (a) => 'M' + a.points.trim().replace(/\s+/g, 'L') + 'z',
+  polyline: (a) => 'M' + a.points.trim(),
+  polygon: (a) => 'M' + a.points.trim() + 'z',
   circle: ({ cx, cy, r }) => `M${+cx - +r},${cy}a${r},${r} 0,1 0,${2 * r},0a${r},${r} 0,1 0,${-2 * r},0`,
   rect: ({ x = 0, y = 0, width: w, height: h, rx = 0 }) => `M${+x + +rx},${y}h${w - 2 * rx}a${rx},${rx} 0,0 1,${rx},${rx}v${h - 2 * rx}a${rx},${rx} 0,0 1,${-rx},${rx}h${-(w - 2 * rx)}a${rx},${rx} 0,0 1,${-rx},${-rx}v${-(h - 2 * rx)}a${rx},${rx} 0,0 1,${rx},${-rx}z`,
 }

@@ -122,7 +122,8 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, private
         open(Screen.Editor(note.id))
     }
 
-    val inboxName get() = prefs.inboxName ?: context.getString(R.string.notes)
+    val inboxIcon get() = prefs.inboxIcon?.let(::folderIcon) ?: R.drawable.ic_inbox
+    val inboxName get() = prefs.inboxName ?: context.getString(R.string.inbox)
 
     /** The folder or label can be gone, as when it was deleted while its notes were open. */
     fun nameOf(place: Place): String? = when (place) {

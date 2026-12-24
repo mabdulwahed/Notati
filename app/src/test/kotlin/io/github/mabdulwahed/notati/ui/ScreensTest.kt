@@ -106,7 +106,7 @@ class ScreensTest {
         val sample = app.store.notes.first { it.title == app.getString(R.string.sample_title) }
         assertTrue(sameHtml(SAMPLE, sample.body))
         start()
-        row("الملاحظات").performClick()
+        row("الوارد").performClick()
         row(sample.title).performClick()
         shot("sample")
         val body = editor()!!
@@ -118,7 +118,7 @@ class ScreensTest {
         button("إرفاق").performClick()
         shot("attach")
         rule.onNodeWithText("تم").performClick()
-        rule.onNodeWithText("الملاحظات").performClick()
+        rule.onNodeWithText("الوارد").performClick()
         val saved = app.store.note(sample.id)!!
         assertTrue(saved.body, saved.body.startsWith("<h2 dir=\"auto\">هذهXX"))
         assertTrue(saved.updatedAt > sample.updatedAt)
@@ -162,12 +162,12 @@ class ScreensTest {
 
     @Test fun `the inbox has a menu of its own`() {
         start()
-        row("الملاحظات").performTouchInput { longClick() }; rule.waitForIdle()
+        row("الوارد").performTouchInput { longClick() }; rule.waitForIdle()
         shot("inbox-menu")
         rule.onNodeWithText("إعادة تسمية").performClick(); rule.waitForIdle()
-        rule.onNode(hasSetTextAction()).performTextReplacement("الوارد")
+        rule.onNode(hasSetTextAction()).performTextReplacement("بلا مجلد")
         rule.onNodeWithText("حفظ").performClick(); rule.waitForIdle()
-        row("الوارد").performClick(); rule.waitForIdle()
+        row("بلا مجلد").performClick(); rule.waitForIdle()
         rule.onNodeWithText(app.getString(R.string.sample_title)).assertExists()
     }
 
