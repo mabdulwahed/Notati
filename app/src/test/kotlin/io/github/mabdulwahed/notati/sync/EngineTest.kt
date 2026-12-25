@@ -50,12 +50,16 @@ class FakeDrive : Drive {
         check(); beforeWrite(path); calls += "write $path"
         val old = files.values.find { it.path == path }
         if (eTag != null && old?.eTag != eTag) throw DriveError(412, "changed")
-        return put(path, json.toString().toByteArray())
+        return put(path, json.toString().toByteArray()).also { if (lost) throw java.net.SocketTimeoutException("no answer") }
     }
+    /** Whether what is written arrives, but its answer does not. */
+    var lost = false
+    /** What happens after the first piece of a file. */
+    var afterPiece: () -> Unit = {}
     /** The answer for a file that is not taken. */
     var refuse: (String) -> Int? = { null }
-    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); refuse(path)?.let { calls += "refused $path"; throw DriveError(it, "no") }; folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
-    override fun download(id: String, to: File) { to.parentFile!!.mkdirs(); to.writeBytes((files[id] ?: throw DriveError(404, "")).bytes) }
+    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); refuse(path)?.let { calls += "refused $path"; throw DriveError(it, "no") }; onProgress(0f); afterPiece(); onProgress(.5f); folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
+    override fun download(id: String, to: File) { calls += "download $id"; Thread.sleep(slow); to.parentFile!!.mkdirs(); to.writeBytes((files[id] ?: throw DriveError(404, "")).bytes) }
     override fun sizeOf(id: String): Long? { check(); return files[id]?.bytes?.size?.toLong() }
     var beforeRemove: () -> Unit = {}
     override fun remove(id: String, eTag: String?) { check(); beforeRemove(); if (eTag != null && files[id].let { it != null && it.eTag != eTag }) throw DriveError(412, "changed"); if (id.startsWith("folder/")) { folders -= id.substringAfter('/'); return }; if (files.remove(id) != null) gone[id] = ++count }
@@ -84,7 +88,7 @@ class EngineTest {
         val marks = Room.inMemoryDatabaseBuilder(context, MarksDatabase::class.java).build()
         val engine = Engine(store, marks, drive) { "$it (copy)" }
         init { store.load { listOf(Note(SAMPLE_ID, "sample", "<p>x</p>", "x", createdAt = "2026-01-01T00:00:00Z")) }; wait { store.written() }; shadowOf(Looper.getMainLooper()).idle() }
-        fun sync(large: Boolean = true) = wait { engine.run(large).also { store.written() } }
+        fun sync(large: Boolean = true) = wait { engine.run({ large }).also { store.written() } }
         fun news() = wait { engine.hasNews() }
         fun titles() = store.notes.filter { it.id != SAMPLE_ID }.map { it.title }.sorted()
         fun write(id: String, text: String) { Thread.sleep(3); store.save((store.note(id) ?: Note(id)).copy(title = text, body = "<p>$text</p>", text = text)) }
@@ -106,7 +110,7 @@ class EngineTest {
         val engine = Engine(store, marks, drive) { "$it (copy)" }
         init { store.load { emptyList() }; settle() }
         fun settle() = repeat(3) { runCatching { wait { store.written() } }; shadowOf(Looper.getMainLooper()).idle() }
-        fun sync() { wait { engine.run(true) }; settle() }
+        fun sync() { wait { engine.run({ true }) }; settle() }
         fun sql(text: String) = db.openHelper.writableDatabase.execSQL(text)
         fun put(id: String, text: String) { Thread.sleep(3); store.save((store.note(id) ?: Note(id)).copy(title = text, body = "<p>$text</p>", text = text)); settle() }
         fun titles() = store.notes.map { it.title }.sorted()
@@ -399,6 +403,56 @@ class EngineTest {
         // The same when the link has expired and the folder is another one
         drive.wipe(); drive.expired = true; one.sync(); one.sync()
         assertEquals(3, drive.files.size); assertEquals(listOf("keep"), one.titles())
+    }
+
+    @Test fun `a note whose answer was lost is not kept twice`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "start"); one.sync(); two.sync()
+        fun lose() { drive.lost = true; assertTrue(runCatching { one.sync() }.isFailure); drive.lost = false }
+        one.write(a, "sent"); lose()
+        one.write(a, "written on"); one.sync(); one.sync(); two.sync()
+        for (phone in listOf(one, two)) assertEquals(listOf("written on"), phone.titles())
+        // A new note, and one that is deleted before the next round
+        one.write(b, "new"); lose(); one.write(b, "new and more"); one.sync()
+        assertEquals(listOf("new and more", "written on"), one.titles())
+        val c = newKey()
+        one.write(c, "short"); lose(); one.store.deleteForever(listOf(one.store.note(c)!!)); one.sync(); one.sync()
+        assertEquals(listOf("new and more", "written on"), one.titles()); assertEquals(2, there())
+        // What another phone wrote is still kept beside it.
+        two.sync(); one.write(a, "from one"); lose(); two.sync(); two.write(a, "from two"); two.sync(); one.write(a, "from one again")
+        one.sync()
+        assertEquals(listOf("from one again", "from two (copy)", "new and more"), one.titles())
+    }
+
+    @Test fun `a large file stops when Wi-Fi goes, or when syncing is given up`() {
+        val one = Phone("one")
+        one.write(a, "n"); val big = one.attach(a, "big.pdf", 11 * 1024 * 1024)
+        var wifi = true
+        drive.afterPiece = { wifi = false }
+        assertEquals(1, wait { one.engine.run({ wifi }).also { one.store.written() } }.waiting)
+        assertEquals("only the note went", 0 to 1, there("attachments/") to there())
+        wifi = true
+        lateinit var work: Job
+        drive.afterPiece = { work.cancel() }
+        wait { work = launch { one.engine.run({ true }) }; work.join() }
+        assertTrue(work.isCancelled); assertEquals(0, there("attachments/"))
+        drive.afterPiece = {}
+        assertEquals(0, one.sync().waiting)
+        assertTrue(one.store.note(a)!!.attachments.single { it.id == big.id }.uploaded)
+    }
+
+    @Test fun `a file that two want is brought once, and both hear how it went`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "n"); one.attach(a, "big.pdf", 11 * 1024 * 1024); one.sync(); two.sync()
+        val att = two.store.note(a)!!.attachments.single()
+        fun both() = wait { List(2) { async { runCatching { two.engine.fetch(att) }.isSuccess } }.awaitAll() }
+        fun downloads() = drive.calls.count { it.startsWith("download") }
+        drive.slow = 100; drive.calls.clear()
+        val held = drive.files.remove(att.driveItemId!!)!!
+        assertEquals(listOf(false, false), both()); assertEquals(1, downloads())
+        drive.files[att.driveItemId!!] = held
+        assertEquals(listOf(true, true), both()); assertEquals(2, downloads())
+        assertEquals(11L * 1024 * 1024, two.store.fileOf(att).length())
     }
 
     @Test fun `what fails is done the next time, and another account gets everything`() {

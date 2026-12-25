@@ -12,6 +12,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.mabdulwahed.notati.sync.SyncState
 import io.github.mabdulwahed.notati.sync.Syncer
+import io.github.mabdulwahed.notati.sync.Trouble
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.background
@@ -220,7 +221,7 @@ private fun AccountCard(app: AppState) {
             MenuRow(R.drawable.ic_log_out, stringResource(R.string.sign_out), c.red) { leaving = true }
         }
     }
-    Text(syncText(context, sync, app.prefs.wifiOnly), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), if (sync.reason.isNotEmpty() || sync.expired) c.red else c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+    Text(syncText(context, sync, app.prefs.wifiOnly), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), if (sync.trouble != null || sync.expired) c.red else c.muted, fontSize = 14.sp, lineHeight = 21.sp)
     // What can be done about them is done at OneDrive, where they are found by their names.
     if (sync.broken.isNotEmpty()) Text(stringResource(R.string.broken_what) + "\n" + sync.broken.take(5).joinToString("\n") { "\u2066$it\u2069" }, Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
     if (sync.refused.isNotEmpty()) Text(stringResource(R.string.refused_what) + "\n" + sync.refused.take(5).joinToString("\n") { "\u2068$it\u2069" }, Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
@@ -286,13 +287,23 @@ private fun freedText(context: Context, bytes: Long?) = when (bytes) {
     else -> context.getString(R.string.freed, sizeText(context, bytes))
 }
 
+/** What went wrong and what can be done about it. */
+private fun troubleText(context: Context, sync: Syncer) = when (sync.trouble) {
+    Trouble.OFFLINE -> context.getString(R.string.trouble_offline)
+    Trouble.FULL -> context.getString(R.string.trouble_full)
+    Trouble.BUSY -> context.getString(R.string.trouble_busy)
+    Trouble.NOT_ALLOWED -> context.getString(R.string.trouble_not_allowed)
+    Trouble.PHONE_FULL -> context.getString(R.string.trouble_phone_full)
+    Trouble.OTHER, null -> context.getString(R.string.trouble_other, "\u2068${sync.reason}\u2069")
+}
+
 /** How syncing stands, in full. */
 fun syncText(context: Context, sync: Syncer, wifiOnly: Boolean): String {
     val now = when (sync.state) {
-        SyncState.SIGNED_OUT -> if (sync.reason.isNotEmpty()) context.getString(R.string.sign_in_failed) + "\n" + sync.reason else context.getString(if (sync.expired) R.string.sync_expired else R.string.sync_what)
+        SyncState.SIGNED_OUT -> if (sync.trouble != null) context.getString(R.string.sign_in_failed) + "\n" + troubleText(context, sync) else context.getString(if (sync.expired) R.string.sync_expired else R.string.sync_what)
         SyncState.SYNCING -> sync.sending?.let { context.getString(R.string.sync_sending, it) } ?: context.getString(R.string.syncing)
         SyncState.OFFLINE -> context.getString(R.string.sync_offline)
-        SyncState.FAILED -> context.getString(R.string.sync_failed) + "\n" + sync.reason
+        SyncState.FAILED -> context.getString(R.string.sync_failed) + "\n" + troubleText(context, sync)
         SyncState.SYNCED -> if (sync.last == null) "" else context.getString(R.string.sync_last, dateText(context, sync.last!!, false))
     }
     if (sync.state == SyncState.SIGNED_OUT) return now

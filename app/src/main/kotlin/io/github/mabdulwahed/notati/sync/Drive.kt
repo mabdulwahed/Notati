@@ -13,7 +13,8 @@ data class Item(val id: String, val name: String = "", val eTag: String = "", va
 /** A folder with nothing in it, and when it was last changed. */
 class EmptyFolder(val id: String, val name: String, val changed: Instant)
 
-class DriveError(val status: Int, message: String) : IOException(message)
+/** `wait` is how many seconds OneDrive asks to be left alone, if it said so. */
+class DriveError(val status: Int, message: String, val wait: Long = 0) : IOException(message)
 
 /** A file there is not one that this app writes, as when it was cut off or changed by hand. */
 class Unreadable(cause: Exception? = null) : IOException("not readable", cause)
@@ -42,20 +43,27 @@ interface Drive {
 
 class OneDrive(private val account: Account, private val base: String = "https://graph.microsoft.com/v1.0", private val rest: (Long) -> Unit = Thread::sleep) : Drive {
     private fun <T> call(method: String, url: String, headers: Map<String, String> = emptyMap(), body: Sent? = null, open: Boolean = false, read: (Answer) -> T): T {
-        for (attempt in 0..3) {
+        var renewed = false
+        var attempt = 0
+        while (true) {
             // The address of an upload is a key by itself, and refuses the account's.
-            val key = if (open) emptyMap() else mapOf("Authorization" to "Bearer ${account.token()}")
+            val token = if (open) null else account.token()
+            val key = token?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
             val wait = request(method, if (url.startsWith("http")) url else base + url, key + headers, body).use { answer ->
                 if (answer.status in 200..299) return read(answer)
-                if (answer.status != 429 && answer.status !in 502..504 || attempt == 3) {
+                if (answer.status == 401 && token != null && !renewed) { renewed = true; account.refused(token); return@use 0 }
+                val asked = answer.headers("Retry-After")?.toLongOrNull()?.coerceAtLeast(0)
+                val busy = answer.status == 429 || answer.status in 502..504
+                // A long wait is for the next time, as nothing else would go on meanwhile.
+                if (!busy || attempt == 3 || (asked ?: 0) > 60) {
                     val said = runCatching { Json.parseToJsonElement(answer.text()).jsonObject["error"]!!.jsonObject.text("message") }.getOrNull()
-                    throw DriveError(answer.status, "OneDrive ${answer.status}" + said?.let { ": $it" }.orEmpty())
+                    throw DriveError(answer.status, "OneDrive ${answer.status}" + said?.let { ": $it" }.orEmpty(), if (busy) asked ?: 0 else 0)
                 }
-                answer.headers("Retry-After")?.toLongOrNull() ?: (1L shl attempt)
+                asked ?: (1L shl attempt)
             }
-            rest(minOf(wait, 60) * 1000) // busy: wait as asked
+            if (wait > 0) rest(wait * 1000) // busy: wait as asked
+            attempt++
         }
-        error("not reached")
     }
     private fun json(answer: Answer) = jsonOf(answer.text())
     private fun at(path: String) = "/me/drive/special/approot:/" + path.split('/').joinToString("/") { Uri.encode(it) }

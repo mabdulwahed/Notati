@@ -2,10 +2,14 @@ package io.github.mabdulwahed.notati.sync
 
 import android.util.Log
 import io.github.mabdulwahed.notati.data.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -45,7 +49,8 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         return listOf(Folders(), Labels()).any { val (hash, sent) = it.hash() to io { marks.meta("${it.name}.hash") }; hash != sent && !(sent == null && it.list().isEmpty()) }
     }
 
-    suspend fun run(largeToo: Boolean, onProgress: (String?) -> Unit = {}): Result {
+    /** `largeToo` is asked again while large files are sent, as Wi-Fi can go meanwhile. */
+    suspend fun run(largeToo: () -> Boolean, onProgress: (String?) -> Unit = {}): Result {
         var again = false
         // What is known of OneDrive must not be trusted more than what is on the phone.
         if (store.emptied) { io { database.clearAllTables() }; store.emptied = false }
@@ -111,7 +116,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         removeEmptyFolders()
 
         // 4. Files before the notes that name them, but no note waits for a large one
-        sendFiles(large = false, onProgress)
+        sendFiles(large = false, { true }, onProgress)
 
         // 5. Notes that were changed here
         if (sendNotes()) again = true
@@ -119,12 +124,13 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         store.forgetGone(told - io { marks.notes() }.map { it.id }.toSet())
 
         // 6. The large files, and the notes that now know where those are
-        if (largeToo && sendFiles(large = true, onProgress) && sendNotes()) again = true
+        if (largeToo() && sendFiles(large = true, largeToo, onProgress) && sendNotes()) again = true
 
-        fetchMissing(largeToo)
+        val large = largeToo()
+        fetchMissing(large)
         val files = store.notes.flatMap { it.attachments }.distinctBy { it.id }
         val sent = io { marks.files() }.mapTo(HashSet()) { it.id }
-        val waiting = if (largeToo) 0 else io { files.count { it.isLarge && it.id !in sent && store.fileOf(it).exists() } }
+        val waiting = if (large) 0 else io { files.count { it.isLarge && it.id !in sent && store.fileOf(it).exists() } }
         return Result(waiting, again, broken.values.toList(), files.filter { it.id in refused && it.id !in sent }.map { it.name })
     }
 
@@ -140,8 +146,9 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             if (now[note.id] == mark?.hash || !worthSending(note, mark)) continue
             val path = "notes/${note.id}.json"
             try {
-                val item = io { drive.write(path, note.toJson(), mark?.eTag) }
-                io { marks.put(NoteMark(note.id, item.id, item.eTag, hashOf(note))) }
+                // Kept before it goes, as the answer can be lost after OneDrive has the note.
+                val item = io { marks.put(Meta("sending.${note.id}", now.getValue(note.id))); drive.write(path, note.toJson(), mark?.eTag) }
+                io { marks.put(NoteMark(note.id, item.id, item.eTag, now.getValue(note.id))); marks.dropMeta("sending.${note.id}") }
             } catch (e: DriveError) {
                 if (e.status != 412 && e.status != 404) throw e
                 // Changed or deleted there since step 1
@@ -209,13 +216,15 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     /** Puts a note from OneDrive in the place of the one here, or beside it if both were changed. */
     private suspend fun take(item: Item, there: Note) {
         beforeChange(there.id)
-        val mark = io { marks.note(there.id) }
+        val (mark, sending) = io { marks.note(there.id) to marks.meta("sending.${there.id}") }
         // From here to the marks nothing is waited for, so no edit comes in between.
         val here = store.note(there.id)
         if (here == null && mark != null) return // deleted here meanwhile
         val hash = hashOf(there)
         val hereHash = here?.let(::hashOf)
-        if (hereHash != hash) {
+        // Sent from here, though its answer never came. What was written or deleted here since is newer, and goes there next.
+        val own = hash == sending && (here != null || there.id in store.gone)
+        if (hereHash != hash && !own) {
             if (here == null || mark?.hash == hereHash) store.take(there)
             else {
                 val order = compareValues(timeOf(there), timeOf(here))
@@ -235,11 +244,14 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     /** What OneDrive refused, and when. Each is tried again after an hour, as sending it over and over would cost data. */
     private val refused = HashMap<String, Long>()
 
+    private class NotNow : IOException("large files wait")
+
     /** Sends the files that are not there, either the large ones or the others. Returns whether there were any. */
-    private suspend fun sendFiles(large: Boolean, onProgress: (String?) -> Unit): Boolean {
+    private suspend fun sendFiles(large: Boolean, allowed: () -> Boolean, onProgress: (String?) -> Unit): Boolean {
+        val context = currentCoroutineContext()
         var sent = false
         val there = io { marks.files() }.associateTo(HashMap()) { it.id to it.itemId }
-        for (note in store.notes) for (att in note.attachments) {
+        all@ for (note in store.notes) for (att in note.attachments) {
             if (att.isLarge != large) continue
             // The marks are trusted, not the note: one from a backup says it was sent, but perhaps to a folder that is gone.
             var itemId = there[att.id] // two notes can have the same file
@@ -247,6 +259,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             if (itemId == null) {
                 val file = store.fileOf(att)
                 if (!io { file.exists() } || refused[att.id].let { it != null && System.currentTimeMillis() - it < HOUR }) continue
+                if (!allowed()) break@all
                 onProgress(att.name)
                 val key = "upload.${att.id}"
                 val session = object : Drive.Session {
@@ -255,8 +268,13 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
                         set(to) { if (to == null) marks.dropMeta(key) else marks.put(Meta(key, to)) }
                 }
                 try {
-                    itemId = io { drive.upload("attachments/${note.id}/${pathName(note, att)}", file, att.mime, session) { onProgress("${att.name} ${(it * 100).toInt()}%") } }.id
-                } catch (e: DriveError) {
+                    itemId = io { drive.upload("attachments/${note.id}/${pathName(note, att)}", file, att.mime, session) {
+                        // Before each piece. What was sent stays there, and the rest follows another time.
+                        context.ensureActive()
+                        if (!allowed()) throw NotNow()
+                        onProgress("${att.name} ${(it * 100).toInt()}%")
+                    } }.id
+                } catch (e: NotNow) { break@all } catch (e: DriveError) {
                     // One file that OneDrive does not take must not hold back the notes and the other files.
                     if (e.status !in ONLY_THIS) throw e
                     Log.w("Engine", "refused: ${e.message}")
@@ -293,14 +311,28 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         val wanted = store.notes.filter { !it.trashed }.flatMap { it.attachments }.distinctBy { it.id }.filter { att -> att.driveItemId != null && !att.isLarge && (largeToo || att.isPicture) && att.driveItemId !in notThere }
         val missing = io { wanted.filter { !store.fileOf(it).exists() && !store.isFreed(it) } }
         for (some in missing.chunked(AT_ONCE)) coroutineScope {
-            for (att in some) launch { try { fetch(att) } catch (e: DriveError) { if (e.status == 404) notThere += att.driveItemId!!; Log.w("Engine", "not fetched", e) } }
+            for (att in some) launch { try { fetch(att) } catch (e: DriveError) { if (e.wait > 0) throw e; if (e.status == 404) notThere += att.driveItemId!!; Log.w("Engine", "not fetched", e) } }
         }
     }
 
+    /** The files that are on their way here. */
+    private val coming = HashMap<String, CompletableDeferred<Unit>>()
+
+    /** Brings a file. Whoever wants one that is on its way waits for that. For the main thread. */
     suspend fun fetch(att: Attachment) {
         val id = att.driveItemId ?: throw IOException("not in OneDrive")
-        io { drive.download(id, store.fileOf(att)); store.brought(att) }
-        store.fetched++
+        coming[att.id]?.let { return it.await() }
+        val done = CompletableDeferred<Unit>()
+        coming[att.id] = done
+        try {
+            io { if (!store.fileOf(att).exists()) drive.download(id, store.fileOf(att)); store.brought(att) }
+            store.fetched++
+            done.complete(Unit)
+        } catch (e: Exception) {
+            // That one was given up says nothing about those who wait.
+            done.completeExceptionally(if (e is CancellationException) IOException("stopped") else e)
+            throw e
+        } finally { coming -= att.id }
     }
 
     /** What could be removed from the phone, as OneDrive should have it. Not for the main thread. */
