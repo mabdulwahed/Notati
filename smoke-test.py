@@ -62,6 +62,12 @@ def tap(text, seconds=40):
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
 
 
+def tap_whole(text):
+    """What says this and no more, where other things on screen start with the same word."""
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == text)
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+
+
 def scroll_to(text):
     """Moves the page up until the text shows, clear of the bottom edge."""
     for _ in range(12):
@@ -86,8 +92,7 @@ def tool(name):
 def tap_save():
     """The button of the window for shared things, whose title starts with the same word."""
     wait_for('حفظ في نوتاتي')
-    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
-    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap_whole('حفظ')
 
 
 def key(*names):
@@ -288,8 +293,7 @@ def run(apk):
     key('KEYCODE_WAKEUP')
     adb('shell', 'wm', 'dismiss-keyguard')
     time.sleep(2)
-    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
-    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap_whole('حفظ')
     tap('تشغيل')
     wait_for('موضع التشغيل')
     shot('14-recording')
@@ -396,7 +400,8 @@ def run(apk):
     write('callback')
     tap('تذكير')
     tap('غداً صباحاً')
-    tap('Allow')
+    wait_for('Allow')
+    tap_whole('Allow')
     wait_for('غداً 9:00')
     shot('16-reminder')
     key('BACK')
