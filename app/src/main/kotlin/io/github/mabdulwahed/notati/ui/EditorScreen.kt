@@ -189,6 +189,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     LaunchedEffect(open, open.changes) { if (open.changes > 0) { delay(600); open.save() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { (context.applicationContext as App).player.pause(); open.save() }
     DisposableEffect(open) { onDispose { open.close() } }
+    // A new note can also be left without its back button, as when a widget asks for another one. While a page lies over it, it stays.
+    DisposableEffect(Unit) { onDispose { if (fresh && me !in app.stack) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) } } }
     fun leave() {
         storing?.takeIf { it.isActive }?.let { job -> scope.launch { job.join(); leave() }; return } // a drawing that was just finished
         open.endRecording()
@@ -289,13 +291,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         note, { menu = false }, { color -> app.current(id)?.let { app.keep(it.copy(color = color)) } },
         onQuick = { app.current(id)?.let { n -> if (app.store.note(id) == null) app.keep(n.copy(quick = !n.quick)) else app.quick(listOf(n), !n.quick) } },
         onMove = { move = true },
-        // An empty note is not stored yet, and there is nothing to copy or put away.
+        // There is nothing to copy or put away in an empty note, which may not be stored yet.
         onCopy = if (note.isEmpty) null else ({ open.endRecording(); open.save(); app.store.note(id)?.let(app::duplicate) }),
         onArchive = if (note.isEmpty) null else ({ open.endRecording(); open.save(); app.store.note(id)?.let { app.archive(listOf(it), !it.archived) }; leave() }),
         onDelete = {
             open.endRecording()
             open.save()
-            app.store.note(id)?.takeIf { !it.isEmpty }?.let { app.trash(listOf(it)) }
+            // Leaving removes a new one that is still empty. An older one can be empty too.
+            app.store.note(id)?.takeIf { !fresh || !it.isEmpty }?.let { app.trash(listOf(it)) }
             leave()
         },
     )

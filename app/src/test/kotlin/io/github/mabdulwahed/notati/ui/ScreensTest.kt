@@ -887,6 +887,29 @@ class ScreensTest {
         button("الترتيب").assertExists() // back in the folder
     }
 
+    @Test fun `an empty note is deleted from its page like any other`() {
+        app.store.save(Note("blank", createdAt = now()))
+        start(); row("كل الملاحظات").performClick(); rule.waitForIdle()
+        row("بلا عنوان").performClick(); rule.waitForIdle()
+        menu("حذف")
+        assertTrue(app.store.note("blank")!!.trashed)
+        rule.onNodeWithText("بلا عنوان").assertDoesNotExist()
+        rule.onNodeWithText("تراجع").performClick(); rule.waitForIdle()
+        assertTrue(!app.store.note("blank")!!.trashed)
+    }
+
+    @Test fun `an empty new note does not stay behind when a widget opens another`() {
+        val before = app.store.notes.map { it.id }.toSet()
+        start(); button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        // As before the camera opens, or a recording starts
+        rule.runOnUiThread { app.store.save(Note(app.getSharedPreferences("app", 0).getString("openedNote", null)!!)) }
+        rule.waitForIdle()
+        assertEquals(before.size + 1, app.store.notes.size)
+        rule.runOnUiThread { android.app.Instrumentation().callActivityOnNewIntent(activity, Wish.intent(activity, Wish.WRITE)) }
+        rule.waitForIdle(); Thread.sleep(400); rule.waitForIdle()
+        assertEquals(before, app.store.notes.map { it.id }.toSet())
+    }
+
     @Test fun `notes are put in quick access from the list`() {
         start(); openMeetings()
         row("أسئلة لاجتماع الأحد").performTouchInput { longClick() }
