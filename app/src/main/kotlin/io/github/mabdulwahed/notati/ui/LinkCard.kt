@@ -1,5 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.Image
@@ -27,8 +29,14 @@ import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Preview
 import io.github.mabdulwahed.notati.editor.isRtl
+import io.github.mabdulwahed.notati.nameOfPost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** What a card says of a page, or nothing while it is not known. */
+fun nameOfPage(context: Context, link: Link, page: Preview?) = page?.title.orEmpty().ifEmpty { context.nameOfPost(link, page).orEmpty() }
+/** Under it: the site, or who wrote a post. */
+fun siteOfPage(link: Link, page: Preview?) = page?.by?.takeIf { page.title.isNotEmpty() }?.let { "$it · X" } ?: link.host
 
 /**
  * A page: its picture, title and site. `titled` is off where the title is shown already, and `more` counts the links after it.
@@ -40,7 +48,8 @@ fun LinkCard(link: Link, preview: Preview?, modifier: Modifier = Modifier, title
     val picture by produceState<ImageBitmap?>(null, preview?.picture) { value = preview?.picture?.let { withContext(Dispatchers.IO) { readPicture(it, 480) } }?.asImageBitmap() }
     val back = c.text.copy(alpha = .06f)
     val frame = modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(back).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-    val title = preview?.title.orEmpty().takeIf { titled }.orEmpty()
+    val context = LocalContext.current
+    val title = if (titled) nameOfPage(context, link, preview) else ""
     val image: @Composable (Modifier) -> Unit = { size ->
         Box(size.background(back), Alignment.Center) {
             picture?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) } ?: Glyph(R.drawable.ic_globe, null, c.muted)
@@ -54,7 +63,7 @@ fun LinkCard(link: Link, preview: Preview?, modifier: Modifier = Modifier, title
             val far = title.firstNotNullOfOrNull { isRtl(it) } == !rtl
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, if (far) Alignment.End else Alignment.Start)) {
                 val ltr = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
-                Text(link.host, Modifier.weight(1f, fill = false), c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = ltr)
+                Text(siteOfPage(link, preview), Modifier.weight(1f, fill = false), c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (preview?.by == null) ltr else LocalTextStyle.current.copy(textDirection = byContent()))
                 if (more > 0) Text("+$more", color = c.muted, fontSize = 13.sp, style = ltr)
             }
         }

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import kotlin.math.roundToInt
+import java.io.File
 
 @Composable
 fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit) {
@@ -94,6 +95,25 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 SizeRow(stringResource(R.string.english_size), stringResource(R.string.english_sample), look.english, TextDirection.Ltr) { prefs.chooseText(prefs.text.copy(english = it)) }
             }
 
+            GroupTitle(stringResource(R.string.start_and_folders))
+            var picking by remember { mutableStateOf<Int?>(null) }
+            fun folderName(id: String?) = app.nameOf(app.folderFor(id)?.let(Place::InFolder) ?: Place.Inbox).orEmpty()
+            CardColumn {
+                MenuRow(prefs.start.icon, stringResource(R.string.start_with), value = stringResource(prefs.start.label), leads = true) { picking = R.string.start_with }
+                Line()
+                MenuRow(R.drawable.ic_square_pen, stringResource(R.string.new_notes_in), value = folderName(prefs.newFolder), leads = true) { picking = R.string.new_notes_in }
+                Line()
+                MenuRow(R.drawable.ic_share, stringResource(R.string.shared_in), value = folderName(prefs.shareFolder), leads = true) { picking = R.string.shared_in }
+            }
+            when (val what = picking) {
+                null -> Unit
+                R.string.start_with -> Sheet(stringResource(what), { picking = null }) {
+                    CardColumn { for (start in Start.entries) { if (start != Start.FOLDERS) Line(); PickRow(start.icon, stringResource(start.label), prefs.start == start) { prefs.chooseStart(start); picking = null } } }
+                }
+                R.string.new_notes_in -> FolderPicker(app, stringResource(what), setOf(app.folderFor(prefs.newFolder)), { picking = null }, onChoose = prefs::chooseNewFolder)
+                else -> FolderPicker(app, stringResource(what), setOf(app.folderFor(prefs.shareFolder)), { picking = null }, onChoose = prefs::chooseShareFolder)
+            }
+
             // Only Samsung's phones tell when their pen is pulled out.
             if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
                 GroupTitle(stringResource(R.string.drawing_page))
@@ -119,7 +139,15 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
             var freeing by remember { mutableStateOf(false) }
             var choosing by remember { mutableStateOf(false) }
             var previews by remember { mutableLongStateOf(app.previews.size()) }
+            // The database is the text of the notes and of their earlier versions. The whole has the files and the phone's cache as well.
+            val taken by produceState<Pair<Long, Long>?>(null, room, previews) {
+                value = withContext(Dispatchers.IO) { sizeOf(context.dataDir) to sizeOf(context.getDatabasePath("notati.db").parentFile!!) }
+            }
             CardColumn {
+                InfoRow(R.drawable.ic_hard_drive, stringResource(R.string.whole_size), taken?.let { sizeText(context, it.first) }.orEmpty())
+                Line()
+                InfoRow(R.drawable.ic_database, stringResource(R.string.database_size), taken?.let { sizeText(context, it.second) }.orEmpty())
+                Line()
                 if (files.isEmpty()) InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), stringResource(R.string.no_attachments))
                 else MenuRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), value = room?.let { roomText(context, it.first) }, leads = true) { app.open(Screen.Files) }
                 if (app.sync.state != SyncState.SIGNED_OUT) {
@@ -241,6 +269,8 @@ private fun LeadRow(icon: Int, text: String, value: String, onClick: () -> Unit)
     }
 }
 
+private fun sizeOf(folder: File) = folder.walk().filter { it.isFile }.sumOf { it.length() }
+
 private fun roomText(context: Context, bytes: Long) = if (bytes == 0L) context.getString(R.string.size_none) else sizeText(context, bytes)
 
 private fun freedText(context: Context, bytes: Long?) = when (bytes) {
@@ -284,7 +314,7 @@ private fun SwitchRow(icon: Int, text: String, what: String, on: Boolean, onChan
             Text(text, color = c.text, fontSize = 17.sp)
             Text(what, color = c.muted, fontSize = 14.sp)
         }
-        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = c.fill, checkedThumbColor = c.onFill, uncheckedTrackColor = c.field, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.muted))
+        AppSwitch(on)
     }
 }
 

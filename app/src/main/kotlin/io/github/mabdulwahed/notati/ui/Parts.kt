@@ -106,6 +106,13 @@ fun Confirm(title: String, text: String?, action: String, onClose: () -> Unit, o
     title = { AsOnPage { Text(title, fontSize = 19.sp) } }, text = text?.let { { AsOnPage { Text(it, fontSize = 16.sp) } } },
 )
 
+/** Shows whether a row that is pressed as a whole is on. */
+@Composable
+fun AppSwitch(on: Boolean) {
+    val c = LocalColors.current
+    Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = c.fill, checkedThumbColor = c.onFill, uncheckedTrackColor = c.field, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.muted))
+}
+
 /** The floating button for a new note. */
 @Composable
 fun NewNoteButton(modifier: Modifier, onClick: () -> Unit) {
@@ -114,6 +121,26 @@ fun NewNoteButton(modifier: Modifier, onClick: () -> Unit) {
         modifier.navigationBarsPadding().padding(20.dp).size(60.dp).shadow(if (c.dark) 0.dp else 8.dp, CircleShape).background(c.fill, CircleShape).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
         Alignment.Center,
     ) { Glyph(R.drawable.ic_square_pen, stringResource(R.string.new_note), c.onFill, 26.dp) }
+}
+
+/** What was just done, with a button that undoes it. */
+@Composable
+fun Said(data: SnackbarData, icon: Int?) {
+    val c = LocalColors.current
+    val shape = RoundedCornerShape(28.dp)
+    Row(
+        Modifier.widthIn(max = 440.dp).heightIn(min = 56.dp).shadow(8.dp, shape).background(c.card, shape).background(c.muted.copy(alpha = .2f), shape).padding(start = 18.dp, end = if (data.visuals.actionLabel == null) 18.dp else 4.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        if (icon != null) Glyph(icon, null, c.muted, 20.dp)
+        Text(data.visuals.message, Modifier.weight(1f, fill = false).padding(vertical = 8.dp), c.text, fontSize = 16.sp)
+        data.visuals.actionLabel?.let { undo ->
+            Row(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (c.dark) c.accent.copy(alpha = .15f) else c.card).clickable(role = Role.Button) { data.performAction() }.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_undo_2, null, c.accent, 18.dp)
+                Text(undo, color = c.accent, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
 }
 
 /** The words that were searched for, marked. */

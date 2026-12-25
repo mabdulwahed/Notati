@@ -38,7 +38,7 @@ data class Note(
     val deviceId: String = "",
     val extra: JsonObject = JsonObject(emptyMap()),
 ) {
-    val isEmpty get() = title.isBlank() && text.isBlank() && attachments.isEmpty()
+    val isEmpty get() = title.isBlank() && text.isBlank() && attachments.isEmpty() && reminder == null
     /** The note every new phone starts with. It is not worth sending until it is changed. */
     val isUntouchedSample get() = id == SAMPLE_ID && updatedAt == createdAt && !trashed
     val hasOpenTask get() = "data-checked=\"false\"" in body
@@ -126,6 +126,6 @@ data class Label(@PrimaryKey val id: String = newKey(), val name: String, val co
 @Entity(tableName = "versions", indices = [Index("noteId")])
 data class Version(@PrimaryKey val id: String = newKey(), val noteId: String, val at: String, val title: String, val body: String, val text: String)
 
-private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.flag(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 private fun JsonObject.without(keys: Set<String>) = JsonObject(filterKeys { it !in keys })

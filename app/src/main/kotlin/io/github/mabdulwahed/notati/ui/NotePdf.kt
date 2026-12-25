@@ -63,7 +63,7 @@ class NotePages(base: Context, paired: Boolean, title: String, doc: Doc, files: 
         // A page ends between two rows of letters.
         val ends = (0 until column.childCount).map(column::getChildAt).flatMap { v ->
             v as TextView
-            (0 until v.lineCount).map { v.top + v.totalPaddingTop + v.layout.getLineBottom(it) }
+            if (v is NoteEditText) v.rowEnds.map { v.top + it } else (0 until v.lineCount).map { v.top + v.totalPaddingTop + v.layout.getLineBottom(it) }
         }
         pages = pagesOf(ends, height)
     }

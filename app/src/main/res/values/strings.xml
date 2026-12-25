@@ -34,9 +34,9 @@
     <string name="files">الملفات المرفقة</string>
     <string name="attach">إرفاق</string>
     <string name="attach_picture">صورة</string>
-    <string name="attach_camera">التقاط صورة</string>
+    <string name="attach_camera">كاميرا</string>
     <string name="attach_file">ملف</string>
-    <string name="attach_record">تسجيل صوتي</string>
+    <string name="attach_record">تسجيل</string>
     <string name="record">التسجيل الصوتي</string>
     <string name="recording">يجري التسجيل</string>
     <string name="recording_paused">التسجيل متوقف مؤقتاً</string>
@@ -50,8 +50,6 @@
     <string name="mic_denied">اسمح لنوتاتي باستعمال الميكروفون من إعدادات الهاتف</string>
     <string name="play">تشغيل</string>
     <string name="play_position">موضع التشغيل</string>
-    <string name="picture_place">تظهر داخل النص</string>
-    <string name="file_place">يظهر أسفل الملاحظة</string>
     <string name="attach_failed">تعذر إرفاق الملف</string>
     <string name="no_app">لا يوجد تطبيق يفتح هذا الملف</string>
     <string name="file_missing">ملف هذا المرفق غير موجود على الهاتف</string>
@@ -154,8 +152,8 @@
         <item quantity="many">بعد %1$s دقيقة</item>
         <item quantity="other">بعد %1$s دقيقة</item>
     </plurals>
-    <string name="attach_scan">مسح مستند</string>
-    <string name="scan_name">مستند %1$s</string>
+    <string name="attach_scan">مسح</string>
+    <string name="scan_name">مسح ضوئي %1$s</string>
     <string name="scan_failed">تعذر فتح الماسح.</string>
     <string name="scan_away">لم يجهز الماسح بعد. يحتاج خدمات Google واتصالاً بالإنترنت أول مرة، فجرّب بعد قليل.</string>
     <string name="widget_buttons">أزرار سريعة</string>
@@ -228,11 +226,11 @@
     <string name="restore">استعادة</string>
     <string name="delete_forever">حذف نهائي</string>
     <string name="delete_forever_confirm">حذف نهائي؟ لا يمكن التراجع عنه.</string>
-    <string name="done_archive">أُرشفت: %1$s</string>
-    <string name="done_unarchive">أُعيدت من الأرشيف: %1$s</string>
-    <string name="done_trash">حُذفت: %1$s</string>
-    <string name="done_restore">استُعيدت: %1$s</string>
-    <string name="done_move">نُقلت: %1$s</string>
+    <string name="done_archive">أُرشفت %1$s</string>
+    <string name="done_unarchive">أُعيدت %1$s</string>
+    <string name="done_trash">حُذفت %1$s</string>
+    <string name="done_restore">استُعيدت %1$s</string>
+    <string name="done_move">نُقلت %1$s</string>
     <string name="note_color">لون الملاحظة</string>
     <string name="color_default">بلا لون</string>
     <string name="color_red">أحمر</string>
@@ -286,6 +284,8 @@
     <string name="english_sample" translatable="false">This is how English notes look</string>
     <string name="usual_size">الحجم المعتاد</string>
     <string name="storage">المرفقات والتخزين</string>
+    <string name="whole_size">كل ما يحفظه التطبيق</string>
+    <string name="database_size">قاعدة البيانات</string>
     <string name="attachments_size">المرفقات على الهاتف</string>
     <string name="no_files">لا توجد مرفقات في ملاحظاتك</string>
     <string name="no_attachments">لا توجد</string>
@@ -360,4 +360,95 @@
     <string name="pen_opens">فتح صفحة الرسم عند إخراج القلم</string>
     <string name="pen_opens_what">عندما تكون داخل ملاحظة</string>
     <string name="color_black">أسود</string>
+    <string name="start_and_folders">البداية والمجلدات</string>
+    <string name="start_with">يبدأ التطبيق بـ</string>
+    <string name="start_folders">المجلدات</string>
+    <string name="start_last">آخر ملاحظة فتحتها</string>
+    <string name="new_notes_in">الملاحظات الجديدة في</string>
+    <string name="shared_in">ما تشاركه من التطبيقات في</string>
+    <string name="a_post">منشور على X</string>
+    <string name="post_by">منشور من %1$s على X</string>
+    <string name="photo_from">صورة من %1$s</string>
+    <string name="video_from">فيديو من %1$s</string>
+    <string name="audio_from">صوت من %1$s</string>
+    <string name="file_from">ملف من %1$s</string>
+
+    <!-- Links between notes -->
+    <string name="link_note">ربط بملاحظة</string>
+    <string name="link_note_none">لا توجد ملاحظة بهذه الكلمات</string>
+    <string name="last_notes">آخر الملاحظات</string>
+    <string name="note_open">فتح الملاحظة</string>
+    <string name="link_other">ربط بملاحظة أخرى</string>
+    <string name="note_unlink">إزالة الربط وإبقاء الاسم</string>
+    <string name="mentioned_in">مذكورة في</string>
+    <string name="locked_note">ملاحظة مقفلة</string>
+    <string name="locked_note_open">اضغط لفتحها بالبصمة</string>
+    <string name="in_trash">في المحذوفات</string>
+    <string name="in_trash_hint">هذه الملاحظة في المحذوفات.</string>
+    <string name="open_to_read">فتح للقراءة</string>
+    <string name="note_in">ملاحظة · %1$s</string>
+
+    <!-- Reminders -->
+    <string name="attach_note">ملاحظة</string>
+    <string name="reminder">تذكير</string>
+    <string name="reminders">التذكيرات</string>
+    <string name="a_reminder">تذكير</string>
+    <string name="reminder_done">تم</string>
+    <string name="reminder_later">بعد ساعة</string>
+    <string name="reminder_finish">إنهاء التذكير</string>
+    <string name="reminder_delete">حذف التذكير</string>
+    <string name="reminder_set">الموعد الحالي</string>
+    <string name="reminder_over">انتهى التذكير</string>
+    <string name="reminder_next">التالي %1$s</string>
+    <string name="reminder_locked">تذكير من ملاحظة مقفلة</string>
+    <string name="reminders_missed">فائتة</string>
+    <string name="reminders_coming">قادمة</string>
+    <string name="reminders_none">لا توجد تذكيرات. أضف واحداً من زر «تذكير» تحت عنوان الملاحظة.</string>
+    <string name="day_today">اليوم</string>
+    <string name="day_tomorrow">غداً</string>
+    <string name="this_evening">مساء اليوم</string>
+    <string name="tomorrow_morning">غداً صباحاً</string>
+    <string name="next_week">الأسبوع القادم</string>
+    <string name="other_time">تاريخ ووقت آخر</string>
+    <string name="day_and_time">تاريخ ووقت</string>
+    <string name="time">الوقت</string>
+    <string name="time_is_past">هذا الموعد مضى</string>
+    <string name="choose">اختيار</string>
+    <string name="repeat">التكرار</string>
+    <string name="repeat_none">بلا تكرار</string>
+    <string name="repeat_daily">كل يوم</string>
+    <string name="repeat_weekly">كل أسبوع</string>
+    <string name="repeat_monthly">كل شهر</string>
+    <string name="month_before">الشهر السابق</string>
+    <string name="month_after">الشهر التالي</string>
+    <string name="notifications_off">إشعارات نوتاتي مغلقة، ولن تصلك التذكيرات. اضغط لتشغيلها.</string>
+    <string name="notifications_denied">لن تصلك التذكيرات لأن الإشعارات مغلقة</string>
+    <string name="sleep_title">لتصلك التذكيرات دائماً</string>
+    <string name="sleep_text">يوقف هاتفك إشعارات التطبيقات التي لا تفتحها لمدة طويلة. أضف نوتاتي إلى «التطبيقات التي لا تدخل في وضع السكون أبداً».</string>
+    <string name="open_settings">فتح الإعدادات</string>
+    <string name="not_now">ليس الآن</string>
+    <string-array name="week_days">
+        <item>ح</item>
+        <item>ن</item>
+        <item>ث</item>
+        <item>ر</item>
+        <item>خ</item>
+        <item>ج</item>
+        <item>س</item>
+    </string-array>
+
+    <!-- Tables -->
+    <string name="table">جدول</string>
+    <string name="the_table">الجدول</string>
+    <string name="cell_before">الخلية السابقة</string>
+    <string name="cell_after">الخلية التالية</string>
+    <string name="a_row">صف</string>
+    <string name="a_column">عمود</string>
+    <string name="table_leave">إنهاء الكتابة في الجدول</string>
+    <string name="row_above">إضافة صف فوقه</string>
+    <string name="column_before">إضافة عمود قبله</string>
+    <string name="first_row_heads">الصف الأول عنوان</string>
+    <string name="row_delete">حذف هذا الصف</string>
+    <string name="column_delete">حذف هذا العمود</string>
+    <string name="table_delete">حذف الجدول</string>
 </resources>

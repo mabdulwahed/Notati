@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -49,10 +50,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,11 +87,16 @@ import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Preview
 import io.github.mabdulwahed.notati.data.linkOf
+import io.github.mabdulwahed.notati.data.onlyLink
+import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.draw.*
+import io.github.mabdulwahed.notati.editor.Cell
+import io.github.mabdulwahed.notati.editor.CellEditor
 import io.github.mabdulwahed.notati.editor.EditorState
 import io.github.mabdulwahed.notati.editor.LinkPreview
+import io.github.mabdulwahed.notati.editor.LinkedNote
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.CoroutineScope
@@ -101,6 +110,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
 private enum class Panel { NONE, ATTACH, FORMAT }
+
+private data class Picking(val instead: Mark?)
 
 /** An open note: its fields, and the views its text is written in. */
 @SuppressLint("ViewConstructor", "SetTextI18n")
@@ -136,6 +147,10 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     val title = EditText(context)
     val body = NoteEditText(context, colors.editor, look)
     val view = ScrollView(context)
+    /** The text, and the field for the cells of its tables. */
+    val cells = CellEditor(context, body, pageRtl)
+    var cell by mutableStateOf<Cell?>(null)
+        private set
 
     init {
         fun dp(n: Int) = (n * density).toInt()
@@ -165,19 +180,25 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             pictureOf = ::picture
             onEdit = { this@OpenNote.doc = it; bodyChanged = true; bringBack(); changes++ }
             onState = { this@OpenNote.state = it }
-            onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
+            noteOf = app::linked
+            onRestoreNote = { app.store.note(it)?.let { n -> app.restore(listOf(n)) } }
+            onOpenLink = { href -> noteIdOf(href)?.let(this@OpenNote.onOpenNote) ?: context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(href)))) }
             onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> if (att.isDrawing && !this@OpenNote.readOnly) onDraw(att) else context.openFile(store, att) } }
             drawable = { id -> !this@OpenNote.readOnly && attachments.any { it.id == id && it.isDrawing } }
             onHoldLink = { this@OpenNote.onHoldLink(it) }
             previewOf = { href -> linkOf(href)?.let { this@OpenNote.previews[it.key] } }
             onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
-            load(parseHtml(note.body, ::inText))
+            load(parseHtml(note.body, ::inText).nameLinks(::linkedName))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
             readOnly = note.trashed
         }
         doc = body.doc; stored = body.doc
-        val focus = View.OnFocusChangeListener { _, _ -> writing = title.hasFocus() || body.hasFocus() }
+        val focus = View.OnFocusChangeListener { _, _ -> writing = title.hasFocus() || cells.hasFocus() }
         title.onFocusChangeListener = focus; body.onFocusChangeListener = focus
+        cells.onFocus = { focus.onFocusChange(cells, cells.hasFocus()) }
+        cells.onCell = { cell = it }
+        body.onHoldCell = { cells.open(it); onHoldCell() }
+        body.beyond = 18 * density
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -189,8 +210,10 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
-            addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Pages(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
+            // A wide table goes on to the edges of the page.
+            clipChildren = false; clipToPadding = false
+            addView(cells, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Pages(); Notes(); Files(); if (!readOnly) Mentions(app, this@OpenNote.id) { onOpenNote(it) } } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
@@ -205,8 +228,8 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     @Composable
     private fun Meta() {
         val c = LocalColors.current
-        val words = remember(doc) { doc.text.replace(ATOM, ' ').split(Regex("\\s+")).count { it.isNotEmpty() } }
-        val letters = remember(doc) { doc.text.count { it != '\n' && it != ATOM } }
+        val words = remember(doc) { doc.words.replace(ATOM, ' ').split(Regex("\\s+")).count { it.isNotEmpty() } }
+        val letters = remember(doc) { doc.words.count { it != '\n' && it != '\t' && it != ATOM } }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.versions), role = Role.Button) { onVersions() }.heightIn(min = 48.dp).padding(end = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_history, null, c.accent, 16.dp)
@@ -216,24 +239,45 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
     }
 
+    /** Asks for the menu of the table that is being written in. */
+    var onHoldCell: () -> Unit = {}
+
+    /** Puts an empty table in the text, and starts to write in it. */
+    fun addTable() {
+        val table = Table(newId(), List(3) { List(3) { "" } })
+        body.edit { d, _, b -> d.insertTable(table, b) }
+        // Its place is known once the page was laid out.
+        body.post { cells.open(Cell(table.id, 0, 0)) }
+    }
+
     /** Asks for the sheet where the note's labels are chosen. */
     var onLabels: () -> Unit = {}
 
-    /** The note's labels, and a button to add one, under its title. */
+    /** Asks for the sheet where its reminder is set. */
+    var onReminder: () -> Unit = {}
+
+    /** The note's labels and its reminder, and buttons to add them, under its title. */
     @Composable
     private fun Labels() {
         val c = LocalColors.current
-        val mine = app.current(id)?.labels.orEmpty()
-        val labels = store.labels.filter { it.id in mine }
+        val now = app.current(id)
+        val labels = store.labels.filter { it.id in now?.labels.orEmpty() }
         if (labels.isEmpty() && readOnly) return
         val add = stringResource(R.string.add_label)
-        // The row takes the touch, as the labels are smaller than a finger.
-        FlowRow(
-            Modifier.clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.then(if (readOnly) Modifier else Modifier.semantics { contentDescription = add }).heightIn(min = 48.dp),
-            Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterVertically,
-        ) {
-            for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f))
-            if (!readOnly) Chip(R.drawable.ic_plus, stringResource(R.string.a_label), c.text, c.muted.copy(alpha = .14f))
+        val back = c.muted.copy(alpha = .14f)
+        // The rows take the touch, as what is in them is smaller than a finger.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.then(if (readOnly) Modifier else Modifier.semantics { contentDescription = add }).heightIn(min = 48.dp),
+                Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterVertically,
+            ) {
+                for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f))
+                if (!readOnly) Chip(R.drawable.ic_plus, stringResource(R.string.a_label), c.text, back)
+            }
+            if (!readOnly) Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { onReminder() }.heightIn(min = 48.dp), Alignment.Center) {
+                val reminder = now?.reminder
+                if (reminder != null) ReminderChip(reminder) else Chip(R.drawable.ic_plus, stringResource(R.string.a_reminder), c.text, back)
+            }
         }
     }
 
@@ -247,8 +291,33 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     private suspend fun show(link: Link, page: Preview) {
         val picture = page.picture?.let { withContext(Dispatchers.IO) { readPicture(it, 480) } }
-        previews[link.key] = LinkPreview(page.title, picture)
+        previews[link.key] = LinkPreview(nameOfPage(context, link, page), picture, siteOfPage(link, page))
         body.refresh()
+    }
+
+    /** Asks to open another note. */
+    var onOpenNote: (String) -> Unit = {}
+    private fun linkedName(note: String) = context.nameOfLinked(store, note, app.hidden)
+
+    /** Keeps the links to other notes as those are: one can be renamed by OneDrive, brought back, or locked while this page is open. */
+    @Composable
+    private fun Notes() {
+        val linked = doc.noteLinks.map { it.noteId!! }.distinct()
+        if (linked.isEmpty()) return
+        val now = linked.map { linkedName(it) to app.linked(it) }
+        val first = remember { arrayOf(true) }
+        LaunchedEffect(now) {
+            if (first[0]) { first[0] = false; return@LaunchedEffect }
+            save()
+            body.nameLinks(::linkedName)
+            doc = body.doc; stored = body.doc
+        }
+    }
+
+    /** Puts a link to a note in the text, or leads one that is there to it. */
+    fun linkTo(note: Note, instead: Mark?) {
+        val name = context.nameOf(note)
+        body.edit { d, a, b -> if (instead != null && instead in d.marks) Edited(d.relink(instead, note.id, name), minOf(a, instead.start)) else d.insertNoteLink(note.id, name, b) }
     }
 
     /** Asks for the menu of a link. */
@@ -385,7 +454,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     /** The paper that was scanned, as a PDF. */
     fun attachScan(uri: Uri) = scope.launch {
-        val at = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT))
+        val at = LocalDate.now().toString()
         val file = File(context.cacheDir, "scan.pdf")
         val att = withContext(Dispatchers.IO) { runCatching {
             context.contentResolver.openInputStream(uri)!!.use { from -> file.outputStream().use { from.copyTo(it) } }
@@ -419,7 +488,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     fun keyboard(show: Boolean) {
         val keyboard = context.getSystemService(InputMethodManager::class.java)
-        if (show) keyboard.showSoftInput(if (title.hasFocus()) title else body, 0) else keyboard.hideSoftInputFromWindow(view.windowToken, 0)
+        if (show) keyboard.showSoftInput(if (title.hasFocus()) title else if (cell != null) cells.field else body, 0) else keyboard.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
     /** The last line can be scrolled out from under the button that brings the tools back. */
@@ -482,12 +551,17 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     LaunchedEffect(gone) { if (gone) app.back(me) }
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))
     val begin = remember { app.begins(id) }
-    if (fresh && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
+    if (fresh && note.isEmpty && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
+    /** The tools above the keyboard are away until they are asked for in a note, as they take from the page. */
+    var toolsAway by rememberSaveable { mutableStateOf(true) }
     var panel by remember { mutableStateOf(Panel.NONE) }
     var labels by remember { mutableStateOf(false) }
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
+    var reminding by remember { mutableStateOf(false) }
+    val reminderHelp = rememberReminderHelp(app)
+    SideEffect { open.onReminder = { panel = Panel.NONE; open.save(); open.keyboard(false); reminding = true } }
     var versions by remember { mutableStateOf(false) }
     SideEffect { open.onVersions = { panel = Panel.NONE; open.save(); open.keyboard(false); versions = true } }
     var held by remember { mutableStateOf<Attachment?>(null) }
@@ -495,6 +569,23 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var heldLink by remember(open) { mutableStateOf<Mark?>(null) }
     SideEffect { open.onHoldLink = { heldLink = it }; open.body.heldLink = heldLink }
     var link by remember { mutableStateOf(false) }
+    var tableMenu by remember { mutableStateOf(false) }
+    SideEffect { open.onHoldCell = { open.keyboard(false); tableMenu = true } }
+    /** The note to link to is being chosen, in place of the link if there is one. */
+    var picking by remember { mutableStateOf<Picking?>(null) }
+    var inTrash by remember { mutableStateOf<Note?>(null) }
+    var at by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(open) { if (at > 0) open.view.post { open.view.scrollTo(0, at) } }
+    /** Opens another note over this one. The one that is under this already is gone back to. */
+    fun go(to: String, trashed: Boolean = false) {
+        val note = app.current(to) ?: return
+        if (note.trashed && !trashed && app.linked(to).state == LinkedNote.State.TRASHED) { inTrash = note; return }
+        panel = Panel.NONE
+        open.endRecording(); open.save(); open.keyboard(false)
+        at = open.view.scrollY
+        if (behind == Screen.Editor(to)) app.back(me) else app.open(Screen.Editor(to))
+    }
+    SideEffect { open.onOpenNote = { go(it) } }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
     var taken by rememberSaveable { mutableStateOf("") }
@@ -572,7 +663,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         open.save()
         open.keyboard(false)
         app.back(me)
-        if (fresh) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) }
+        if (fresh) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) } ?: app.store.note(id)?.let { if (onlyLink(it) != null) (context.applicationContext as App).titles.want(id) }
     }
     fun toggle(to: Panel) {
         panel = if (panel == to) Panel.NONE else to
@@ -593,7 +684,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     else Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place
-            BackButton(place?.let { app.nameOf(it) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
+            BackButton(place?.let { app.nameOf(it) } ?: (behind as? Screen.Editor)?.let { context.nameOfLinked(app.store, it.id, app.hidden) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; Screen.Reminders -> R.string.reminders; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
             if (note.trashed) {
                 GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(listOf(note)); leave() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }
@@ -619,33 +710,37 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     @SuppressLint("ClickableViewAccessibility")
                     val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
                     open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
-                    open.makeRoomBelow(app.prefs.toolsAway)
+                    open.makeRoomBelow(toolsAway)
                 })
             }
-            if (app.prefs.toolsAway && !note.trashed) GlyphButton(
+            if (toolsAway && !note.trashed && open.cell == null) GlyphButton(
                 R.drawable.ic_type, stringResource(R.string.tools_back), Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f)),
                 tint = c.text, glyph = 22.dp,
-            ) { app.prefs.putToolsAway(false) }
+            ) { toolsAway = false }
         }
         if (!note.trashed) {
-            if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
-            if (panel == Panel.ATTACH) AttachPanel(
+            if (panel == Panel.FORMAT && open.cell == null) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
+            if (panel == Panel.ATTACH && open.cell == null) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ::takePicture,
                 { panel = Panel.NONE; open.storeEmpty(); scan() },
-                { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
+                { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
+                { draw(null) },
+                { panel = Panel.NONE; open.addTable() },
+                { panel = Panel.NONE; picking = Picking(null) },
             )
             if (recorder.noteId == id) { HorizontalDivider(color = c.line); RecordingBar(recorder, open::endRecording) }
-            if (app.prefs.toolsAway) Spacer(Modifier.navigationBarsPadding())
+            if (open.cell != null) TableBar(open) { open.onHoldCell() }
+            else if (toolsAway) Spacer(Modifier.navigationBarsPadding())
             else {
                 HorizontalDivider(color = c.line)
-                Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(horizontal = 4.dp), Arrangement.SpaceAround) {
+                Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
                     val s = open.state
                     val body = open.body
                     @Composable
                     fun RowScope.Tool(icon: Int, name: Int, on: Boolean = false, tint: Color = c.text, onClick: () -> Unit) =
-                        GlyphButton(icon, stringResource(name), Modifier.weight(1f, fill = false), on, tint = tint, glyph = 22.dp, onClick = onClick)
+                        GlyphButton(icon, stringResource(name), Modifier.weight(1f, fill = false), on, tint = tint, onClick = onClick)
                     Tool(R.drawable.ic_paperclip, R.string.attach, panel == Panel.ATTACH, c.accent) { toggle(Panel.ATTACH) }
                     Tool(R.drawable.ic_signature, R.string.draw) { draw(null) }
                     Tool(R.drawable.ic_list_checks, R.string.tasks, s.list == ListKind.TASKS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
@@ -654,7 +749,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     Tool(R.drawable.ic_heading, R.string.heading, s.heading > 0) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
                     Tool(R.drawable.ic_list, R.string.bullets, s.list == ListKind.BULLETS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
                     Tool(R.drawable.ic_type, R.string.format, panel == Panel.FORMAT) { body.start(); toggle(Panel.FORMAT) }
-                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); app.prefs.putToolsAway(true) }
+                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); toolsAway = true }
                 }
             }
         }
@@ -667,13 +762,29 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         context.toast(R.string.version_restored)
     }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
+    if (tableMenu) TableSheet(open) { tableMenu = false }
+    if (reminding) ReminderSheet(note.reminder, { reminding = false }, { app.current(id)?.let(app::finish) }) { to ->
+        app.remind(id, to)
+        if (to != null) reminderHelp()
+    }
     held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
-    heldLink?.let { LinkMenu(open, it, note.trashed) { heldLink = null } }
+    heldLink?.let { held ->
+        if (held.noteId == null) LinkMenu(open, held, note.trashed) { heldLink = null }
+        else NoteLinkMenu(open, held, note.trashed, { heldLink = null }, { go(held.noteId!!) }) { picking = Picking(held) }
+    }
+    picking?.let { (instead) -> NotePicker(app, id, { picking = null }) { open.linkTo(it, instead) } }
+    inTrash?.let { gone -> Sheet(context.nameOf(gone), { inTrash = null }) {
+        Text(stringResource(R.string.in_trash_hint), Modifier.padding(start = 4.dp, bottom = 14.dp), c.muted, fontSize = 16.sp)
+        CardColumn {
+            MenuRow(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { inTrash = null; app.restore(listOf(gone)) }
+            MenuRow(R.drawable.ic_notebook_text, stringResource(R.string.open_to_read)) { inTrash = null; go(gone.id, trashed = true) }
+        }
+    } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false
         open.body.edit { d, a, b ->
-            val old = d.linkAt(a)
+            val old = d.linkAt(a)?.takeIf { it.noteId == null }
             when {
                 href == null -> Edited(if (old == null) d else d.setStyle(Style.LINK, old.start, old.end, false), a, b)
                 a != b -> Edited(d.setStyle(Style.LINK, a, b, true, toUrl(href)), a, b)
@@ -710,23 +821,88 @@ private object Camera : TakePicture() {
 }
 
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onFile: () -> Unit, onRecord: () -> Unit, onDraw: () -> Unit, onTable: () -> Unit, onNote: () -> Unit) {
     val c = LocalColors.current
-    Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
-        Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
-            for ((row, onClick) in listOf(
-                listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
-                listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
-                listOf(R.drawable.ic_scan_line, R.string.attach_scan, R.string.file_place) to onScan,
-                listOf(R.drawable.ic_mic, R.string.attach_record, R.string.file_place) to onRecord,
-                listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
-            )) {
-                if (onClick !== onPicture) HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-                Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Glyph(row[0], null, c.accent)
-                    Text(stringResource(row[1]), Modifier.weight(1f), c.text, fontSize = 17.sp)
-                    Text(stringResource(row[2]), color = c.muted, fontSize = 14.sp)
+    val all = listOf(
+        Triple(R.drawable.ic_image, R.string.attach_picture, onPicture),
+        Triple(R.drawable.ic_camera, R.string.attach_camera, onCamera),
+        Triple(R.drawable.ic_scan_line, R.string.attach_scan, onScan),
+        Triple(R.drawable.ic_file, R.string.attach_file, onFile),
+        Triple(R.drawable.ic_mic, R.string.attach_record, onRecord),
+        Triple(R.drawable.ic_signature, R.string.draw, onDraw),
+        Triple(R.drawable.ic_table, R.string.table, onTable),
+        Triple(R.drawable.ic_notebook_text, R.string.attach_note, onNote),
+    )
+    Column(Modifier.fillMaxWidth().background(c.page).padding(8.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
+        for (row in all.chunked(4)) Row(Modifier.fillMaxWidth()) {
+            for ((icon, name, onClick) in row) Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(4.dp, 8.dp),
+                Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(56.dp).background(c.card, RoundedCornerShape(16.dp)), Alignment.Center) { Glyph(icon, null, c.accent) }
+                Text(stringResource(name), color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** Over the keyboard while a cell of a table is written in. */
+@Composable
+private fun TableBar(open: OpenNote, onMore: () -> Unit) {
+    val c = LocalColors.current
+    val cells = open.cells
+    val at = open.cell ?: return
+    open.doc // the last cell is another one once rows or columns are added
+    @Composable
+    fun Key(icon: Int, name: Int, text: Boolean = false, tint: Color = c.accent, enabled: Boolean = true, onClick: () -> Unit) {
+        val said = stringResource(name)
+        Row(
+            Modifier.height(48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(c.card).clickable(enabled, role = Role.Button, onClick = onClick).then(if (text) Modifier else Modifier.semantics { contentDescription = said }).padding(horizontal = if (text) 10.dp else 0.dp),
+            Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+        ) {
+            Glyph(icon, null, if (enabled) tint else c.muted.copy(alpha = .4f), if (text) 18.dp else 24.dp)
+            if (text) Text(said, color = c.text, fontSize = 16.sp, maxLines = 1)
+        }
+    }
+    HorizontalDivider(color = c.line)
+    Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(10.dp, 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Key(backwards(), R.string.cell_before, tint = c.text, enabled = cells.canStep(-1)) { cells.step(-1) }
+        Key(onwards(), R.string.cell_after, tint = c.text, enabled = cells.canStep(1)) { cells.step(1) }
+        Key(R.drawable.ic_plus, R.string.a_row, true) { cells.addRow(at.row + 1) }
+        Key(R.drawable.ic_plus, R.string.a_column, true) { cells.addColumn(at.column + 1) }
+        Key(R.drawable.ic_ellipsis, R.string.table, onClick = onMore)
+        Key(R.drawable.ic_chevron_down, R.string.table_leave, tint = c.muted) { open.keyboard(false); cells.close() }
+    }
+}
+
+@Composable
+private fun TableSheet(open: OpenNote, onClose: () -> Unit) {
+    val c = LocalColors.current
+    open.doc
+    val at = open.cell
+    val table = open.cells.table
+    if (at == null || table == null) return LaunchedEffect(Unit) { onClose() }
+    val cells = open.cells
+    fun then(work: () -> Unit): () -> Unit = { work(); onClose() }
+    Sheet(stringResource(R.string.the_table), onClose) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            CardColumn {
+                MenuRow(R.drawable.ic_between_horizontal_start, stringResource(R.string.row_above), onClick = then { cells.addRow(at.row) })
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                MenuRow(R.drawable.ic_between_vertical_start, stringResource(R.string.column_before), onClick = then { cells.addColumn(at.column) })
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                Row(Modifier.fillMaxWidth().toggleable(table.header, role = Role.Switch) { cells.setHeader(it) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    Glyph(R.drawable.ic_panel_top, null, c.accent, 22.dp)
+                    Text(stringResource(R.string.first_row_heads), Modifier.weight(1f), c.text, fontSize = 17.sp)
+                    AppSwitch(table.header)
                 }
+            }
+            CardColumn {
+                // The last row or column goes with the table.
+                if (table.rows.size > 1) { MenuRow(R.drawable.ic_rows_2, stringResource(R.string.row_delete), c.red, onClick = then { cells.removeRow() }); HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+                if (table.columns > 1) { MenuRow(R.drawable.ic_columns_2, stringResource(R.string.column_delete), c.red, onClick = then { cells.removeColumn() }); HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+                MenuRow(R.drawable.ic_trash_2, stringResource(R.string.table_delete), c.red, onClick = then { cells.removeTable() })
             }
         }
     }
@@ -820,6 +996,29 @@ private fun LinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () 
                 divider()
             }
             MenuRow(R.drawable.ic_trash_2, stringResource(if (bare) R.string.link_delete else R.string.link_remove), c.red) { onClose(); open.body.edit { d, a, b -> d.withoutLink(link, a, b) } }
+        }
+    }
+}
+
+@Composable
+private fun NoteLinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () -> Unit, onOpen: () -> Unit, onOther: () -> Unit) {
+    val c = LocalColors.current
+    val doc = open.doc
+    val line = if (link.end <= doc.text.length) doc.lineAt(link.start) else return
+    val divider = @Composable { HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+    Sheet(doc.text.substring(link.start, link.end), onClose) {
+        CardColumn {
+            MenuRow(R.drawable.ic_notebook_text, stringResource(R.string.note_open)) { onClose(); onOpen() }
+            if (readOnly) return@CardColumn
+            divider()
+            MenuRow(R.drawable.ic_repeat, stringResource(R.string.link_other)) { onClose(); onOther() }
+            divider()
+            if (doc.loneLink(line) == link) {
+                val card = doc.cardOf(line) == link
+                MenuRow(if (card) R.drawable.ic_type else R.drawable.ic_image, stringResource(if (card) R.string.link_as_text else R.string.link_as_card)) { onClose(); open.body.change { d, _, _ -> d.showLinkAsText(line, card) } }
+                divider()
+            }
+            MenuRow(R.drawable.ic_unlink, stringResource(R.string.note_unlink), c.red) { onClose(); open.body.edit { d, a, b -> d.withoutLink(link, a, b) } }
         }
     }
 }

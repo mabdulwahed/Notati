@@ -170,4 +170,34 @@ class EditTest {
         }
         File("build/fuzz.json").apply { parentFile.mkdirs() }.writeText(kotlinx.serialization.json.Json.encodeToString(samples))
     }
+
+    private fun to(id: String, name: String) = "<a href=\"${noteHref(id)}\">$name</a>"
+
+    @Test fun `links to notes take the names those have now`() {
+        val d = doc("<p>راجع <strong>${to("a", "العرض")}</strong> ثم ${to("b", "الخطة")} و<em>اتصل</em></p>")
+        val named = d.nameLinks { if (it == "a") "عرض السعر\nالجديد" else null }
+        assertEquals("<p>راجع ${to("a", "<strong>عرض السعر الجديد</strong>")} ثم ${to("b", "الخطة")} و<em>اتصل</em></p>", named.short())
+        assertEquals(d, d.nameLinks { null })
+        assertTrue(linksAreFree(named))
+    }
+    private fun linksAreFree(d: Doc) = d.bareLinks.isEmpty()
+
+    @Test fun `a link to a note is set off from the words beside it`() {
+        fun put(html: String, at: Int) = doc(html).insertNoteLink("a", "العرض", at).let { it.doc.short() to it.start }
+        assertEquals("<p>راجع ${to("a", "العرض")} اليوم</p>" to 10, put("<p>راجع اليوم</p>", 4))
+        assertEquals("<p>راجع ${to("a", "العرض")} </p>" to 11, put("<p>راجع </p>", 5))
+        assertEquals("<p>${to("a", "العرض")} </p>" to 6, put("<p></p>", 0))
+        val alone = doc("<p></p>").insertNoteLink("a", "العرض", 0).doc
+        assertEquals("shown as a card", "a", alone.cardOf(0)?.noteId)
+        assertEquals("<p>العرض </p>", alone.withoutLink(alone.noteLinks[0], 0, 0).doc.short())
+        assertEquals("<p>${to("b", "الخطة")} </p>", alone.relink(alone.noteLinks[0], "b", "الخطة").short())
+    }
+
+    @Test fun `what is around a link says why it is there`() {
+        assertEquals("قبل الاعتماد راجع العرض مع المورد" to (18..22), doc("<p>سطر</p><p>قبل الاعتماد راجع ${to("a", "العرض")} مع المورد</p>").aroundLink("a"))
+        assertNull(doc("<p>${to("a", "العرض")} </p>").aroundLink("a"))
+        val far = doc("<p>${"كلمة ".repeat(30)}${to("a", "العرض")}</p>").aroundLink("a")!!
+        assertEquals("العرض", far.first.substring(far.second))
+        assertTrue(far.first.startsWith("… كلمة"))
+    }
 }

@@ -255,13 +255,15 @@ private const val TASKS_SHOWN = 3
 fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, below: (@Composable () -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
-    val contents = remember(note, words) { contentsOf(note, words) }
+    val context = LocalContext.current
+    val said = app.shown(note)
+    val contents = remember(said, words) { contentsOf(said, words) }
     val links = remember(note.title, note.body) { linksOf(note) }
     val page = links.firstOrNull()
     LaunchedEffect(page) { app.previews.want(listOfNotNull(page)) }
     val preview = page?.let { app.previews[it] }
     // A note with nothing but a link is named after its page.
-    val named = contents.title.ifEmpty { preview?.title.orEmpty().ifEmpty { page?.host ?: note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) } }
+    val named = contents.title.ifEmpty { page?.let { nameOfPage(context, it, preview) }.orEmpty().ifEmpty { page?.host ?: note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) } }
     val labels = app.store.labels.filter { it.id in note.labels }
     val style = fromSide()
     val done = contents.tasks.count { it.done }
@@ -297,10 +299,12 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
         if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)
         if (page != null) LinkCard(page, preview, Modifier.padding(top = 4.dp), titled = contents.title.isNotEmpty(), more = links.size - 1, narrow = small)
         val folder = if (showFolder) app.store.folders.find { it.id == note.folderId } else null
-        if (labels.isNotEmpty() || folder != null || (showFolder && note.archived)) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+        val reminder = note.reminder?.takeIf { !note.trashed }
+        if (reminder != null || labels.isNotEmpty() || folder != null || (showFolder && note.archived)) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
             if (folder != null) Chip(folderIcon(folder.icon), folder.name, c.accent, c.soft)
             if (showFolder && note.archived) Chip(R.drawable.ic_archive, stringResource(R.string.archive), c.muted, c.field)
             for (label in labels) Chip(R.drawable.ic_tag, label.name, c.labelText(label.color), labelColor(label.color).copy(alpha = .16f))
+            if (reminder != null) ReminderChip(reminder)
         }
         below?.invoke()
         if (small) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {

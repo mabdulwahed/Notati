@@ -52,6 +52,7 @@ fun HomeScreen(app: AppState) {
             app.folderCounts().mapKeys { Place.InFolder(it.key) } +
             app.notes.filter { !it.trashed }.flatMap { it.labels }.groupingBy { Place.WithLabel(it) as Place }.eachCount()
     }
+    val reminders = remember(store.notes, app.hidden) { app.reminded().size }
     val tree = remember(store.folders, app.prefs.folded) { flatten(store.folders, app.prefs.folded) }
     val labels = remember(store.labels) { store.labels.sortedWith(compareBy(byName) { it.name }) }
     fun open(place: Place) = app.open(Screen.Notes(place))
@@ -73,7 +74,8 @@ fun HomeScreen(app: AppState) {
             LazyColumn(Modifier.weight(1f), scroll, PaddingValues(18.dp, 0.dp, 18.dp, 112.dp)) {
                 item(key = "title") { Text(stringResource(R.string.app_title), Modifier.padding(vertical = 4.dp).semantics { heading() }, c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
                 item(key = "search") { SearchButton { app.open(Screen.Search) } }
-                places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open)
+                places(listOf(Triple(Place.All, R.drawable.ic_notebook_text, R.string.all_notes), Triple(Place.Quick, R.drawable.ic_zap, R.string.quick), Triple(Place.Todo, R.drawable.ic_list_checks, R.string.todo)), counts, ::open, more = true)
+                item(key = "reminders") { PlaceRow(R.drawable.ic_bell, stringResource(R.string.reminders), reminders, false, true) { app.open(Screen.Reminders) } }
 
                 item(key = "folders") { GroupTitle(stringResource(R.string.my_folders)) }
                 item(key = "inbox") { PlaceRow(app.inboxIcon, app.inboxName, counts[Place.Inbox] ?: 0, true, tree.isEmpty(), Modifier.padding(start = 26.dp), onLong = { inboxSheet = true }) { open(Place.Inbox) } }
@@ -157,11 +159,11 @@ fun SearchButton(onClick: () -> Unit) {
     }
 }
 
-private fun LazyListScope.places(list: List<Triple<Place, Int, Int>>, counts: Map<Place, Int>, onOpen: (Place) -> Unit) =
+private fun LazyListScope.places(list: List<Triple<Place, Int, Int>>, counts: Map<Place, Int>, onOpen: (Place) -> Unit, more: Boolean = false) =
     items(list, { it.first.key }) { (place, icon, name) ->
         val c = LocalColors.current
         val red = place == Place.Trash
-        PlaceRow(icon, stringResource(name), counts[place] ?: 0, place == list.first().first, place == list.last().first, tint = if (red) c.red else c.accent, back = if (red) c.redSoft else c.soft) { onOpen(place) }
+        PlaceRow(icon, stringResource(name), counts[place] ?: 0, place == list.first().first, !more && place == list.last().first, tint = if (red) c.red else c.accent, back = if (red) c.redSoft else c.soft) { onOpen(place) }
     }
 
 @Composable

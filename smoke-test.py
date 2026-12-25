@@ -62,6 +62,12 @@ def tap(text, seconds=40):
     tap_at((x1 + x2) / 2, (y1 + y2) / 2)
 
 
+def tap_whole(text):
+    """What says this and no more, where other things on screen start with the same word."""
+    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == text)
+    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+
+
 def scroll_to(text):
     """Moves the page up until the text shows, clear of the bottom edge."""
     for _ in range(12):
@@ -71,11 +77,22 @@ def scroll_to(text):
         time.sleep(1)
 
 
+def tool(name):
+    """One of the tools of a note, which are away until they are asked for."""
+    for _ in range(40):
+        items = [t for t, _ in screen()]
+        if any(name in t for t in items):
+            break
+        if any('إظهار شريط الأدوات' in t for t in items):
+            tap('إظهار شريط الأدوات')
+        time.sleep(1)
+    tap(name)
+
+
 def tap_save():
     """The button of the window for shared things, whose title starts with the same word."""
     wait_for('حفظ في نوتاتي')
-    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
-    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap_whole('حفظ')
 
 
 def key(*names):
@@ -122,7 +139,7 @@ def run(apk):
     key('ENTER')
     tap('smokefolder')
     tap('ملاحظة جديدة')
-    tap('إظهار شريط الأدوات')  # it stays from here on
+    tap('إظهار شريط الأدوات')
     time.sleep(2)
     write('smoketest')
     key('ENTER')
@@ -138,7 +155,7 @@ def run(apk):
     tap_at(x1 + 14 * density, y1 + (y2 - y1) / 6)  # English starts from the left, and so does its box
     wait_for('two\none\nafter')  # a finished task goes last
     shot('4-done')
-    tap('التنسيق')
+    tool('التنسيق')
     wait_for('عنوان كبير')
     shot('5-format')
 
@@ -204,6 +221,15 @@ def run(apk):
     tap_save()
     launch()
     wait_for('sharedpage')
+    # The words of a post, from what X gives without signing in. This is no part of the test either, as X may refuse.
+    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'https://x.com/jack/status/20',
+        '-n', f'{APP}/io.github.mabdulwahed.notati.ShareActivity')
+    time.sleep(12)
+    shot('11-share-post')
+    print('a post is called', [t.strip() for t, _ in screen() if 'twttr' in t or '@jack' in t], flush=True)
+    key('BACK')
+    launch()
+
     # The page's own title, read from the web. The network is no part of the test.
     try:
         wait_for('Example Domain', seconds=20)
@@ -226,8 +252,8 @@ def run(apk):
 
     # Google's scanner. An emulator may not have it, but the app has to get as far as asking for it.
     tap('ملاحظة جديدة')
-    tap('إرفاق')
-    tap('مسح مستند')
+    tool('إرفاق')
+    tap('مسح')
     time.sleep(8)
     shot('14-scan')
     said = [l for l in adb('logcat', '-d').splitlines() if re.search(r' Scan *:|ComponentDiscovery|documentscan', l, re.I)]
@@ -240,8 +266,8 @@ def run(apk):
 
     # The camera app opens for the note, and its picture comes back to it. Not every emulator has a camera.
     tap('ملاحظة جديدة')
-    tap('إرفاق')
-    tap('التقاط صورة')
+    tool('إرفاق')
+    tap('كاميرا')
     time.sleep(5)
     shot('14-camera')
     try:
@@ -258,8 +284,8 @@ def run(apk):
     shot('14-taken')
 
     # A voice recording, made and played. The emulator's microphone hears nothing, which makes a file all the same.
-    tap('إرفاق')
-    tap('تسجيل صوتي')
+    tool('إرفاق')
+    tap('تسجيل')
     tap('While using the app')
     wait_for('يجري التسجيل')
     key('KEYCODE_POWER')  # it goes on while the screen is off
@@ -267,8 +293,7 @@ def run(apk):
     key('KEYCODE_WAKEUP')
     adb('shell', 'wm', 'dismiss-keyguard')
     time.sleep(2)
-    x1, y1, x2, y2 = next(box for t, box in screen() if t.strip() == 'حفظ')
-    tap_at((x1 + x2) / 2, (y1 + y2) / 2)
+    tap_whole('حفظ')
     tap('تشغيل')
     wait_for('موضع التشغيل')
     shot('14-recording')
@@ -289,7 +314,7 @@ def run(apk):
     # In a note of its own, a pen on the drawing goes on with it, where Android would write letters in the note.
     key('BACK')
     tap('ملاحظة جديدة')
-    tap('رسم')
+    tool('رسم')
     wait_for('ممحاة')
     for line in ((200, 700, 850, 1000), (850, 700, 200, 1000)):
         adb('shell', 'input', 'swipe', *map(str, line), '400')
@@ -353,6 +378,53 @@ def run(apk):
     wait_for('ممحاة')
     tap('تم')
     key('BACK')
+
+    # A table, written in cell after cell
+    tap('ملاحظة جديدة')
+    tool('إرفاق')
+    tap('جدول')
+    wait_for('الخلية التالية')
+    write('alpha')
+    tap('الخلية التالية')
+    write('beta')
+    shot('16-table')
+    tap('إنهاء الكتابة في الجدول')
+    wait_for('الكلمات: 2')
+    key('BACK')
+    tap('كل الملاحظات')
+    wait_for('alpha · beta')
+    key('BACK')
+
+    # A reminder for tomorrow morning, heard once the clock is moved there, if the emulator allows that
+    tap('ملاحظة جديدة')
+    write('callback')
+    tap('تذكير')
+    tap('غداً صباحاً')
+    wait_for('Allow')
+    tap_whole('Allow')
+    wait_for('غداً 9:00')
+    shot('16-reminder')
+    key('BACK')
+    assert APP in ''.join(re.findall(r'RTC_WAKEUP.*', adb('shell', 'dumpsys', 'alarm'))), 'no alarm is set'
+    key('HOME')
+    now = int(adb('shell', 'date', '+%s'))
+    adb('shell', 'cmd', 'alarm', 'set-time', str((now + 24 * 3600) * 1000), check=False)
+    if int(adb('shell', 'date', '+%s')) - now > 3600:
+        adb('shell', 'cmd', 'statusbar', 'expand-notifications')
+        wait_for('callback', 60)
+        shot('16-reminder-rang')
+        adb('shell', 'cmd', 'statusbar', 'collapse')
+        print('the reminder rang')
+    else:
+        print('the clock of this emulator does not move')
+    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity')
+    # It comes back to the note, and the first press may only close the keyboard.
+    for _ in range(4):
+        time.sleep(2)
+        if any('ملاحظة جديدة' in t for t, _ in screen()):
+            break
+        key('BACK')
+    wait_for('التذكيرات')
 
     # The lock, with the code of the phone in place of a finger
     adb('shell', 'locksettings', 'set-pin', '1234')

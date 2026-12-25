@@ -107,7 +107,7 @@ internal fun notes(app: App) = RemoteViews(app.packageName, R.layout.widget_note
         val folders = app.store.folders.associateBy { it.id }
         val rows = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
         for ((i, note) in widgetNotes(app).withIndex()) rows.addItem(i.toLong(), RemoteViews(app.packageName, R.layout.widget_note).apply {
-            val contents = contentsOf(note)
+            val contents = contentsOf(words.named(app.store, note, app.lock.locked(app.store.folders)))
             setInt(R.id.row, "setLayoutDirection", side)
             setTextViewText(R.id.name, contents.title.ifEmpty { contents.text.take(80) }.ifEmpty { note.attachments.firstOrNull()?.name ?: words.getString(R.string.untitled) })
             setTextViewText(R.id.about, listOfNotNull(dateText(words, note.updatedAt, true), folders[note.folderId]?.name).joinToString(" · "))
