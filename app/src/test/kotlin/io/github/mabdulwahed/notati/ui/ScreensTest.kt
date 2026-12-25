@@ -287,9 +287,9 @@ class ScreensTest {
         rule.onNodeWithText("يبدأ التطبيق بـ").performClick(); rule.waitForIdle(); shot("start-with")
         rule.onAllNodesWithText("كل الملاحظات").onLast().performClick(); rule.waitForIdle()
         assertEquals(listOf(Screen.Home, Screen.Notes(Place.All)), app.prefs.firstPages())
-        rule.onNodeWithText("الملاحظات الجديدة في").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("الملاحظات الجديدة في").performScrollTo().performClick(); rule.waitForIdle()
         rule.onAllNodesWithText("رحلات").onLast().performClick(); rule.waitForIdle()
-        rule.onNodeWithText("ما تشاركه من التطبيقات في").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("ما تشاركه من التطبيقات في").performScrollTo().performClick(); rule.waitForIdle()
         rule.onAllNodesWithText("شخصي").onLast().performClick(); rule.waitForIdle(); shot("settings-start-chosen")
         assertEquals("trips" to "me", app.prefs.newFolder to app.prefs.shareFolder)
 
@@ -474,7 +474,7 @@ class ScreensTest {
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
         row("أسئلة لاجتماع الأحد").performTouchInput { longClick() }; rule.waitForIdle()
         button("Archive").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("Archived: 1 note").assertExists()
+        rule.onNodeWithText("Archived 1 note").assertExists()
         shot("en-archived")
     }
 

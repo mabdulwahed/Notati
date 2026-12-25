@@ -86,7 +86,7 @@ class ShareActivity : ComponentActivity() {
             val state = remember { AppState(this, app.store, app.prefs, app.previews, app.pdfs, app.sync, app.lock, scope, listOf(Screen.Home)) }
             NotatiTheme(app.prefs.dark ?: isSystemInDarkTheme(), app.prefs.text) {
                 if (app.store.loaded) ShareSheet(state, shared, {
-                    val link = linksOf(Doc(shared.text)).firstOrNull()
+                    val link = linksOf(Doc().replace(0, 0, shared.text).doc).firstOrNull()
                     if (shared.title.isNotEmpty() || shared.files.isNotEmpty() || link == null) withContext(Dispatchers.IO) { titleFor(shared, referrer) }
                     // Without the internet, it is found when Notati is opened.
                     else try { titleOf(link, app.previews.page(link)) } catch (e: Refused) { titleOf(link, null) } catch (e: IOException) { "" }
