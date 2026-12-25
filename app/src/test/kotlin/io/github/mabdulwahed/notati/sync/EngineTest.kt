@@ -25,6 +25,9 @@ class FakeDrive : Drive {
     private var ids = 0
     var expired = false
     var offline = false
+    /** How long an answer takes. */
+    var slow = 0L
+    fun spoil(path: String, text: String) { put(path, text.toByteArray()) }
     var beforeWrite: (String) -> Unit = {}
     val calls = ArrayList<String>()
 
@@ -41,7 +44,7 @@ class FakeDrive : Drive {
         val from = link?.toInt() ?: 0
         return (files.filter { it.value.at > from }.map { item(it.key, it.value) } + (if (link == null) emptyList() else gone.filter { it.value > from }.map { Item(it.key, deleted = true) })) to "$count"
     }
-    override fun read(id: String): JsonObject { check(); return Json.parseToJsonElement((files[id] ?: throw DriveError(404, "")).bytes.decodeToString()).jsonObject }
+    override fun read(id: String): JsonObject { check(); Thread.sleep(slow); return jsonOf((files[id] ?: throw DriveError(404, "")).bytes.decodeToString()) }
     override fun readAt(path: String) = files.entries.find { it.value.path == path }?.let { item(it.key, it.value) to read(it.key) }
     override fun write(path: String, json: JsonObject, eTag: String?): Item {
         check(); beforeWrite(path); calls += "write $path"
@@ -91,6 +94,50 @@ class EngineTest {
     }
     private val a = newKey()
     private val b = newKey()
+
+    @Test fun `a note there that can't be read stops nothing`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "first"); one.write(b, "second"); one.sync(); two.sync()
+        val other = newKey()
+        for (text in listOf("", "<html>", "[]", "{}", "{\"id\"")) {
+            drive.spoil("notes/$other.json", text)
+            assertEquals(text, listOf("$other.json"), one.sync().broken)
+        }
+        one.write(a, "changed")
+        assertEquals("it is still told of", listOf("$other.json"), one.sync().broken)
+        assertEquals("", "{\"id\"", drive.files.values.single { other in it.path }.bytes.decodeToString())
+        two.sync(); assertEquals(listOf("changed", "second"), two.titles())
+        // It is a note again
+        drive.spoil("notes/$other.json", Note(other, "back").toJson().toString())
+        assertEquals(emptyList<String>(), one.sync().broken)
+        assertEquals(listOf("back", "changed", "second"), one.titles())
+        drive.spoil("notes/$other.json", "x"); drive.remove(drive.files.entries.single { other in it.value.path }.key)
+        assertEquals(emptyList<String>(), one.sync().broken)
+    }
+
+    @Test fun `what can't be read there is written again from the phone that has it`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "first"); one.store.save(Folder("f", "folder")); one.sync(); two.sync()
+        drive.spoil("notes/$a.json", "{"); drive.spoil("folders.json", "")
+        assertEquals(emptyList<String>(), one.sync().broken)
+        assertEquals("first", jsonOf(drive.files.values.single { a in it.path }.bytes.decodeToString()).text("title"))
+        two.sync(); assertEquals(listOf("first"), two.titles()); assertEquals(listOf("folder"), two.store.folders.map { it.name })
+        // Broken between reading and writing
+        one.write(a, "second"); drive.beforeWrite = { drive.beforeWrite = {}; drive.spoil(it, "{") }
+        assertTrue(one.sync().again); one.sync(); two.sync()
+        assertEquals(listOf("second"), two.titles())
+    }
+
+    @Test fun `a new phone reads several notes at a time`() {
+        val one = Phone("one")
+        one.store.save(List(60) { Note(newKey(), "note $it") }); one.sync()
+        val two = Phone("two"); drive.slow = 50
+        val start = System.currentTimeMillis(); two.sync()
+        val took = System.currentTimeMillis() - start
+        assertEquals(one.titles(), two.titles())
+        assertTrue("$took ms", took < 60 * 50 / 2)
+        println("60 notes of 50 ms in $took ms")
+    }
 
     @Test fun `the empty folder of a deleted note goes, and that of another phone's upload stays`() {
         val one = Phone("one"); val two = Phone("two")

@@ -12,6 +12,7 @@ import androidx.room.Database
 @Dao
 interface Marks {
     @Query("SELECT * FROM notes") fun notes(): List<NoteMark>
+    @Query("SELECT * FROM notes WHERE id = :id") fun note(id: String): NoteMark?
     @Upsert fun put(mark: NoteMark)
     @Query("DELETE FROM notes WHERE id = :id") fun dropNote(id: String)
     @Query("SELECT * FROM files") fun files(): List<FileMark>

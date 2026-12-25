@@ -105,7 +105,7 @@ class ShareActivity : ComponentActivity() {
             val note = noteOf(title, shared.text, folderId, got)
             val saved = runCatching { app.store.save(note); app.store.written() }.isSuccess && !app.store.failed
             if (saved && note.title.isEmpty() && linksOf(note).isNotEmpty()) (application as App).titles.want(note.id)
-            if (saved) (application as App).sync.sync()
+            if (saved) (application as App).syncAway()
             val place = folderId?.let { app.nameOf(Place.InFolder(it)) } ?: app.inboxName
             say(when {
                 !saved -> getString(R.string.share_failed)

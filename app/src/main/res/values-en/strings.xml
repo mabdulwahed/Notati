@@ -328,6 +328,17 @@
         <item quantity="one">1 large file is waiting for Wi-Fi</item>
         <item quantity="other">%1$s large files are waiting for Wi-Fi</item>
     </plurals>
+    <string name="synced_but">Synced, except files that can’t be read</string>
+    <string name="broken_what">On the OneDrive website you can restore an earlier version of the file or delete it, in the notes folder of the app’s folder:</string>
+    <string name="crash_title">Notati stopped by an error last time</string>
+    <string name="crash_what">You can share a report that helps to fix it. It has the version, the kind of phone and the place of the error in the code, and nothing from your notes.</string>
+    <string name="crash_share">Share the report</string>
+    <string name="crash_not_now">No, thanks</string>
+    <string name="crash_last">Share the last error report</string>
+    <plurals name="broken_notes">
+        <item quantity="one">One note file in OneDrive can’t be read, and was left as it is.</item>
+        <item quantity="other">%1$s note files in OneDrive can’t be read, and were left as they are.</item>
+    </plurals>
 
     <!-- Drawing -->
     <string name="draw">Draw</string>

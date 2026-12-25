@@ -1061,6 +1061,39 @@ class ScreensTest {
         until("the failure") { app.sync.state != io.github.mabdulwahed.notati.sync.SyncState.SYNCING }
         rule.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
         shot("25 not synced")
+
+        // Out of view, Android goes on with it.
+        val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+        assertEquals(0, jobs.allPendingJobs.size)
+        app.store.save(there.copy(title = "كُتبت قبل الخروج", updatedAt = now()))
+        app.syncAway()
+        assertEquals(android.app.job.JobInfo.NETWORK_TYPE_ANY, jobs.allPendingJobs.single().networkType)
+        until("the failure") { app.sync.state != io.github.mabdulwahed.notati.sync.SyncState.SYNCING }
+        cloud.offline = false; cloud.spoil("notes/${newKey()}.json", "<html>")
+        val service = org.robolectric.Robolectric.setupService(io.github.mabdulwahed.notati.sync.SyncJob::class.java)
+        service.onBind(Intent())
+        val params = Class.forName("sun.misc.Unsafe").let { u -> u.getMethod("allocateInstance", Class::class.java).invoke(u.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null), android.app.job.JobParameters::class.java) } as android.app.job.JobParameters
+        assertTrue(service.onStartJob(params))
+        until("the job") { cloud.files.values.any { "كُتبت قبل الخروج" in it.bytes.decodeToString() } && app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        assertTrue(kotlinx.coroutines.runBlocking { app.sync.finish() })
+
+        assertEquals(1, app.sync.broken.size)
+        rule.onNodeWithText("نوتاتي").performClick(); rule.waitForIdle()
+        button("تمت المزامنة إلا ملفات لا يمكن قراءتها").assertExists()
+        button("الإعدادات").performClick(); shot("26 broken")
+        rule.onNodeWithText("تعذّرت قراءة ملف ملاحظة واحد", substring = true).assertExists()
+    }
+
+    @Test fun `after an error the app offers its report once, without what the error says`() {
+        fun wrong() { app.crashes.keep(IllegalStateException("نص من ملاحظة", IOException("سر"))) }
+        wrong()
+        start(); shot("crash")
+        rule.onNodeWithText("مشاركة التقرير").performClick(); rule.waitForIdle()
+        val sent = shadowOf(activity).nextStartedActivity.let { androidx.core.content.IntentCompat.getParcelableExtra(it, Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT)!! }
+        assertTrue(sent, "IllegalStateException" in sent && "Caused by: java.io.IOException" in sent && "ScreensTest" in sent && "نص" !in sent && "سر" !in sent)
+        rule.onNodeWithText("مشاركة التقرير").assertDoesNotExist()
+        assertTrue(!app.crashes.isNew)
+        wrong(); assertTrue(app.crashes.isNew)
     }
 
     @Test fun `pictures leave the phone on a press, and come back when their note is opened`() {

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
 import java.io.File
 import java.io.InputStream
@@ -75,6 +76,9 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
             deleteForever(n.filter { it.trashed && it.trashedAt != null && runCatching { Instant.parse(it.trashedAt) }.getOrNull()?.isBefore(limit) == true })
         }
     }
+
+    /** Looks again and again, as Compose tells of changes only once the app has a page. */
+    suspend fun awaitLoaded() { while (!loaded) delay(50) }
 
     /** Waits until all changes made so far are written. */
     suspend fun written() { write {}.await() }
