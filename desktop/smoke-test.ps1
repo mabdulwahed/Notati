@@ -46,7 +46,11 @@ function Shot($name) {
   $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
   $g = [System.Drawing.Graphics]::FromImage($b)
   $g.CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
-  $b.Save("$out\$name.png"); $g.Dispose(); $b.Dispose()
+  $b.Save("$out\$name.png")
+  # Also in the log, for whoever can read only that.
+  $m = New-Object IO.MemoryStream; $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  Write-Host "SHOT $name $([Convert]::ToBase64String($m.ToArray()))"
+  $g.Dispose(); $b.Dispose()
 }
 function Expect($what, $text) {
   Start-Sleep -Milliseconds 1500
