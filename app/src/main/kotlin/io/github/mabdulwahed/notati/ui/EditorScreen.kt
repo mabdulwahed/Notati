@@ -202,15 +202,17 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         if (fresh) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) } ?: app.store.note(id)?.let { if (onlyLink(it) != null) (context.applicationContext as App).titles.want(id) }
     }
     fun toggle(to: Panel) {
-        panel = if (panel == to) Panel.NONE else to
-        open.keyboard(panel == Panel.NONE)
+        val was = panel
+        panel = if (was == to) Panel.NONE else to
+        // Formatting takes the keyboard's place. The row for attaching leaves the keyboard as it is.
+        if (to == Panel.FORMAT) open.keyboard(panel == Panel.NONE) else if (was == Panel.FORMAT) open.keyboard(true)
     }
     // Without the keyboard nothing is written, so the cursor goes with it. It may only be away for another keyboard to come.
     @OptIn(ExperimentalLayoutApi::class)
     val keyboard = WindowInsets.isImeVisible
     var hadKeyboard by remember { mutableStateOf(false) }
     LaunchedEffect(keyboard) {
-        if (hadKeyboard && !keyboard && panel == Panel.NONE && !link) { delay(500); open.rest() }
+        if (hadKeyboard && !keyboard && panel != Panel.FORMAT && !link) { delay(500); open.rest() }
         hadKeyboard = keyboard
     }
     BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else leave() }
@@ -248,27 +250,26 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     open.makeRoomBelow(toolsAway)
                 })
             }
-            if (toolsAway && !note.trashed && open.cell == null) Row(Modifier.align(Alignment.BottomEnd).padding(12.dp), Arrangement.spacedBy(10.dp)) {
-                val floating = Modifier.clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f))
-                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), floating, panel == Panel.ATTACH, tint = c.accent, glyph = 22.dp) {
-                    // The page may only be read, so closing does not bring the keyboard.
-                    if (panel == Panel.ATTACH) panel = Panel.NONE else toggle(Panel.ATTACH)
+            if (!note.trashed && open.cell == null) Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.End) {
+                if (panel == Panel.ATTACH) AttachPanel(
+                    Modifier,
+                    ::takePicture,
+                    { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                    { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
+                    { panel = Panel.NONE; open.storeEmpty(); scan() },
+                    { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
+                    { draw(null) },
+                )
+                // The two are at the same place here and in the bar of tools.
+                if (toolsAway) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val floating = Modifier.clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f))
+                    GlyphButton(R.drawable.ic_type, stringResource(R.string.tools_back), floating, tint = c.text, glyph = 22.dp) { toolsAway = false }
+                    GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), floating, panel == Panel.ATTACH, tint = c.accent, glyph = 22.dp) { toggle(Panel.ATTACH) }
                 }
-                GlyphButton(R.drawable.ic_type, stringResource(R.string.tools_back), floating, tint = c.text, glyph = 22.dp) { toolsAway = false }
             }
         }
         if (!note.trashed) {
-            if (panel == Panel.FORMAT && open.cell == null) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
-            if (panel == Panel.ATTACH && open.cell == null) AttachPanel(
-                { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                ::takePicture,
-                { panel = Panel.NONE; open.storeEmpty(); scan() },
-                { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
-                { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
-                { draw(null) },
-                { panel = Panel.NONE; open.addTable() },
-                { panel = Panel.NONE; picking = Picking(null) },
-            )
+            if (panel == Panel.FORMAT && open.cell == null) FormatPanel(open, { link = true }, { panel = Panel.NONE; open.addTable() }, { panel = Panel.NONE; picking = Picking(null) }) { toggle(Panel.FORMAT) }
             if (recorder.noteId == id) { HorizontalDivider(color = c.line); RecordingBar(recorder, open::endRecording) }
             if (open.cell != null) TableBar(open) { open.onHoldCell() }
             else if (toolsAway) Spacer(Modifier.navigationBarsPadding())
@@ -280,15 +281,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     @Composable
                     fun RowScope.Tool(icon: Int, name: Int, on: Boolean = false, tint: Color = c.text, onClick: () -> Unit) =
                         GlyphButton(icon, stringResource(name), Modifier.weight(1f, fill = false), on, tint = tint, onClick = onClick)
-                    Tool(R.drawable.ic_paperclip, R.string.attach, panel == Panel.ATTACH, c.accent) { toggle(Panel.ATTACH) }
-                    Tool(R.drawable.ic_signature, R.string.draw) { draw(null) }
+                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); toolsAway = true }
                     Tool(R.drawable.ic_list_checks, R.string.tasks, s.list == ListKind.TASKS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
                     Tool(R.drawable.ic_bold, R.string.bold, Style.BOLD in s.styles) { body.start(); body.toggle(Style.BOLD) }
                     Tool(R.drawable.ic_italic, R.string.italic, Style.ITALIC in s.styles) { body.start(); body.toggle(Style.ITALIC) }
                     Tool(R.drawable.ic_heading, R.string.heading, s.heading > 0) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
                     Tool(R.drawable.ic_list, R.string.bullets, s.list == ListKind.BULLETS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
                     Tool(R.drawable.ic_type, R.string.format, panel == Panel.FORMAT) { body.start(); toggle(Panel.FORMAT) }
-                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); toolsAway = true }
+                    Tool(R.drawable.ic_paperclip, R.string.attach, panel == Panel.ATTACH, c.accent) { toggle(Panel.ATTACH) }
                 }
             }
         }
