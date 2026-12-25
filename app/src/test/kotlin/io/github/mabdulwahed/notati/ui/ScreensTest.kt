@@ -409,6 +409,8 @@ class ScreensTest {
         rule.runOnUiThread { body.requestFocus(); body.setSelection(3); body.text.insert(3, "XX") }
         tool("التنسيق").performClick()
         shot("format")
+        button("إزالة التنسيق").assertHeightIsAtLeast(48.dp)
+        rule.onAllNodesWithContentDescription("إعادة").assertCountEquals(1) // at the top only
         rule.onNodeWithText("عنوان فرعي").performClick()
         button("إغلاق").performClick()
         tool("إرفاق").performClick()

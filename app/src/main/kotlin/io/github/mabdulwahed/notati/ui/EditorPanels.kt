@@ -148,6 +148,7 @@ internal fun FormatPanel(open: OpenNote, onLink: () -> Unit, onClose: () -> Unit
             Tool(R.drawable.ic_underline, R.string.underline, Style.UNDERLINE in s.styles, onClick = mark(Style.UNDERLINE))
             Tool(R.drawable.ic_strikethrough, R.string.strike, Style.STRIKE in s.styles, onClick = mark(Style.STRIKE))
             Tool(R.drawable.ic_highlighter, R.string.highlight, Style.HIGHLIGHT in s.styles, onClick = mark(Style.HIGHLIGHT))
+            Tool(R.drawable.ic_remove_formatting, R.string.clear_format, false) { body.change { d, a, b -> d.clearFormat(a, b) } }
         }
         Pieces {
             Tool(R.drawable.ic_list, R.string.bullets, s.list == ListKind.BULLETS, onClick = list(ListKind.BULLETS))
@@ -163,11 +164,6 @@ internal fun FormatPanel(open: OpenNote, onLink: () -> Unit, onClose: () -> Unit
             Tool(R.drawable.ic_code, R.string.code, s.code) { body.change { d, a, b -> d.toggleCode(a, b) } }
             Tool(R.drawable.ic_link, R.string.link, s.link != null, onClick = onLink)
         }
-        Pieces {
-            Tool(R.drawable.ic_undo_2, R.string.undo, false, s.canUndo) { body.undo() }
-            Tool(R.drawable.ic_redo_2, R.string.redo, false, s.canRedo) { body.redo() }
-            Tool(R.drawable.ic_remove_formatting, R.string.clear_format, false) { body.change { d, a, b -> d.clearFormat(a, b) } }
-        }
     }
 }
 
@@ -176,16 +172,16 @@ private fun Pieces(content: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(LocalColors.current.line), Arrangement.spacedBy(1.dp), content = content)
 
 @Composable
-private fun RowScope.Piece(on: Boolean, onClick: () -> Unit, enabled: Boolean = true, content: @Composable (Color) -> Unit) {
+private fun RowScope.Piece(on: Boolean, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
     val c = LocalColors.current
-    Box(Modifier.weight(1f).fillMaxHeight().background(c.card).background(if (on) c.soft else Color.Transparent).selectable(on, enabled, Role.Button, onClick = onClick), Alignment.Center) {
-        content(if (!enabled) c.muted.copy(alpha = .4f) else if (on) c.accent else c.text)
+    Box(Modifier.weight(1f).fillMaxHeight().background(c.card).background(if (on) c.soft else Color.Transparent).selectable(on, role = Role.Button, onClick = onClick), Alignment.Center) {
+        content(if (on) c.accent else c.text)
     }
 }
 
 @Composable
-private fun RowScope.Tool(icon: Int, name: Int, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
-    Piece(on, onClick, enabled) { Glyph(icon, stringResource(name), it, 22.dp) }
+private fun RowScope.Tool(icon: Int, name: Int, on: Boolean, onClick: () -> Unit) =
+    Piece(on, onClick) { Glyph(icon, stringResource(name), it, 22.dp) }
 
 @Composable
 internal fun LinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () -> Unit) {
