@@ -59,6 +59,8 @@ interface Records {
             versionWithoutText(id)?.copy(body = inParts { from, most -> bodyOfVersion(id, from, most) }, text = inParts { from, most -> textOfVersion(id, from, most) })
         }
     }
+    /** Whether an earlier text has this in it. */
+    @Query("SELECT EXISTS (SELECT 1 FROM versions WHERE instr(body, :part) > 0)") fun inVersions(part: String): Boolean
     @Insert fun add(version: Version)
     @Query("DELETE FROM versions WHERE id IN (:ids)") fun deleteVersions(ids: List<String>)
     @Query("DELETE FROM versions WHERE noteId IN (:noteIds)") fun deleteVersionsOf(noteIds: List<String>)

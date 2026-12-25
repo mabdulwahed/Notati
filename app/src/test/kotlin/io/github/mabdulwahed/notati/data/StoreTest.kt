@@ -198,11 +198,66 @@ class StoreTest {
         assertTrue(versions().isEmpty())
     }
 
+    @Test fun `a picture stays while an earlier version shows it`() {
+        val home = folder.newFolder()
+        val store = store(home)
+        fun picture(name: String) = store.adopt(folder.newFile().apply { writeText(name) }, "$name.png", "image/png", mapOf("type" to JsonPrimitive("image")))
+        val shown = picture("shown"); val never = picture("never")
+        fun body(vararg a: Attachment) = "<p>text</p>" + a.joinToString("") { "<div data-attachment=\"${it.id}\"></div>" }
+        val old = "2026-01-01T00:00:00Z"
+        store.save(Note("n", "note", body(shown), "text", attachments = listOf(shown, never), createdAt = old), touch = false)
+        store.save(store.note("n")!!.copy(body = "<p>text</p>", attachments = emptyList())); store.deleteFiles(listOf(shown, never)); store.settle()
+        assertEquals(true to false, store.fileOf(shown).exists() to store.fileOf(never).exists())
+        // Also after a new start
+        val again = store(home)
+        val version = runBlocking { again.versions("n").await() }.single()
+        assertEquals(listOf(shown.id), again.keptIn(version).map { it.id })
+        again.restore(version); again.settle()
+        assertEquals(listOf(shown.id), again.note("n")!!.attachments.map { it.id }); assertEquals("shown", again.fileOf(shown).readText())
+        assertFalse("it is sent again", again.note("n")!!.attachments.single().uploaded)
+        // Gone with the last version that shows it
+        again.save(again.note("n")!!.copy(body = "<p>text</p>", attachments = emptyList())); again.deleteFiles(listOf(shown)); again.settle()
+        again.deleteForever(again.notes); again.settle()
+        val last = store(home)
+        assertFalse(last.fileOf(shown).exists())
+    }
+
+    @Test fun `a recording that was cut off comes into its note`() {
+        val home = folder.newFolder(); val sounds = folder.newFolder()
+        val store = store(home, listOf(Note("n", "note")))
+        // Pieces of 200 bytes at 44.1 kHz, the last of which was not written to its end
+        fun piece(size: Int) = ByteArray(200).also { byteArrayOf(-1, 0xf1.toByte(), 0x50, 0x40, (200 shr 3).toByte(), 0x1f, 0xfc.toByte()).copyInto(it) }.copyOf(size)
+        val tape = object : Tape {
+            override fun start(to: File, onFailure: () -> Unit) = to.writeBytes(ByteArray(0) + List(100) { piece(200).toList() }.flatten().toByteArray() + piece(90))
+            override fun pause() = Unit
+            override fun resume() = Unit
+            override fun stop() = Unit
+            override fun loudness() = 0f
+        }
+        fun recorder() = Recorder(sounds, store, tape) {}
+        fun recover() = runBlocking { recorder().recover() }
+        assertFalse(recover())
+        assertTrue(recorder().start("n", "one.aac")) // and the app is closed here
+        assertTrue(recover()); assertFalse("only once", recover())
+        val att = store.note("n")!!.attachments.single()
+        assertEquals("one.aac" to 20_000L, att.name to store.fileOf(att).length())
+        assertEquals(2321L, att.json.getValue("duration").jsonPrimitive.long)
+        assertTrue(recorder().start("deleted", "two.aac")); assertTrue(recover())
+        assertEquals("two", store.notes.single { it.id != "n" }.title)
+        // What was ended or given up does not come back.
+        recorder().run { start("n", "three.aac"); assertTrue(finish()); start("n", "four.aac"); cancel() }
+        assertFalse(recover()); assertTrue(sounds.list()!!.isEmpty())
+    }
+
     @Test fun `old notes leave the trash, and the first note is made only once`() {
         val home = folder.newFolder()
         fun ago(days: Long) = Instant.now().minus(Duration.ofDays(days)).toString()
         val notes = listOf(Note("old", trashed = true, trashedAt = ago(31)), Note("new", trashed = true, trashedAt = ago(29)), Note("kept", createdAt = ago(90)))
-        assertEquals(setOf("new", "kept"), store(home, notes).notes.map { it.id }.toSet())
+        val store = store(home, notes)
+        store.emptyTrash(Instant.now().minus(Duration.ofDays(5)))
+        assertEquals("not by the phone's clock", 3, store.notes.size)
+        store.emptyTrash(Instant.now()); store.settle()
+        assertEquals(setOf("new", "kept"), store.notes.map { it.id }.toSet())
         assertEquals(setOf("new", "kept"), store(home, listOf(Note("sample"))).notes.map { it.id }.toSet())
         assertEquals(listOf("sample"), store(first = listOf(Note("sample"))).notes.map { it.id })
     }

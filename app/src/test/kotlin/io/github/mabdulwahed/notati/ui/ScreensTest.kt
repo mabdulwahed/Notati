@@ -10,6 +10,9 @@ import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.graphics.Color as Ink
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -222,26 +225,28 @@ class ScreensTest {
         assertEquals(1, app.store.note(new)!!.attachments.size)
     }
 
+    private fun holdPicture(id: String) {
+        val body = editor()!!
+        rule.runOnUiThread {
+            val line = body.layout.getLineForOffset(body.doc.startOf(body.doc.lines.indexOfFirst { it.attachment == id }))
+            val y = (body.layout.getLineTop(line) + body.layout.getLineBottom(line)) / 2f
+            val now = android.os.SystemClock.uptimeMillis()
+            fun send(action: Int, at: Long) = body.dispatchTouchEvent(android.view.MotionEvent.obtain(now, at, action, body.width / 2f, y, 0))
+            send(android.view.MotionEvent.ACTION_DOWN, now)
+            body.performLongClick()
+            send(android.view.MotionEvent.ACTION_UP, now + 900)
+        }
+        rule.waitForIdle()
+        assertEquals("nothing is selected", body.selectionStart, body.selectionEnd)
+    }
+
     @Test fun `a picture held down has a menu, and can be taken out and brought back`() {
         val note = pictured()
         val file = app.store.fileOf(note.attachments[0])
         start(); openMeetings()
         rule.onNodeWithText(note.title).performClick()
         rule.waitForIdle(); Thread.sleep(500)
-        fun hold() {
-            val body = editor()!!
-            rule.runOnUiThread {
-                val line = body.layout.getLineForOffset(body.doc.startOf(body.doc.lines.indexOfFirst { it.attachment == "p" }))
-                val y = (body.layout.getLineTop(line) + body.layout.getLineBottom(line)) / 2f
-                val now = android.os.SystemClock.uptimeMillis()
-                fun send(action: Int, at: Long) = body.dispatchTouchEvent(android.view.MotionEvent.obtain(now, at, action, body.width / 2f, y, 0))
-                send(android.view.MotionEvent.ACTION_DOWN, now)
-                body.performLongClick()
-                send(android.view.MotionEvent.ACTION_UP, now + 900)
-            }
-            rule.waitForIdle()
-            assertEquals("nothing is selected", body.selectionStart, body.selectionEnd)
-        }
+        fun hold() = holdPicture("p")
         hold(); shot("picture-menu")
         rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle()
         rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
@@ -254,9 +259,8 @@ class ScreensTest {
         rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
         assertEquals(listOf("p2", "f"), app.store.note(note.id)!!.attachments.map { it.id })
-        val until = System.currentTimeMillis() + 5000
-        while (file.exists() && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
-        assertTrue("its file is gone", !file.exists())
+        kotlinx.coroutines.runBlocking { app.store.written() }
+        assertTrue("it stays for the earlier version", file.exists())
     }
 
     @Test fun `the tools of a note are away each time it is opened`() {
@@ -624,7 +628,7 @@ class ScreensTest {
         delete(picture.name)
         assertEquals(listOf("p2"), app.store.note(note.id)!!.attachments.map { it.id })
         assertTrue("data-attachment" !in app.store.note(note.id)!!.body && "Next review" in app.store.note(note.id)!!.text)
-        assertTrue(!app.store.fileOf(picture).exists())
+        assertTrue("it stays for the earlier version", app.store.fileOf(picture).exists())
         delete("p.png"); delete(pdf.name)
         rule.onNodeWithText("لا توجد مرفقات في ملاحظاتك").assertExists()
         rule.onNodeWithText("الإعدادات").performClick(); rule.waitForIdle()
@@ -666,7 +670,7 @@ class ScreensTest {
         assertNull(app.recorder.noteId)
         val note = app.store.note("ask")!!
         val att = note.attachments.single()
-        assertTrue(att.isSound && att.name.endsWith(".m4a") && app.store.fileOf(att).readText() == "sound" && note.text.startsWith("أثناء التسجيل"))
+        assertTrue(att.isSound && att.name.endsWith(".aac") && app.store.fileOf(att).readText() == "sound" && note.text.startsWith("أثناء التسجيل"))
         assertTrue("without the time it was paused", att.json.getValue("duration").toString().toLong() in 65_000L..80_000L)
 
         org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(app.store.fileOf(att).path), org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(70_000, 0))
@@ -1010,6 +1014,68 @@ class ScreensTest {
         rule.onNodeWithText("بلا عنوان").assertDoesNotExist()
         rule.onNodeWithText("تراجع").performClick(); rule.waitForIdle()
         assertTrue(!app.store.note("blank")!!.trashed)
+    }
+
+    @Test fun `a new note is stored before a picture or file is chosen for it, and does not stay without one`() {
+        val before = app.store.notes.map { it.id }.toSet()
+        start(); openMeetings()
+        for (kind in listOf("صورة", "ملف")) {
+            button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+            assertEquals(before, app.store.notes.map { it.id }.toSet())
+            tool("إرفاق").performClick(); rule.waitForIdle()
+            rule.onNodeWithText(kind).performClick(); rule.waitForIdle()
+            val asked = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(before.size + 1, app.store.notes.size)
+            rule.runOnUiThread { shadowOf(activity).receiveResult(asked, android.app.Activity.RESULT_CANCELED, null) }; rule.waitForIdle()
+            rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+            assertEquals(before, app.store.notes.map { it.id }.toSet())
+        }
+    }
+
+    @Test fun `a picture that was deleted comes back with an earlier version`() {
+        val note = pictured()
+        start(); openMeetings(); rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
+        val picture = note.attachments.first { it.isPicture }
+        fun versions() { rule.onNodeWithText("آخر تعديل", substring = true).performClick(); rule.waitForIdle() }
+        Thread.sleep(300); holdPicture(picture.id)
+        rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle(); rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
+        versions()
+        assertTrue(app.store.note(note.id)!!.attachments.none { it.id == picture.id })
+        until("reading the versions") { rule.onAllNodesWithText("اعتماد التصميم", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("اعتماد التصميم", substring = true).onLast().performClick(); rule.waitForIdle(); Thread.sleep(300); shot("version-picture")
+        rule.onNodeWithText("استعادة هذه النسخة").performClick(); rule.waitForIdle()
+        assertTrue(app.store.note(note.id)!!.attachments.any { it.id == picture.id })
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle(); kotlinx.coroutines.runBlocking { app.store.written() }
+        assertTrue(app.store.fileOf(picture).exists())
+    }
+
+    @Test fun `another account is told of the files that only the one before has`() {
+        val cloud = io.github.mabdulwahed.notati.sync.FakeDrive()
+        app.drive = { cloud }
+        val note = pictured()
+        fun signIn(id: String) = app.getSharedPreferences("auth", 0).edit().putString("refresh", "r").putString("access", "a").putLong("until", Long.MAX_VALUE).putString("id", id).commit()
+        signIn("me"); start(); app.sync.sync()
+        until("sending") { app.store.note(note.id)!!.attachments.first { it.isPicture }.uploaded && app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        app.store.fileOf(note.attachments.first { it.isPicture }).delete()
+        rule.runOnUiThread { app.sync.signOut() }; signIn("other"); app.sync.sync()
+        until("the question") { rule.onAllNodesWithText("هذا حساب آخر").fetchSemanticsNodes().isNotEmpty() }
+        shot("other-account")
+        rule.onNodeWithText("إلغاء").performClick(); rule.waitForIdle()
+        assertTrue(!app.sync.signedIn); rule.onNodeWithText("هذا حساب آخر").assertDoesNotExist()
+        signIn("other"); app.sync.sync()
+        until("the question") { rule.onAllNodesWithText("هذا حساب آخر").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("متابعة بالحساب الجديد").performClick()
+        until("syncing") { app.sync.state == io.github.mabdulwahed.notati.sync.SyncState.SYNCED }
+        assertTrue(app.sync.signedIn)
+    }
+
+    @Test fun `the yellow can be read, on it and in it`() {
+        fun contrast(a: Ink, b: Ink) = listOf(a, b).map { it.luminance() }.sorted().let { (dark, light) -> (light + .05f) / (dark + .05f) }
+        for (c in listOf(Light, Dark)) {
+            fun over(back: Ink) = c.soft.compositeOver(back)
+            assertTrue(contrast(c.onFill, c.fill) >= 4.5)
+            for (back in listOf(c.page, c.card, over(c.page), over(c.card)) + NOTE_COLORS.keys.map { c.note(it, true) }) assertTrue("$back", contrast(c.accent, back) >= 4.5)
+        }
     }
 
     @Test fun `an empty new note does not stay behind when a widget opens another`() {

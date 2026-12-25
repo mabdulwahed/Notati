@@ -298,6 +298,27 @@ def run(apk):
     wait_for('موضع التشغيل')
     shot('14-recording')
 
+    # One that is cut off, as when Android closes the app, is in its note at the next start, and can be played.
+    key('BACK')
+    tap('ملاحظة جديدة')
+    time.sleep(2)
+    write('cutoff')
+    tool('إرفاق')
+    tap('تسجيل')
+    wait_for('يجري التسجيل')
+    time.sleep(6)
+    adb('shell', 'am', 'force-stop', APP)
+    launch()
+    for _ in range(4):
+        if any('كل الملاحظات' in t for t, _ in screen()):
+            break
+        key('BACK')
+    tap('كل الملاحظات')
+    tap('cutoff')
+    tap('تشغيل')
+    wait_for('موضع التشغيل')
+    shot('14-recording-cut-off')
+
     # A drawing, opened as if a pen were pulled out of the phone, and drawn with a finger.
     adb('shell', 'am', 'broadcast', '-a', 'com.samsung.pen.INSERT', '--ez', 'penInsert', 'false')
     wait_for('ممحاة')

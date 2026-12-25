@@ -65,6 +65,13 @@ class Syncer(
     /** The names of files that OneDrive does not take. */
     var refused by mutableStateOf<List<String>>(emptyList())
         private set
+    /** How many files are only in the account that was used before. Nothing is sent to this one until the user has agreed. */
+    var leftBehind by mutableStateOf(0)
+        private set
+    private var agreed: String? = null
+    fun goOn() { agreed = account.id; leftBehind = 0; sync() }
+
+    val signedIn get() = account.signedIn
     /** Whether a note is being written, which can wait a little longer. */
     var writing = false
 
@@ -108,7 +115,7 @@ class Syncer(
         job?.cancel()
         account.signOut()
         expired = false; prefs.edit { remove("expired") }
-        state = SyncState.SIGNED_OUT; email = ""; reason = ""; trouble = null; busyUntil = 0; waiting = 0; broken = emptyList(); refused = emptyList(); sending = null
+        state = SyncState.SIGNED_OUT; email = ""; reason = ""; trouble = null; busyUntil = 0; leftBehind = 0; agreed = null; waiting = 0; broken = emptyList(); refused = emptyList(); sending = null
     }
 
     fun sync() {
@@ -117,6 +124,11 @@ class Syncer(
         if (clock() < busyUntil) return
         job = scope.launch {
             store.awaitLoaded()
+            val before = prefs.getString("account", null)
+            if (before != null && before != account.id && agreed != account.id) {
+                leftBehind = worker.away()
+                if (leftBehind > 0) { state = SyncState.SIGNED_OUT; return@launch }
+            }
             state = SyncState.SYNCING; email = account.email
             try {
                 // What was sent to another account says nothing about this one.

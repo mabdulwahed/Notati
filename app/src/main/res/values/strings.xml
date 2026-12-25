@@ -41,6 +41,7 @@
     <string name="recording">يجري التسجيل</string>
     <string name="recording_paused">التسجيل متوقف مؤقتاً</string>
     <string name="recording_name">تسجيل %1$s</string>
+    <string name="recording_recovered">استُعيد تسجيل انقطع، وتجده في ملاحظته.</string>
     <string name="record_pause">إيقاف مؤقت</string>
     <string name="record_resume">متابعة التسجيل</string>
     <string name="record_cancel">حذف التسجيل</string>
@@ -353,6 +354,9 @@
     <string name="sign_out">تسجيل الخروج</string>
     <string name="sign_out_confirm">هل تريد تسجيل الخروج؟</string>
     <string name="sign_out_what">تتوقف المزامنة، وتبقى ملاحظاتك على الهاتف وفي OneDrive.</string>
+    <string name="other_account">هذا حساب آخر</string>
+    <string name="other_account_what">ملفات في الحساب السابق وليست على هذا الهاتف: %1$s. لن تُفتح من الحساب الجديد.\n\nللاحتفاظ بها، اضغط إلغاء ثم ادخل بالحساب السابق وافتحها.</string>
+    <string name="other_account_go_on">متابعة بالحساب الجديد</string>
     <string name="conflict_copy">%1$s (نسخة متعارضة)</string>
     <string name="file_coming">يُنزّل الملف من OneDrive…</string>
     <string name="file_not_brought">تعذر تنزيل الملف. تأكد من الاتصال.</string>

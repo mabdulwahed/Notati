@@ -117,11 +117,10 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         val read = ids.map { id -> runCatching { records.note(id) }.onFailure { Log.e("Store", "a note can't be read", it) } }
         val (n, f, l) = Triple(read.mapNotNull { it.getOrNull() }, records.folders(), records.labels())
         val g = records.gone().toSet()
+        if (read.none { it.isFailure }) runCatching { dropKept(n) }
         if (!fresh && ids.isEmpty() && f.isEmpty() && l.isEmpty() && g.isEmpty()) emptied = true
         main {
             notes = n; folders = f; labels = l; gone = g; unopened = false; unread = read.any { it.isFailure }; loaded = true
-            val limit = Instant.now().minus(Duration.ofDays(TRASH_DAYS))
-            deleteForever(n.filter { it.trashed && it.trashedAt != null && runCatching { Instant.parse(it.trashedAt) }.getOrNull()?.isBefore(limit) == true })
         }
     }
 
@@ -159,6 +158,12 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         arrivals[note.id] = (arrivals[note.id] ?: 0) + 1
         val ids = note.attachments.map { it.id }
         if (old != null) deleteFiles(old.attachments.filter { it.id !in ids })
+    }
+
+    /** Deletes what has been in the trash for long. With an account `now` is OneDrive's time, as the phone's clock may be wrong. */
+    fun emptyTrash(now: Instant) {
+        val limit = now.minus(Duration.ofDays(TRASH_DAYS))
+        deleteForever(notes.filter { it.trashed && it.trashedAt != null && runCatching { Instant.parse(it.trashedAt) }.getOrNull()?.isBefore(limit) == true })
     }
 
     fun deleteForever(list: List<Note>) {
@@ -199,11 +204,11 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     /** What was in the note before, newest first. */
     fun versions(id: String): Deferred<List<Version>> = write(report = false) { records.versions(id) }
 
-    /** Puts the text of an earlier version in the note. The one it takes the place of is kept among the versions. */
+    /** Puts the text of an earlier version in the note, with its pictures. The one it takes the place of is kept among the versions. */
     fun restore(version: Version) {
         val old = note(version.noteId) ?: return
         write { keepVersion(old) }
-        save(old.copy(title = version.title, body = version.body, text = version.text))
+        save(old.copy(title = version.title, body = version.body, text = version.text, attachments = old.attachments + keptIn(version).filter { p -> old.attachments.none { it.id == p.id } }))
         arrivals[old.id] = (arrivals[old.id] ?: 0) + 1
     }
 
@@ -316,11 +321,35 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         return att
     }
 
-    /** Removes files that were taken out of a note, except those another note has too. */
+    // A picture that was taken out of a note stays here while an earlier version shows it, with what is known of it beside it.
+    private fun aboutKept(id: String) = File(folder, "files/${safeName(id)}/.about")
+    private fun shownBefore(id: String) = records.inVersions("data-attachment=\"$id\"")
+
+    /** Before a picture is taken out of an open note, whose versions can be looked at while it is still open. */
+    fun remember(att: Attachment) { if (att.isPicture) write { if (fileOf(att).exists()) aboutKept(att.id).writeText(att.json.toString()) } }
+
+    /** The pictures of an earlier version that are only kept for it. */
+    fun keptIn(version: Version): List<Attachment> = Regex("data-attachment=\"([^\"]+)\"").findAll(version.body).map { it.groupValues[1] }.distinct().mapNotNull { id ->
+        runCatching { Attachment(Json.parseToJsonElement(aboutKept(id).readText()).jsonObject) }.getOrNull()?.placed(null)?.takeIf { fileOf(it).exists() }
+    }.toList()
+
+    /** Deletes the kept pictures whose versions are gone. Only when the app starts, as an open note may still bring one back. */
+    private fun dropKept(notes: List<Note>) {
+        val used = notes.flatMapTo(HashSet()) { n -> n.attachments.map { it.id } }
+        for (dir in File(folder, "files").listFiles().orEmpty()) {
+            val about = File(dir, ".about").takeIf { it.exists() } ?: continue
+            val id = runCatching { Attachment(Json.parseToJsonElement(about.readText()).jsonObject).id }.getOrNull()
+            if (id != null && id in used) about.delete() else if (id == null || !shownBefore(id)) dir.deleteRecursively()
+        }
+    }
+
+    /** Removes files that were taken out of a note, except those another note has too and pictures of earlier versions. */
     fun deleteFiles(list: List<Attachment>) {
         val used = notes.flatMapTo(HashSet()) { n -> n.attachments.map { it.id } }
         val gone = list.filter { it.id !in used }
-        if (gone.isNotEmpty()) write { for (att in gone) fileOf(att).parentFile!!.deleteRecursively() }
+        if (gone.isNotEmpty()) write {
+            for (att in gone) if (att.isPicture && fileOf(att).exists() && shownBefore(att.id)) aboutKept(att.id).writeText(att.json.toString()) else fileOf(att).parentFile!!.deleteRecursively()
+        }
     }
 
     internal fun copy(from: InputStream, to: File) {

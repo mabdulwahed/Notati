@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.time.Instant
+import java.time.format.DateTimeFormatter
 
 /** A file in the app's folder. `eTag` changes with every change of it. */
 data class Item(val id: String, val name: String = "", val eTag: String = "", val isFile: Boolean = true, val deleted: Boolean = false)
@@ -29,6 +30,10 @@ interface Drive {
     fun readAt(path: String): Pair<Item, JsonObject>?
     /** With `eTag` it fails with 412 if the file is no longer as it was then. */
     fun write(path: String, json: JsonObject, eTag: String?): Item
+    /** Keeps the bytes of a file under another name. */
+    fun duplicate(path: String, to: String)
+    /** What time it was there when it last answered, or null if it did not say. */
+    val time: Instant?
     /** `session` keeps the address of a long upload, so that it goes on where it stopped. */
     fun upload(path: String, file: File, mime: String, session: Session, onProgress: (Float) -> Unit): Item
     fun download(id: String, to: File)
@@ -50,6 +55,7 @@ class OneDrive(private val account: Account, private val base: String = "https:/
             val token = if (open) null else account.token()
             val key = token?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
             val wait = request(method, if (url.startsWith("http")) url else base + url, key + headers, body).use { answer ->
+                answer.headers("Date")?.let { runCatching { DateTimeFormatter.RFC_1123_DATE_TIME.parse(it, Instant::from) }.getOrNull() }?.let { time = it }
                 if (answer.status in 200..299) return read(answer)
                 if (answer.status == 401 && token != null && !renewed) { renewed = true; account.refused(token); return@use 0 }
                 val asked = answer.headers("Retry-After")?.toLongOrNull()?.coerceAtLeast(0)
@@ -83,6 +89,14 @@ class OneDrive(private val account: Account, private val base: String = "https:/
     override fun readAt(path: String) = try { call("GET", at(path)) { item(json(it)) }.let { it to read(it.id) } } catch (e: DriveError) { if (e.status == 404) null else throw e }
     override fun write(path: String, json: JsonObject, eTag: String?) =
         call("PUT", "${at(path)}:/content", eTag?.let { mapOf("If-Match" to it) }.orEmpty(), Sent.text("application/json", json.toString())) { item(json(it)) }
+
+    override fun duplicate(path: String, to: String) {
+        val bytes = call("GET", "${at(path)}:/content") { answer -> answer.body.use { it.readBytes() } }
+        call("PUT", "${at(to)}:/content", body = Sent("application/octet-stream", bytes.size.toLong()) { it.write(bytes) }) {}
+    }
+
+    @Volatile override var time: Instant? = null
+        private set
 
     override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item {
         val size = file.length()

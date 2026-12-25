@@ -72,6 +72,31 @@ class SyncerTest {
         assertNull(sync.trouble)
     }
 
+    @Test fun `another account is asked about when files are only in the one before`() {
+        val auth = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
+        fun signIn(id: String) = auth.edit().putString("refresh", "r").putString("access", "a").putLong("until", Long.MAX_VALUE).putString("id", id).commit()
+        fun settle() = repeat(60) { looper.idle(); Thread.sleep(5) }
+        val id = newKey()
+        val file = java.io.File(folder.root, "x").apply { writeText("x") }
+        store.save(Note(id, "note", attachments = listOf(store.adopt(file, "x.pdf", "application/pdf"))))
+        sync.sync(); looper.idle(); until("sending") { sync.state == SyncState.SYNCED && store.note(id)!!.attachments.single().uploaded }
+        // With all files here nothing is asked.
+        sync.signOut(); signIn("other"); sync.sync(); looper.idle(); until("the other account") { sync.state == SyncState.SYNCED }
+        assertEquals(0, sync.leftBehind)
+        until("sending it there") { store.note(id)!!.attachments.single().uploaded }
+        store.fileOf(store.note(id)!!.attachments.single()).delete()
+        sync.signOut(); signIn("third"); cloud.calls.clear(); sync.sync(); settle()
+        assertEquals(1 to SyncState.SIGNED_OUT, sync.leftBehind to sync.state); assertEquals(emptyList<String>(), cloud.calls)
+        sync.signOut(); assertEquals(0, sync.leftBehind)
+        // Back to the one before: nothing was lost or asked.
+        signIn("other"); sync.sync(); settle(); until("the one before") { sync.state == SyncState.SYNCED }
+        assertTrue(store.note(id)!!.attachments.single().uploaded)
+        store.fileOf(store.note(id)!!.attachments.single()).delete() // it came back
+        sync.signOut(); signIn("third"); sync.sync(); settle(); assertEquals(1, sync.leftBehind)
+        sync.goOn(); looper.idle(); until("going on") { sync.state == SyncState.SYNCED }
+        assertEquals(0, sync.leftBehind)
+    }
+
     @Test fun `it says what can be done about a failure`() {
         fun after(e: Exception): Trouble? { cloud.beforeWrite = { throw e }; write(newKey(), "x"); sync.sync(); looper.idle(); until("the round") { sync.state != SyncState.SYNCING }; return sync.trouble }
         assertEquals(Trouble.FULL, after(DriveError(507, "Insufficient Storage")))

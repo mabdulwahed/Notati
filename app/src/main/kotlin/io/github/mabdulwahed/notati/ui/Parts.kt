@@ -134,9 +134,13 @@ private fun OpenSheet(title: String?, onClose: () -> Unit, content: @Composable 
 }
 
 @Composable
-fun Confirm(title: String, text: String?, action: String, onClose: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
-    onClose, { TextButton({ onClose(); onConfirm() }) { AsOnPage { Text(action, color = LocalColors.current.red, fontSize = 16.sp) } } },
-    dismissButton = { TextButton(onClose) { AsOnPage { Text(stringResource(R.string.cancel), fontSize = 16.sp) } } },
+fun Confirm(title: String, text: String?, action: String, onClose: () -> Unit, onConfirm: () -> Unit) = Confirm(title, text, action, onClose, onClose, onConfirm)
+
+/** `onCancel` is what happens when it is not wanted. */
+@Composable
+fun Confirm(title: String, text: String?, action: String, onClose: () -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+    onCancel, { TextButton({ onClose(); onConfirm() }) { AsOnPage { Text(action, color = LocalColors.current.red, fontSize = 16.sp) } } },
+    dismissButton = { TextButton(onCancel) { AsOnPage { Text(stringResource(R.string.cancel), fontSize = 16.sp) } } },
     title = { AsOnPage { Text(title, fontSize = 19.sp) } }, text = text?.let { { AsOnPage { Text(it, fontSize = 16.sp) } } },
 )
 
