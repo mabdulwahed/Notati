@@ -147,7 +147,8 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             readOnly = note.trashed
         }
         doc = body.doc; stored = body.doc
-        val focus = View.OnFocusChangeListener { _, _ -> writing = title.hasFocus() || cells.hasFocus() }
+        // Asked a moment later, as what holds a field still says it has the focus while the field is losing it.
+        val focus = View.OnFocusChangeListener { _, _ -> view.post { writing = title.hasFocus() || cells.hasFocus() } }
         title.onFocusChangeListener = focus; body.onFocusChangeListener = focus
         cells.onFocus = { focus.onFocusChange(cells, cells.hasFocus()) }
         cells.onCell = { cell = it }

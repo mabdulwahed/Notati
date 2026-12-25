@@ -318,7 +318,10 @@ fun PickRow(icon: Int?, text: String, on: Boolean, depth: Int = 0, tint: Color =
 }
 
 @Composable
-fun ColorPicker(chosen: String?, onClose: () -> Unit, onChoose: (String) -> Unit) = Sheet(stringResource(R.string.note_color), onClose) {
+fun ColorPicker(chosen: String?, onClose: () -> Unit, onChoose: (String) -> Unit) = Sheet(stringResource(R.string.note_color), onClose) { NoteColors(chosen) { onChoose(it); onClose() } }
+
+@Composable
+fun NoteColors(chosen: String?, onChoose: (String) -> Unit) {
     val c = LocalColors.current
-    ColorDots(mapOf("default" to (c.card to R.string.color_default)) + NOTE_COLORS.mapValues { (_, look) -> lerp(c.card, look.first, if (c.dark) .5f else .35f) to look.second }, chosen) { onChoose(it); onClose() }
+    ColorDots(mapOf("default" to (c.card to R.string.color_default)) + NOTE_COLORS.mapValues { (_, look) -> lerp(c.card, look.first, if (c.dark) .5f else .35f) to look.second }, chosen, onChoose)
 }

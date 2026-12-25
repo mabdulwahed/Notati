@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.text.*
 
@@ -252,6 +253,35 @@ internal fun LinkSheet(now: String?, onClose: () -> Unit, onSet: (String?) -> Un
             )
             Button(::save, Modifier.fillMaxWidth().height(48.dp), colors = ButtonDefaults.buttonColors(c.fill, c.onFill)) { Text(stringResource(R.string.save), fontSize = 16.sp) }
             if (now != null) TextButton({ onSet(null) }, Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.link_remove), fontSize = 16.sp) }
+        }
+    }
+}
+
+/** What is done to the note as a whole. Without `onCopy` and `onArchive` it is still empty. */
+@Composable
+internal fun NoteMenu(note: Note, onClose: () -> Unit, onColor: (String) -> Unit, onQuick: () -> Unit, onMove: () -> Unit, onCopy: (() -> Unit)?, onArchive: (() -> Unit)?, onDelete: () -> Unit) {
+    val c = LocalColors.current
+    val context = LocalContext.current
+    fun then(work: () -> Unit): () -> Unit = { onClose(); work() }
+    Sheet(context.nameOf(note), onClose) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            Column {
+                Text(stringResource(R.string.note_color), Modifier.padding(start = 4.dp, bottom = 6.dp), c.muted, fontSize = 15.sp)
+                // The page behind takes the colour at once, so the menu stays for trying another.
+                CardColumn { Box(Modifier.padding(10.dp, 8.dp)) { NoteColors(note.color, onColor) } }
+            }
+            CardColumn {
+                val divider = @Composable { HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+                MenuRow(R.drawable.ic_zap, stringResource(if (note.quick) R.string.quick_remove else R.string.quick_add), onClick = then(onQuick))
+                divider()
+                MenuRow(R.drawable.ic_folder_input, stringResource(R.string.move), onClick = then(onMove))
+                if (onCopy != null) { divider(); MenuRow(R.drawable.ic_copy, stringResource(R.string.copy_note), onClick = then(onCopy)) }
+                if (onArchive != null) {
+                    divider()
+                    MenuRow(if (note.archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, stringResource(if (note.archived) R.string.do_unarchive else R.string.do_archive), onClick = then(onArchive))
+                }
+            }
+            CardColumn { MenuRow(R.drawable.ic_trash_2, stringResource(R.string.delete), c.red, onClick = then(onDelete)) }
         }
     }
 }

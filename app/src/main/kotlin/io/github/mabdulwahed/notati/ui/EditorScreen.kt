@@ -83,6 +83,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))
     val begin = remember { app.begins(id) }
     if (fresh && note.isEmpty && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
+    var menu by remember { mutableStateOf(false) }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
     /** The tools above the keyboard are away until they are asked for in a note, as they take from the page. */
@@ -220,18 +221,17 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(listOf(note)); leave() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }
             } else {
-                GlyphButton(R.drawable.ic_folder_input, stringResource(R.string.move)) { open.save(); move = true }
-                GlyphButton(if (note.pinned) R.drawable.ic_pin_filled else R.drawable.ic_pin, stringResource(if (note.pinned) R.string.unpin else R.string.pin)) {
-                    open.save()
-                    app.current(id)?.let { app.keep(it.copy(pinned = !it.pinned, archived = it.archived && it.pinned)) }
+                if (open.writing) {
+                    GlyphButton(R.drawable.ic_undo_2, stringResource(R.string.undo), enabled = open.state.canUndo) { open.body.undo() }
+                    GlyphButton(R.drawable.ic_redo_2, stringResource(R.string.redo), enabled = open.state.canRedo) { open.body.redo() }
+                } else {
+                    GlyphButton(if (note.pinned) R.drawable.ic_pin_filled else R.drawable.ic_pin, stringResource(if (note.pinned) R.string.unpin else R.string.pin)) {
+                        open.save()
+                        app.current(id)?.let { app.keep(it.copy(pinned = !it.pinned, archived = it.archived && it.pinned)) }
+                    }
+                    GlyphButton(R.drawable.ic_share, stringResource(R.string.share)) { open.share() }
                 }
-                GlyphButton(R.drawable.ic_share, stringResource(R.string.share)) { open.share() }
-                GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete), tint = c.red) {
-                    open.endRecording()
-                    open.save()
-                    app.store.note(id)?.takeIf { !it.isEmpty }?.let { app.trash(listOf(it)) }
-                    leave()
-                }
+                GlyphButton(R.drawable.ic_circle_ellipsis, stringResource(R.string.note_menu)) { panel = Panel.NONE; open.save(); open.keyboard(false); menu = true }
             }
         }
         HorizontalDivider(color = c.line)
@@ -285,6 +285,20 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
             }
         }
     }
+    if (menu) NoteMenu(
+        note, { menu = false }, { color -> app.current(id)?.let { app.keep(it.copy(color = color)) } },
+        onQuick = { app.current(id)?.let { n -> if (app.store.note(id) == null) app.keep(n.copy(quick = !n.quick)) else app.quick(listOf(n), !n.quick) } },
+        onMove = { move = true },
+        // An empty note is not stored yet, and there is nothing to copy or put away.
+        onCopy = if (note.isEmpty) null else ({ open.endRecording(); open.save(); app.store.note(id)?.let(app::duplicate) }),
+        onArchive = if (note.isEmpty) null else ({ open.endRecording(); open.save(); app.store.note(id)?.let { app.archive(listOf(it), !it.archived) }; leave() }),
+        onDelete = {
+            open.endRecording()
+            open.save()
+            app.store.note(id)?.takeIf { !it.isEmpty }?.let { app.trash(listOf(it)) }
+            leave()
+        },
+    )
     if (move) FolderPicker(app, stringResource(R.string.move), setOf(note.folderId?.takeIf { f -> app.store.folders.any { it.id == f } }), { move = false }) { to -> app.current(id)?.let { app.keep(it.copy(folderId = to)) } }
     if (versions) VersionsSheet(app, note, open::picture, { versions = false }) { version ->
         versions = false

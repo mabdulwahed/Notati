@@ -359,6 +359,7 @@ def run(apk):
     write('zebra')
     key('ENTER')
     write('offer giraffe')
+    key('BACK') # while writing, undo and redo are in its place
     tap('مشاركة')
     tap('Notati')
     tap_save()

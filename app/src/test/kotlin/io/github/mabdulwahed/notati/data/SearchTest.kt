@@ -26,7 +26,7 @@ class SearchTest {
     @Test fun `a list shows the title, text and tasks of a note`() {
         val body = """<p>أول</p><ul data-type="taskList">${task(false, "س")}${task(true, "ص")}</ul><p>آخر</p>"""
         val note = Note(title = "عنوان", body = body, text = "أول\nس\nص\nآخر")
-        assertEquals(Contents("عنوان", "أول آخر", listOf(Task(false, "س"), Task(true, "ص"))), contentsOf(note))
+        assertEquals(Contents("عنوان", "أول آخر", listOf(Task(false, "س", 1), Task(true, "ص", 2))), contentsOf(note))
         assertEquals("أول", contentsOf(note.copy(title = "")).title)
         assertEquals("ص", contentsOf(note, listOf("ص")).tasks[0].text)
         val only = Note(body = """<ul data-type="taskList">${task(false, "س")}</ul>""", text = "س")

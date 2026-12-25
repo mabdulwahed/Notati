@@ -854,6 +854,83 @@ class ScreensTest {
         assertTrue(app.store.folders.none { it.id == "work" })
     }
 
+    private fun menu(name: String) { button("خيارات الملاحظة").assertHeightIsAtLeast(48.dp).performClick(); rule.waitForIdle(); rule.onNodeWithText(name).performClick(); rule.waitForIdle() }
+
+    @Test @Config(qualifiers = "ar-w384dp-h820dp-night-xhdpi")
+    fun `the menu of a note colours, copies and archives it, and puts it in quick access`() {
+        app.prefs.chooseDark(true)
+        val note = pictured()
+        app.reminders // as when the app runs
+        app.store.save(note.remind(Reminder(java.time.LocalDateTime.now().plusDays(1))))
+        start(); openMeetings()
+        rule.onNodeWithText(note.title).performClick(); rule.waitForIdle(); Thread.sleep(300); shot("bar-reading")
+        button("خيارات الملاحظة").performClick(); shot("note-menu")
+        button("أخضر").performClick(); shot("note-menu-green")
+        assertEquals("green", app.store.note(note.id)!!.color)
+        rule.onNodeWithText("إضافة إلى الوصول السريع").performClick(); rule.waitForIdle()
+        assertTrue(app.store.note(note.id)!!.quick)
+        shot("note-quick")
+        rule.onNodeWithText("تراجع").performClick(); rule.waitForIdle()
+        assertTrue(!app.store.note(note.id)!!.quick)
+        menu("إضافة إلى الوصول السريع")
+
+        menu("إنشاء نسخة"); shot("note-copy")
+        val copy = app.store.notes.single { it.title == note.title + " (نسخة)" }
+        assertEquals(app.store.note(note.id)!!.run { listOf(body, attachments, labels, folderId, color) }, copy.run { listOf(body, attachments, labels, folderId, color) })
+        assertEquals(null, copy.reminder)
+        // Without the first note, the copy still has the files of both.
+        rule.runOnUiThread { app.store.deleteForever(listOf(app.store.note(note.id)!!)) }
+        kotlinx.coroutines.runBlocking { app.store.written() }
+        assertTrue(app.store.fileOf(copy.attachments[0]).exists())
+        menu("أرشفة")
+        assertTrue(app.store.note(copy.id)!!.archived)
+        button("الترتيب").assertExists() // back in the folder
+    }
+
+    @Test fun `notes are put in quick access from the list`() {
+        start(); openMeetings()
+        row("أسئلة لاجتماع الأحد").performTouchInput { longClick() }
+        row("Design review notes").performClick(); shot("selected")
+        button("إضافة إلى الوصول السريع").performClick(); rule.waitForIdle()
+        assertEquals(setOf("ask", "en"), app.store.notes.filter { it.quick }.map { it.id }.toSet())
+    }
+
+    @Test @Config(qualifiers = "ar-w384dp-h820dp-night-xhdpi")
+    fun `undo and redo are at the top while writing`() {
+        app.prefs.chooseDark(true)
+        start(); openMeetings(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("إعادة").assertCountEquals(0)
+        val body = editor()!!
+        rule.runOnUiThread { body.requestFocus(); body.setSelection(0) }; rule.waitForIdle()
+        button("مشاركة").assertDoesNotExist()
+        button("تراجع").assertIsNotEnabled()
+        rule.runOnUiThread { body.text!!.insert(0, "كلمة ") }; rule.waitForIdle(); shot("bar-writing")
+        button("تراجع").performClick(); rule.waitForIdle()
+        assertTrue(!body.doc.text.startsWith("كلمة"))
+        button("إعادة").performClick(); rule.waitForIdle()
+        assertTrue(body.doc.text.startsWith("كلمة"))
+        rule.runOnUiThread { (body.parent.parent as View).requestFocus() }; rule.waitForIdle()
+        button("مشاركة").assertExists()
+    }
+
+    @Test fun `a task is ticked on its card, and that can be undone`() {
+        val before = pictured()
+        start(); openMeetings(); shot("tasks-on-cards")
+        button("تجربة المزامنة").performClick(); rule.waitForIdle(); shot("task-ticked")
+        fun done() = contentsOf(app.store.note("tasks")!!).tasks.filter { it.done }.map { it.text }
+        assertEquals(listOf("كتابة الخطة", "تجربة المزامنة").sorted(), done().sorted())
+        rule.onNodeWithText("تراجع").performClick(); rule.waitForIdle()
+        assertEquals(listOf("كتابة الخطة"), done())
+        button("إرسال صور الشاشات").performClick(); rule.waitForIdle()
+        val after = app.store.note(before.id)!!
+        assertTrue(!after.hasOpenTask)
+        assertEquals("the picture stays in its place", parseHtml(before.body).lines.map { it.attachment }, parseHtml(after.body).lines.map { it.attachment })
+        assertEquals(before.attachments, after.attachments)
+        // While notes are chosen, a touch chooses.
+        row("Design review notes").performTouchInput { longClick() }; rule.waitForIdle()
+        button("تجربة المزامنة").assertDoesNotExist()
+    }
+
     @Test fun `notes are archived, deleted, restored and moved`() {
         pictured()
         start(); row("العمل").performClick(); shot("folder"); openMeetings()
@@ -888,7 +965,8 @@ class ScreensTest {
         shot("moved")
         row("مهام قبل الإطلاق").performTouchInput { click(topCenter + androidx.compose.ui.geometry.Offset(0f, 20f)) } // the rest is under the message
         rule.waitForIdle()
-        button("حذف").performClick(); rule.waitForIdle()
+        button("خيارات الملاحظة").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
         assertTrue(app.store.note("tasks")!!.trashed)
         rule.onNodeWithText("نوتاتي").performClick()
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("المحذوفة مؤخراً"))

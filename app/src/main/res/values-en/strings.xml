@@ -199,7 +199,7 @@
     <string name="empty_folder">No notes in this folder</string>
     <string name="empty_inbox">Notes without a folder appear here</string>
     <string name="empty_all">No notes yet</string>
-    <string name="empty_quick">No notes in quick access</string>
+    <string name="empty_quick">No notes in quick access. Add them from a note’s options</string>
     <string name="empty_todo">No unfinished tasks</string>
     <string name="empty_archive">No archived notes</string>
     <string name="empty_trash">No deleted notes</string>
@@ -221,6 +221,15 @@
     <string name="done_trash">Deleted %1$s</string>
     <string name="done_restore">Restored %1$s</string>
     <string name="done_move">Moved %1$s</string>
+    <string name="quick_add">Add to quick access</string>
+    <string name="quick_remove">Remove from quick access</string>
+    <string name="done_quick">Added %1$s</string>
+    <string name="done_not_quick">Removed %1$s</string>
+    <string name="done_task">Done</string>
+    <string name="note_menu">Note options</string>
+    <string name="copy_note">Make a copy</string>
+    <string name="copy_title">%1$s (copy)</string>
+    <string name="done_copy">This is the copy</string>
     <string name="note_color">Note color</string>
     <string name="color_default">No color</string>
     <string name="color_red">Red</string>
