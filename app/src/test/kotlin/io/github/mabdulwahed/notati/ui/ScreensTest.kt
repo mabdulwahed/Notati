@@ -1205,4 +1205,70 @@ class ScreensTest {
         assertNull(app.store.note("tasks")!!.reminder)
         tool("إرفاق").performClick(); shot("attach-grid")
     }
+
+    private fun cells(v: View = activity.window.decorView): io.github.mabdulwahed.notati.editor.CellEditor? = v as? io.github.mabdulwahed.notati.editor.CellEditor ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { cells(g.getChildAt(it)) } }
+    private fun touch(v: View, vararg points: Pair<Float, Float>) = rule.runOnUiThread {
+        val now = android.os.SystemClock.uptimeMillis()
+        points.forEachIndexed { i, (x, y) -> v.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now + 10 * i, if (i == 0) 0 else 2, x, y, 0)) }
+        v.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now + 10 * points.size, 1, points.last().first, points.last().second, 0))
+    }
+
+    @Test @Config(qualifiers = "ar-w384dp-h820dp-night-xhdpi")
+    fun `a table is put in a note, written in, and changed`() {
+        start(); openMeetings()
+        row("أفكار العرض الربعي").performClick(); rule.waitForIdle()
+        rule.runOnUiThread { editor()!!.requestFocus(); editor()!!.setSelection(editor()!!.doc.text.length) }
+        tool("إرفاق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("جدول").performClick(); rule.waitForIdle()
+        val cells = cells()!!
+        val body = editor()!!
+        fun rows() = body.doc.write().html.let(::parseHtml).lines.firstNotNullOf { it.table }.rows
+        fun type(text: String) { rule.runOnUiThread { for (c in text) cells.field.append("$c") }; rule.waitForIdle() }
+        fun next() { button("الخلية التالية").performClick(); rule.waitForIdle() }
+        type("المورد"); next(); type("السعر"); next(); type("التسليم"); next()
+        type("الأول"); next(); type("12,500"); next(); type("6 أسابيع"); next(); type("الثاني"); next(); type("11,8")
+        shot("table-typing")
+        assertEquals(listOf(listOf("المورد", "السعر", "التسليم"), listOf("الأول", "12,500", "6 أسابيع"), listOf("الثاني", "11,8", "")), rows())
+        // The key of the keyboard goes on to a new row after the last cell.
+        next(); rule.runOnUiThread { cells.field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT) }; rule.waitForIdle()
+        assertEquals(4, rows().size)
+        assertEquals(3 to 0, cells.cell!!.let { it.row to it.column })
+        button("جدول").performClick(); shot("table-sheet")
+        rule.onNodeWithText("حذف هذا الصف").performClick(); rule.waitForIdle()
+        assertEquals(3, rows().size)
+        rule.onNodeWithText("عمود").performClick(); rule.waitForIdle()
+        type("ملاحظات أطول من عرض العمود المعتاد"); shot("table-wide")
+        // The field is exactly over its cell.
+        rule.runOnUiThread { val (box, _) = body.placeOf(cells.cell!!)!!; assertEquals(box.left.toInt(), cells.field.left); assertEquals(box.top.toInt(), cells.field.top); assertEquals(box.height().toInt(), cells.field.height) }
+        rule.runOnUiThread { body.undo() }; rule.waitForIdle()
+        assertEquals("", rows()[cells.cell!!.row][cells.cell!!.column])
+        rule.runOnUiThread { body.redo() }; rule.waitForIdle()
+        button("إنهاء الكتابة في الجدول").performClick(); rule.waitForIdle()
+        assertNull(cells.cell)
+        shot("table-closed")
+        // A finger moves the wide table, and a tap writes in the cell under it.
+        val id = body.doc.lines.firstNotNullOf { it.table }.id
+        fun place(r: Int, c: Int) = body.placeOf(io.github.mabdulwahed.notati.editor.Cell(id, r, c))!!.first
+        val (y, before) = place(1, 0).centerY() to place(1, 0).left
+        touch(body, 300f to y, 350f to y, 420f to y, 420f to y); rule.waitForIdle()
+        assertTrue("$before ${place(1, 0).left}", place(1, 0).left != before)
+        assertNull(cells.cell)
+        val at = place(2, 1)
+        touch(body, at.centerX() to at.centerY()); rule.waitForIdle()
+        assertEquals(2 to 1, cells.cell!!.let { it.row to it.column })
+        shot("table-moved")
+        button("جدول").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("الصف الأول عنوان").performClick(); rule.waitForIdle()
+        assertTrue("<th" !in body.doc.write().html)
+        rule.onNodeWithText("حذف الجدول").performClick(); rule.waitForIdle()
+        assertEquals(0, body.doc.lines.count { it.table != null })
+        rule.runOnUiThread { body.undo() }; rule.waitForIdle()
+        // It is found by its words, and shown on the card.
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; shot("table-card")
+        assertTrue(app.store.note("show")!!.text, "12,500" in app.store.note("show")!!.text)
+        val pages = NotePages(app, false, "جدول", parseHtml(app.store.note("show")!!.body), emptyList(), true) { null }
+        val picture = Bitmap.createBitmap(NotePages.WIDTH * 2, NotePages.HEIGHT * 2, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
+        pages.draw(Canvas(picture).apply { scale(2f, 2f) }, 0)
+        File("build/screens/table-pdf.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

@@ -3,7 +3,7 @@ package io.github.mabdulwahed.notati.text
 /** A text after an edit, with the selection it leaves. */
 data class Edited(val doc: Doc, val start: Int, val end: Int = start)
 
-private fun Line.plain() = copy(kind = Kind.PARAGRAPH, level = 0, align = null, language = null, attachment = null, joined = false, hidden = emptyList(), linkAsText = false)
+private fun Line.plain() = copy(kind = Kind.PARAGRAPH, level = 0, align = null, language = null, attachment = null, joined = false, hidden = emptyList(), linkAsText = false, table = null)
 
 /** Path without the boxes from `at` on, and what the line keeps when it leaves its innermost list. */
 private fun List<Box>.outOfItem(): List<Box> {
@@ -27,7 +27,7 @@ private fun Line.following(next: Line?): Line = when (kind) {
 
 /**
  * Puts `insert` in place of the letters from `start` to `end`. The styles of the new letters are `styles`, or those of the letter before.
- * A picture or a rule always keeps a line of its own.
+ * A picture, a table or a rule always keeps a line of its own.
  */
 fun Doc.replace(start: Int, end: Int, insert: String, styles: Set<Style>? = null): Edited {
     val a = lineAt(start)
@@ -471,6 +471,11 @@ fun Doc.withoutPicture(id: String): Doc {
     return if (i < 0) this else withoutLine(i)
 }
 
+fun Doc.withoutTable(id: Int): Doc {
+    val i = lines.indexOfFirst { it.table?.id == id }
+    return if (i < 0) this else withoutLine(i)
+}
+
 /** Takes out what is on a line. The empty line that is left goes too, unless it is the only one or starts a list item. */
 private fun Doc.withoutLine(i: Int): Doc {
     val empty = replace(startOf(i), endOf(i), "").doc
@@ -486,8 +491,10 @@ private fun Doc.withoutLine(i: Int): Doc {
     return Doc(empty.text.removeRange(at, at + 1), rest, empty.marks.map { it.copy(start = moved(it.start), end = moved(it.end)) }.filter { it.start < it.end }, empty.tail).tidy()
 }
 
-/** Puts pictures after the paragraph that holds the cursor, or in its place when it is empty, with a line to go on writing. */
-fun Doc.insertPictures(ids: List<String>, at: Int): Edited {
+fun Doc.insertPictures(ids: List<String>, at: Int) = insertAtoms(ids.map { Line(Kind.ATTACHMENT, attachment = it) }, at)
+
+/** Puts pictures or tables after the paragraph that holds the cursor, or in its place when it is empty, with a line to go on writing. */
+internal fun Doc.insertAtoms(atoms: List<Line>, at: Int): Edited {
     val block = blockOf(lineAt(at))
     val line = lines[block.first]
     val inSummary = line.kind == Kind.SUMMARY
@@ -496,8 +503,8 @@ fun Doc.insertPictures(ids: List<String>, at: Int): Edited {
     val path = if (inSummary) line.path + (lines.getOrNull(block.last + 1)?.path?.getOrNull(line.path.size) ?: SectionBody(newId())) else line.path
     val after = lines.getOrNull(block.last + 1)
     val more = after == null || after.kind != Kind.PARAGRAPH || after.path.map(Box::id) != path.map(Box::id)
-    val new = ids.map { Line(Kind.ATTACHMENT, path, attachment = it) } + if (more) listOf(Line(path = path)) else emptyList()
-    val words = ids.map { ATOM.toString() } + if (more) listOf("") else emptyList()
+    val new = atoms.map { it.copy(path = path) } + if (more) listOf(Line(path = path)) else emptyList()
+    val words = atoms.map { ATOM.toString() } + if (more) listOf("") else emptyList()
     val from = if (instead) startOf(block.first) else endOf(block.last)
     val added = (if (instead) "" else "\n") + words.joinToString("\n")
     val out = Doc(
@@ -505,7 +512,7 @@ fun Doc.insertPictures(ids: List<String>, at: Int): Edited {
         lines.subList(0, if (instead) block.first else block.last + 1) + new.mapIndexed { i, l -> if (i == 0 && instead) l.copy(hidden = line.hidden) else l } + lines.subList(block.last + 1, lines.size),
         marks.map { m -> if (m.start >= from) m.copy(start = m.start + added.length, end = m.end + added.length) else m }, tail,
     ).tidy()
-    val lineAfter = (if (instead) block.first else block.last + 1) + ids.size
+    val lineAfter = (if (instead) block.first else block.last + 1) + atoms.size
     return Edited(out, out.startOf(minOf(lineAfter, out.lines.lastIndex)))
 }
 

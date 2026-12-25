@@ -159,12 +159,17 @@ private class Reader(val inText: (String) -> Boolean) {
 
     fun read(html: String): Doc {
         var skipping: String? = null
+        var table: TableReader? = null
+        fun endTable() { table?.table()?.let { start(Line(Kind.TABLE, table = it)); text.append(ATOM) }; table = null }
         for (t in tokens(html)) when {
             skipping != null -> if (t is Token.Close && t.name == skipping) skipping = null
+            table != null -> if (!table!!.read(t)) endTable()
+            t is Token.Open && t.name == "table" -> { end(); table = TableReader() }
             t is Token.Text -> addText(t.text)
             t is Token.Open -> if (t.name in SKIPPED) skipping = t.name else openTag(t)
             t is Token.Close -> closeTag(t.name)
         }
+        endTable()
         if (lines.isEmpty()) return Doc(tail = hidden)
         return Doc(text.toString(), lines, joinMarks(marks), hidden)
     }
@@ -232,6 +237,7 @@ fun Doc.write(): Written {
         val (from, to) = startOf(i) to endOf(last)
         when (line.kind) {
             Kind.ATTACHMENT -> attachment(line.attachment!!)
+            Kind.TABLE -> { block(); line.table!!.write(html); plain.append(line.table.text) }
             Kind.RULE -> { block(); html.append("<hr dir=\"auto\">") }
             else -> {
                 block()

@@ -20,6 +20,7 @@ import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
 import io.github.mabdulwahed.notati.text.Kind
 import io.github.mabdulwahed.notati.text.Style
+import io.github.mabdulwahed.notati.text.Table
 import kotlin.math.ceil
 
 data class EditorColors(
@@ -52,6 +53,7 @@ data class Look(
     val lastOfCode: Boolean,
     /** Whether a link's card takes the place of the line. */
     val card: Boolean,
+    val table: Table? = null,
 )
 
 const val MARKER_WIDTH = 32
@@ -88,7 +90,7 @@ class LineSpan(val look: Look, private val colors: EditorColors, private val dp:
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
         if (!look.folded) {
             // Room between the rows, above and below the letters alike. A picture has its own.
-            if (look.picture != null || look.card || look.kind == Kind.RULE) return
+            if (look.picture != null || look.card || look.table != null || look.kind == Kind.RULE) return
             // Letters that go on from the row before come with what was made of its height, not with their own.
             if (start == 0 || text[start - 1] == '\n') { above = null; below = null }
             above?.let { (own, made) -> if (fm.ascent == made) fm.ascent = own }

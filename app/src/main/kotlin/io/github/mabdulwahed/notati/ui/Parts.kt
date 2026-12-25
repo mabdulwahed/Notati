@@ -106,6 +106,13 @@ fun Confirm(title: String, text: String?, action: String, onClose: () -> Unit, o
     title = { AsOnPage { Text(title, fontSize = 19.sp) } }, text = text?.let { { AsOnPage { Text(it, fontSize = 16.sp) } } },
 )
 
+/** Shows whether a row that is pressed as a whole is on. */
+@Composable
+fun AppSwitch(on: Boolean) {
+    val c = LocalColors.current
+    Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = c.fill, checkedThumbColor = c.onFill, uncheckedTrackColor = c.field, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.muted))
+}
+
 /** The floating button for a new note. */
 @Composable
 fun NewNoteButton(modifier: Modifier, onClick: () -> Unit) {

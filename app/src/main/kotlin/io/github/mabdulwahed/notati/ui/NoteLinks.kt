@@ -39,7 +39,7 @@ import io.github.mabdulwahed.notati.text.*
 /** What a note is called where another speaks of it: its title, or its first words. */
 fun Context.nameOf(note: Note) = note.title.ifBlank {
     // The words can hold the name of a locked note.
-    if (NOTE_LINK in note.body) "" else note.text.replace(ATOM, ' ').lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    if (NOTE_LINK in note.body) "" else note.text.replace(ATOM, ' ').replace("\t", " · ").lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
 }.trim().take(120).ifEmpty { note.attachments.firstOrNull()?.name ?: getString(R.string.untitled) }
 
 /** The name that a link to a note shows. `hidden` are the folders that are locked now. Null for a note that is not here. */

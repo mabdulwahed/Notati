@@ -314,7 +314,7 @@ private fun SwitchRow(icon: Int, text: String, what: String, on: Boolean, onChan
             Text(text, color = c.text, fontSize = 17.sp)
             Text(what, color = c.muted, fontSize = 14.sp)
         }
-        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = c.fill, checkedThumbColor = c.onFill, uncheckedTrackColor = c.field, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.muted))
+        AppSwitch(on)
     }
 }
 

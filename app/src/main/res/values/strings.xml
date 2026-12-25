@@ -436,4 +436,19 @@
         <item>ج</item>
         <item>س</item>
     </string-array>
+
+    <!-- Tables -->
+    <string name="table">جدول</string>
+    <string name="the_table">الجدول</string>
+    <string name="cell_before">الخلية السابقة</string>
+    <string name="cell_after">الخلية التالية</string>
+    <string name="a_row">صف</string>
+    <string name="a_column">عمود</string>
+    <string name="table_leave">إنهاء الكتابة في الجدول</string>
+    <string name="row_above">إضافة صف فوقه</string>
+    <string name="column_before">إضافة عمود قبله</string>
+    <string name="first_row_heads">الصف الأول عنوان</string>
+    <string name="row_delete">حذف هذا الصف</string>
+    <string name="column_delete">حذف هذا العمود</string>
+    <string name="table_delete">حذف الجدول</string>
 </resources>

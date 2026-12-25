@@ -18,7 +18,7 @@ data class SectionBody(override val id: Int) : Box
 
 val Box.isList get() = this is Bullets || this is Numbers || this is Tasks
 
-enum class Kind { PARAGRAPH, HEADING, CODE, SUMMARY, RULE, ATTACHMENT }
+enum class Kind { PARAGRAPH, HEADING, CODE, SUMMARY, RULE, ATTACHMENT, TABLE }
 
 /**
  * What a line of the text is. `path` goes from the outermost box inwards.
@@ -36,14 +36,15 @@ data class Line(
     val hidden: List<Hidden> = emptyList(),
     /** On the first line of a paragraph: a link that is alone on a line of it stays a word, and is not shown as a card. */
     val linkAsText: Boolean = false,
+    val table: Table? = null,
 ) {
-    val isAtom get() = kind == Kind.RULE || kind == Kind.ATTACHMENT
+    val isAtom get() = kind == Kind.RULE || kind == Kind.ATTACHMENT || kind == Kind.TABLE
     val item get() = path.lastOrNull { it is Item } as Item?
 }
 
 data class Hidden(val attachment: String, val path: List<Box>)
 
-/** Stands for a picture or a rule, which has a line of its own. */
+/** Stands for a picture, a table or a rule, which has a line of its own. */
 const val ATOM = '\uFFFC'
 
 /** The text of a note. There is one entry in `lines` for each line of `text`. */

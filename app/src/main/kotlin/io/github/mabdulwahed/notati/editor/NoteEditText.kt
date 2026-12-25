@@ -76,6 +76,17 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     /** The picture of an attachment, or null while it is not there yet. Call `pictureReady` when it is. */
     var pictureOf: (String) -> Bitmap? = { null }
 
+    /** A press on a cell of a table, and a long one. */
+    var onOpenCell: (Cell) -> Unit = {}
+    var onHoldCell: (Cell) -> Unit = {}
+    /** The cell that a field lies over. */
+    var openCell: Cell? = null
+        set(value) { field = value; value?.let(::bringCell); invalidate() }
+    /** Called each time the text is shown anew. */
+    var onShown: () -> Unit = {}
+    /** How far a wide table goes over the sides of the text. */
+    var beyond = 0f
+
     /** A deleted note can be read, and its sections folded, but not written in. */
     var readOnly = false
         set(value) { field = value; if (value) { keyListener = null; showSoftInputOnFocus = false; isCursorVisible = false } }
@@ -148,6 +159,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         setText(text, BufferType.EDITABLE)
         own = false
         tell()
+        onShown()
     }
 
     fun pictureReady(id: String) {
@@ -182,6 +194,33 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     }
 
     fun change(change: (Doc, Int, Int) -> Doc) = edit { d, a, b -> change(d, a, b).let { Edited(it, minOf(a, it.text.length), minOf(b, it.text.length)) } }
+
+    /** An edit that leaves the cursor and the page where they are. */
+    fun editDoc(change: (Doc) -> Doc) {
+        val new = change(doc)
+        if (new == doc) return
+        val (a, b) = selection()
+        remember(Snapshot(doc, a, b))
+        lastTyped = 0
+        showInPlace(new)
+    }
+
+    private var lastCell: Cell? = null
+    /** Letters typed in a cell one after another are undone together. */
+    fun writeCell(at: Cell, text: String) {
+        val new = doc.changeTable(at.table) { it.with(at.row, at.column, text) }
+        if (new == doc) return
+        val now = System.currentTimeMillis()
+        if (now - lastTyped > 1200 || lastCell != at || undo.isEmpty()) { val (a, b) = selection(); remember(Snapshot(doc, a, b)) } else redo.clear()
+        lastTyped = now; lastCell = at
+        showInPlace(new)
+    }
+
+    private fun showInPlace(new: Doc) {
+        show(new)
+        tell()
+        onEdit(doc)
+    }
 
     fun toggle(style: Style) {
         val (a, b) = selection()
@@ -264,7 +303,8 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             val edited = if (new == "\n" && a == b) linked.enter(a, styles) else linked.replace(a, b, new, styles)
             val now = System.currentTimeMillis()
             // Letters typed one after another are undone together, up to a space or a pause.
-            if (now - lastTyped > 1200 || ended || new.isEmpty() != wasDelete || undo.isEmpty()) before?.let(::remember) else redo.clear()
+            if (now - lastTyped > 1200 || lastCell != null || ended || new.isEmpty() != wasDelete || undo.isEmpty()) before?.let(::remember) else redo.clear()
+            lastCell = null
             wasDelete = new.isEmpty()
             lastTyped = now
             val cursor = selectionStart
@@ -392,6 +432,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         put(s, new.text)
         paint(s)
         own = false
+        onShown()
     }
 
     /** Makes the shown text that of the note, touching only what differs. */
@@ -459,7 +500,9 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
                 buildList {
                     add(LineSpan(look, colors, dp, textLook.latin) to (to + 1))
                     if (look.align != null) add(AlignmentSpan.Standard(look.align) to (to + 1))
-                    if (doc.lines[i].isAtom) add(AtomSpan(look, look.picture?.let(pictureOf), maxOf(1, layoutWidth() - (look.indent * dp).toInt()), colors, dp) to to)
+                    val table = look.table
+                    if (table != null && !look.folded) add(TableSpan(TableGrid(table, maxOf(1, layoutWidth() - (look.indent * dp).toInt()), look.rtl, colors, dp, plain, ::cellPaint), dp) to to)
+                    else if (doc.lines[i].isAtom) add(AtomSpan(look, look.picture?.let(pictureOf), maxOf(1, layoutWidth() - (look.indent * dp).toInt()), colors, dp) to to)
                     if (card != null) add(cardSpan(siteOf(card.href!!), preview, layoutWidth() - (look.indent * dp).toInt(), card.noteId?.let(noteOf)) to to)
                 }.map { (span, end) -> s.setSpan(span, from, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); span }
             }
@@ -519,6 +562,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             picture = line.attachment, pictureVersion = pictureVersions[line.attachment] ?: 0,
             firstOfCode = line.kind == Kind.CODE && !line.joined, lastOfCode = line.kind == Kind.CODE && doc.lines.getOrNull(i + 1)?.joined != true,
             card = !plain && doc.cardOf(i).let { it != null && it != whole && it.noteId?.let(noteOf)?.state != LinkedNote.State.GONE },
+            table = line.table,
         )
     }
 
@@ -551,6 +595,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             canvas.drawText(emptyHint, x, (totalPaddingTop + layout.getLineBaseline(0)).toFloat(), paint)
         }
         super.onDraw(canvas)
+        drawTables(canvas)
         val layout = layout ?: return
         val held = heldLink?.takeIf { it.start < doc.text.length && doc.cardOf(doc.lineAt(it.start)) == it } ?: return
         val row = layout.getLineForOffset(held.start)
@@ -560,6 +605,80 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         canvas.drawRoundRect(x, y - card.height, x + card.width, y, CardSpan.CORNER * dp, CardSpan.CORNER * dp, frame)
     }
     private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    // ---- Tables ----
+
+    /** How far wide tables are moved sideways. */
+    private val moved = HashMap<Int, Float>()
+
+    internal fun cellPaint(text: String, head: Boolean) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        val rtl = text.firstNotNullOfOrNull(::isRtl) ?: true
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f * textLook.arabic / 100, resources.displayMetrics) * if (rtl) 1f else textLook.latin
+        color = colors.text
+        typeface = if (textLook.paired) pairedTypeface(context, if (head) 600 else 400) else Typeface.create(Typeface.DEFAULT, if (head) 600 else 400, false)
+    }
+
+    /** The table on a line, and where its top left corner is in this view. */
+    private fun gridOn(line: Int): Triple<TableGrid, Float, Float>? {
+        val grid = (shown[line]?.spans?.firstOrNull { it is TableSpan } as TableSpan?)?.grid ?: return null
+        val row = (layout ?: return null).getLineForOffset(doc.startOf(line))
+        return Triple(grid, totalPaddingLeft + layout.getLineLeft(row), (totalPaddingTop + layout.getLineBaseline(row) - grid.height).toFloat())
+    }
+    private fun lineOf(table: Int) = doc.lines.indexOfFirst { it.table?.id == table }
+    private fun movedBy(grid: TableGrid) = (moved[grid.table.id] ?: 0f).coerceIn(0f, grid.reach)
+
+    private fun drawTables(canvas: Canvas) {
+        for (i in doc.lines.indices) if (doc.lines[i].table != null) {
+            val (grid, x, y) = gridOn(i) ?: continue
+            canvas.save()
+            canvas.translate(x, y)
+            grid.draw(canvas, movedBy(grid), openCell?.takeIf { it.table == grid.table.id }?.let { it.row to it.column }, beyond)
+            canvas.restore()
+        }
+    }
+
+    /** Where a cell is in this view, and how far below its top the text starts. */
+    internal fun placeOf(cell: Cell): Pair<android.graphics.RectF, Float>? {
+        val (grid, x, y) = lineOf(cell.table).takeIf { it >= 0 }?.let(::gridOn) ?: return null
+        if (cell.row >= grid.table.rows.size || cell.column >= grid.table.columns) return null
+        return grid.cell(cell.row, cell.column, movedBy(grid)).apply { offset(x, y) } to grid.insetOf(cell.row, cell.column)
+    }
+
+    private fun bringCell(cell: Cell) {
+        val (grid) = lineOf(cell.table).takeIf { it >= 0 }?.let(::gridOn) ?: return
+        moved[cell.table] = grid.toShow(cell.column, movedBy(grid))
+    }
+
+    /** Where the rows of letters and of tables end, for a page of paper to end there. */
+    val rowEnds: List<Int> get() {
+        val ends = (0 until lineCount).map { totalPaddingTop + layout.getLineBottom(it) }
+        return (ends + doc.lines.indices.mapNotNull(::gridOn).flatMap { (grid, _, y) -> grid.ends.dropLast(1).map { y.toInt() + it } }).sorted()
+    }
+
+    private var swiped: TableGrid? = null
+    private var speed: android.view.VelocityTracker? = null
+    private var swipeX = 0f
+    private val glide = android.widget.OverScroller(context)
+
+    private fun moveTable(grid: TableGrid, to: Float) {
+        moved[grid.table.id] = to.coerceIn(0f, grid.reach)
+        invalidate()
+        if (openCell != null) parent?.requestLayout()
+    }
+
+    /** A finger that goes sideways over a wide table moves it. */
+    private fun swipe(grid: TableGrid, event: MotionEvent) {
+        val way = if (grid.rtl) 1 else -1
+        speed?.addMovement(event)
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) { moveTable(grid, movedBy(grid) + way * (event.x - swipeX)); swipeX = event.x }
+        else if (event.actionMasked == MotionEvent.ACTION_UP) {
+            speed?.computeCurrentVelocity(1000)
+            glide.fling(movedBy(grid).toInt(), 0, (way * (speed?.xVelocity ?: 0f)).toInt(), 0, 0, grid.reach.toInt(), 0, 0)
+            fun go() { if (glide.computeScrollOffset()) { moveTable(grid, glide.currX.toFloat()); postOnAnimation(::go) } }
+            go()
+        }
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) { speed?.recycle(); speed = null; swiped = null }
+    }
 
     override fun onMeasure(width: Int, height: Int) {
         direction.last = startRtl
@@ -579,6 +698,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     private var pressed: (() -> Unit)? = null
     private var pressedPicture: String? = null
     private var pressedLink: Mark? = null
+    private var pressedCell: Cell? = null
     private var held = false
     private var penOn: String? = null
     private var downX = 0f
@@ -603,6 +723,15 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             else -> Unit
         }
         if (along < layout.getLineLeft(row) || along > layout.getLineRight(row)) return null
+        if (look.table != null) {
+            val (grid, left, top) = gridOn(i) ?: return null
+            if (grid.reach > 0) swiped = grid
+            val (r, c) = grid.cellAt(x - left, y + scrollY - top, movedBy(grid)) ?: return null
+            if (readOnly) return {}
+            val cell = Cell(look.table.id, r, c)
+            pressedCell = cell
+            return { onOpenCell(cell) }
+        }
         if (look.picture != null) { pressedPicture = look.picture; return { onOpenPicture(look.picture) } }
         if (look.card) { val card = doc.cardOf(i) ?: return null; pressedLink = card
             val button = text.getSpans(card.start, card.end, CardSpan::class.java).firstOrNull()?.actionWidth ?: 0f
@@ -626,14 +755,15 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         return { onOpenLink(link.href!!) }
     }
 
-    /** A picture and a link have menus of their own. Android would select a word. */
+    /** A picture, a link and a table have menus of their own. Android would select a word. */
     override fun performLongClick(): Boolean {
         val (picture, link) = pressedPicture to pressedLink
-        if (picture == null && link == null) return super.performLongClick()
+        val cell = pressedCell
+        if (picture == null && link == null && cell == null) return super.performLongClick()
         pressed = null
         held = true
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-        if (picture != null) onHoldPicture(picture) else onHoldLink(link!!)
+        if (picture != null) onHoldPicture(picture) else if (cell != null) onHoldCell(cell) else onHoldLink(link!!)
         return true
     }
 
@@ -650,6 +780,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) penOnPicture = false
         if (held && event.actionMasked != MotionEvent.ACTION_DOWN) {
+            swiped?.takeIf { speed != null }?.let { swipe(it, event) }
             // What is left of the touch would move the cursor and bring up the keyboard.
             if (event.actionMasked != MotionEvent.ACTION_UP) return true
             held = false
@@ -661,13 +792,21 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 held = false; downX = event.x; downY = event.y
-                pressedPicture = null; pressedLink = null; pressed = actionAt(event.x, event.y)
-                penOnPicture = pressedPicture != null && byPen(event)
+                glide.forceFinished(true)
+                swiped = null; pressedCell = null; pressedPicture = null; pressedLink = null; pressed = actionAt(event.x, event.y)
+                penOnPicture = (pressedPicture != null || pressedCell != null) && byPen(event)
                 penOn = pressedPicture?.takeIf { byPen(event) && drawable(it) }
                 if (penOn != null) parent?.requestDisallowInterceptTouchEvent(true) // the page would scroll
             }
             MotionEvent.ACTION_MOVE -> { val slop = ViewConfiguration.get(context).scaledTouchSlop; if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) {
                 pressed = null
+                if (swiped != null && abs(event.x - downX) > abs(event.y - downY)) {
+                    held = true; cancelLongPress(); swipeX = event.x
+                    speed = android.view.VelocityTracker.obtain()
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                swiped = null
                 penOn?.let { penOn = null; held = true; cancelLongPress(); onOpenPicture(it); return true }
             } }
             MotionEvent.ACTION_UP -> {

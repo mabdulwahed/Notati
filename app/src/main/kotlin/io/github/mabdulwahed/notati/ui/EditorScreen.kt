@@ -50,10 +50,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,6 +92,8 @@ import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.draw.*
+import io.github.mabdulwahed.notati.editor.Cell
+import io.github.mabdulwahed.notati.editor.CellEditor
 import io.github.mabdulwahed.notati.editor.EditorState
 import io.github.mabdulwahed.notati.editor.LinkPreview
 import io.github.mabdulwahed.notati.editor.LinkedNote
@@ -142,6 +147,10 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     val title = EditText(context)
     val body = NoteEditText(context, colors.editor, look)
     val view = ScrollView(context)
+    /** The text, and the field for the cells of its tables. */
+    val cells = CellEditor(context, body, pageRtl)
+    var cell by mutableStateOf<Cell?>(null)
+        private set
 
     init {
         fun dp(n: Int) = (n * density).toInt()
@@ -184,8 +193,12 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             readOnly = note.trashed
         }
         doc = body.doc; stored = body.doc
-        val focus = View.OnFocusChangeListener { _, _ -> writing = title.hasFocus() || body.hasFocus() }
+        val focus = View.OnFocusChangeListener { _, _ -> writing = title.hasFocus() || cells.hasFocus() }
         title.onFocusChangeListener = focus; body.onFocusChangeListener = focus
+        cells.onFocus = { focus.onFocusChange(cells, cells.hasFocus()) }
+        cells.onCell = { cell = it }
+        body.onHoldCell = { cells.open(it); onHoldCell() }
+        body.beyond = 18 * density
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -197,7 +210,9 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Meta() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
-            addView(body, MATCH_PARENT, WRAP_CONTENT)
+            // A wide table goes on to the edges of the page.
+            clipChildren = false; clipToPadding = false
+            addView(cells, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Pages(); Notes(); Files(); if (!readOnly) Mentions(app, this@OpenNote.id) { onOpenNote(it) } } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
@@ -213,8 +228,8 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     @Composable
     private fun Meta() {
         val c = LocalColors.current
-        val words = remember(doc) { doc.text.replace(ATOM, ' ').split(Regex("\\s+")).count { it.isNotEmpty() } }
-        val letters = remember(doc) { doc.text.count { it != '\n' && it != ATOM } }
+        val words = remember(doc) { doc.words.replace(ATOM, ' ').split(Regex("\\s+")).count { it.isNotEmpty() } }
+        val letters = remember(doc) { doc.words.count { it != '\n' && it != '\t' && it != ATOM } }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.versions), role = Role.Button) { onVersions() }.heightIn(min = 48.dp).padding(end = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_history, null, c.accent, 16.dp)
@@ -222,6 +237,17 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             }
             Text(stringResource(R.string.counts, "$words", "$letters"), color = c.muted, fontSize = 13.sp)
         }
+    }
+
+    /** Asks for the menu of the table that is being written in. */
+    var onHoldCell: () -> Unit = {}
+
+    /** Puts an empty table in the text, and starts to write in it. */
+    fun addTable() {
+        val table = Table(newId(), List(3) { List(3) { "" } })
+        body.edit { d, _, b -> d.insertTable(table, b) }
+        // Its place is known once the page was laid out.
+        body.post { cells.open(Cell(table.id, 0, 0)) }
     }
 
     /** Asks for the sheet where the note's labels are chosen. */
@@ -462,7 +488,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     fun keyboard(show: Boolean) {
         val keyboard = context.getSystemService(InputMethodManager::class.java)
-        if (show) keyboard.showSoftInput(if (title.hasFocus()) title else body, 0) else keyboard.hideSoftInputFromWindow(view.windowToken, 0)
+        if (show) keyboard.showSoftInput(if (title.hasFocus()) title else if (cell != null) cells.field else body, 0) else keyboard.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
     /** The last line can be scrolled out from under the button that brings the tools back. */
@@ -543,6 +569,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var heldLink by remember(open) { mutableStateOf<Mark?>(null) }
     SideEffect { open.onHoldLink = { heldLink = it }; open.body.heldLink = heldLink }
     var link by remember { mutableStateOf(false) }
+    var tableMenu by remember { mutableStateOf(false) }
+    SideEffect { open.onHoldCell = { open.keyboard(false); tableMenu = true } }
     /** The note to link to is being chosen, in place of the link if there is one. */
     var picking by remember { mutableStateOf<Picking?>(null) }
     var inTrash by remember { mutableStateOf<Note?>(null) }
@@ -685,24 +713,26 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     open.makeRoomBelow(toolsAway)
                 })
             }
-            if (toolsAway && !note.trashed) GlyphButton(
+            if (toolsAway && !note.trashed && open.cell == null) GlyphButton(
                 R.drawable.ic_type, stringResource(R.string.tools_back), Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f)),
                 tint = c.text, glyph = 22.dp,
             ) { toolsAway = false }
         }
         if (!note.trashed) {
-            if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
-            if (panel == Panel.ATTACH) AttachPanel(
+            if (panel == Panel.FORMAT && open.cell == null) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
+            if (panel == Panel.ATTACH && open.cell == null) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ::takePicture,
                 { panel = Panel.NONE; open.storeEmpty(); scan() },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
                 { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { draw(null) },
+                { panel = Panel.NONE; open.addTable() },
                 { panel = Panel.NONE; picking = Picking(null) },
             )
             if (recorder.noteId == id) { HorizontalDivider(color = c.line); RecordingBar(recorder, open::endRecording) }
-            if (toolsAway) Spacer(Modifier.navigationBarsPadding())
+            if (open.cell != null) TableBar(open) { open.onHoldCell() }
+            else if (toolsAway) Spacer(Modifier.navigationBarsPadding())
             else {
                 HorizontalDivider(color = c.line)
                 Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
@@ -732,6 +762,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         context.toast(R.string.version_restored)
     }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
+    if (tableMenu) TableSheet(open) { tableMenu = false }
     if (reminding) ReminderSheet(note.reminder, { reminding = false }, { app.current(id)?.let(app::finish) }) { to ->
         app.remind(id, to)
         if (to != null) reminderHelp()
@@ -790,7 +821,7 @@ private object Camera : TakePicture() {
 }
 
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onFile: () -> Unit, onRecord: () -> Unit, onDraw: () -> Unit, onNote: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onFile: () -> Unit, onRecord: () -> Unit, onDraw: () -> Unit, onTable: () -> Unit, onNote: () -> Unit) {
     val c = LocalColors.current
     val all = listOf(
         Triple(R.drawable.ic_image, R.string.attach_picture, onPicture),
@@ -799,6 +830,7 @@ private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () 
         Triple(R.drawable.ic_file, R.string.attach_file, onFile),
         Triple(R.drawable.ic_mic, R.string.attach_record, onRecord),
         Triple(R.drawable.ic_signature, R.string.draw, onDraw),
+        Triple(R.drawable.ic_table, R.string.table, onTable),
         Triple(R.drawable.ic_notebook_text, R.string.attach_note, onNote),
     )
     Column(Modifier.fillMaxWidth().background(c.page).padding(8.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
@@ -811,6 +843,67 @@ private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () 
                 Text(stringResource(name), color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** Over the keyboard while a cell of a table is written in. */
+@Composable
+private fun TableBar(open: OpenNote, onMore: () -> Unit) {
+    val c = LocalColors.current
+    val cells = open.cells
+    val at = open.cell ?: return
+    open.doc // the last cell is another one once rows or columns are added
+    @Composable
+    fun Key(icon: Int, name: Int, text: Boolean = false, tint: Color = c.accent, enabled: Boolean = true, onClick: () -> Unit) {
+        val said = stringResource(name)
+        Row(
+            Modifier.height(48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(c.card).clickable(enabled, role = Role.Button, onClick = onClick).then(if (text) Modifier else Modifier.semantics { contentDescription = said }).padding(horizontal = if (text) 10.dp else 0.dp),
+            Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+        ) {
+            Glyph(icon, null, if (enabled) tint else c.muted.copy(alpha = .4f), if (text) 18.dp else 24.dp)
+            if (text) Text(said, color = c.text, fontSize = 16.sp, maxLines = 1)
+        }
+    }
+    HorizontalDivider(color = c.line)
+    Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(10.dp, 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Key(backwards(), R.string.cell_before, tint = c.text, enabled = cells.canStep(-1)) { cells.step(-1) }
+        Key(onwards(), R.string.cell_after, tint = c.text, enabled = cells.canStep(1)) { cells.step(1) }
+        Key(R.drawable.ic_plus, R.string.a_row, true) { cells.addRow(at.row + 1) }
+        Key(R.drawable.ic_plus, R.string.a_column, true) { cells.addColumn(at.column + 1) }
+        Key(R.drawable.ic_ellipsis, R.string.table, onClick = onMore)
+        Key(R.drawable.ic_chevron_down, R.string.table_leave, tint = c.muted) { open.keyboard(false); cells.close() }
+    }
+}
+
+@Composable
+private fun TableSheet(open: OpenNote, onClose: () -> Unit) {
+    val c = LocalColors.current
+    open.doc
+    val at = open.cell
+    val table = open.cells.table
+    if (at == null || table == null) return LaunchedEffect(Unit) { onClose() }
+    val cells = open.cells
+    fun then(work: () -> Unit): () -> Unit = { work(); onClose() }
+    Sheet(stringResource(R.string.the_table), onClose) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            CardColumn {
+                MenuRow(R.drawable.ic_between_horizontal_start, stringResource(R.string.row_above), onClick = then { cells.addRow(at.row) })
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                MenuRow(R.drawable.ic_between_vertical_start, stringResource(R.string.column_before), onClick = then { cells.addColumn(at.column) })
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
+                Row(Modifier.fillMaxWidth().toggleable(table.header, role = Role.Switch) { cells.setHeader(it) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    Glyph(R.drawable.ic_panel_top, null, c.accent, 22.dp)
+                    Text(stringResource(R.string.first_row_heads), Modifier.weight(1f), c.text, fontSize = 17.sp)
+                    AppSwitch(table.header)
+                }
+            }
+            CardColumn {
+                // The last row or column goes with the table.
+                if (table.rows.size > 1) { MenuRow(R.drawable.ic_rows_2, stringResource(R.string.row_delete), c.red, onClick = then { cells.removeRow() }); HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+                if (table.columns > 1) { MenuRow(R.drawable.ic_columns_2, stringResource(R.string.column_delete), c.red, onClick = then { cells.removeColumn() }); HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+                MenuRow(R.drawable.ic_trash_2, stringResource(R.string.table_delete), c.red, onClick = then { cells.removeTable() })
+            }
         }
     }
 }

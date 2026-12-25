@@ -375,6 +375,22 @@ def run(apk):
     tap('تم')
     key('BACK')
 
+    # A table, written in cell after cell
+    tap('ملاحظة جديدة')
+    tool('إرفاق')
+    tap('جدول')
+    wait_for('الخلية التالية')
+    write('alpha')
+    tap('الخلية التالية')
+    write('beta')
+    shot('16-table')
+    tap('إنهاء الكتابة في الجدول')
+    wait_for('الكلمات: 2')
+    key('BACK')
+    tap('كل الملاحظات')
+    wait_for('alpha · beta')
+    key('BACK')
+
     # A reminder for tomorrow morning, heard once the clock is moved there, if the emulator allows that
     tap('ملاحظة جديدة')
     write('callback')

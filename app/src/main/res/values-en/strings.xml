@@ -416,4 +416,19 @@
         <item>F</item>
         <item>S</item>
     </string-array>
+
+    <!-- Tables -->
+    <string name="table">Table</string>
+    <string name="the_table">The table</string>
+    <string name="cell_before">Cell before</string>
+    <string name="cell_after">Cell after</string>
+    <string name="a_row">Row</string>
+    <string name="a_column">Column</string>
+    <string name="table_leave">Stop writing in the table</string>
+    <string name="row_above">Add a row above</string>
+    <string name="column_before">Add a column before</string>
+    <string name="first_row_heads">First row is a heading</string>
+    <string name="row_delete">Delete this row</string>
+    <string name="column_delete">Delete this column</string>
+    <string name="table_delete">Delete the table</string>
 </resources>
