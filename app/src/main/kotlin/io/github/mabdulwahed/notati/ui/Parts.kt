@@ -6,13 +6,23 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
@@ -43,6 +53,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun Glyph(@DrawableRes icon: Int, label: String?, tint: Color, size: Dp = 24.dp) = Icon(painterResource(icon), label, Modifier.size(size), tint)
@@ -88,9 +100,31 @@ fun MenuRow(@DrawableRes icon: Int, text: String, tint: Color = LocalColors.curr
 @Composable
 fun CardColumn(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LocalColors.current.card), content = content)
 
+/** Material's sheet goes away in some 75 ms, which looks like a jump. This one goes as calmly as it comes. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private object SheetMotion : MotionScheme by MotionScheme.standard() {
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, 700f)
+}
+
+/** A sheet is a window of its own, and Android drops a keyboard that is still on its way out when one opens. So the keyboard leaves first. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun Sheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    val view = LocalView.current
+    var ready by remember { mutableStateOf(keyboard.getBottom(density) == 0) }
+    if (ready) MaterialTheme(motionScheme = SheetMotion) { OpenSheet(title, onClose, content) }
+    else LaunchedEffect(Unit) {
+        view.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+        withTimeoutOrNull(500) { snapshotFlow { keyboard.getBottom(density) }.first { it == 0 } }
+        ready = true
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = LocalColors.current.page) {
+private fun OpenSheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = LocalColors.current.page) {
     AsOnPage {
         Column(Modifier.fillMaxWidth().padding(18.dp, 0.dp, 18.dp, 18.dp).imePadding()) {
             if (title != null) Text(title, Modifier.padding(bottom = 14.dp).semantics { heading() }, LocalColors.current.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, style = LocalTextStyle.current.copy(textDirection = byContent()))

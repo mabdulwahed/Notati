@@ -22,6 +22,12 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,12 +98,12 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var toolsAway by rememberSaveable { mutableStateOf(true) }
     var panel by remember { mutableStateOf(Panel.NONE) }
     var labels by remember { mutableStateOf(false) }
-    SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
+    SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.rest(); labels = true } }
     var reminding by remember { mutableStateOf(false) }
     val reminderHelp = rememberReminderHelp(app)
-    SideEffect { open.onReminder = { panel = Panel.NONE; open.save(); open.keyboard(false); reminding = true } }
+    SideEffect { open.onReminder = { panel = Panel.NONE; open.save(); open.rest(); reminding = true } }
     var versions by remember { mutableStateOf(false) }
-    SideEffect { open.onVersions = { panel = Panel.NONE; open.save(); open.keyboard(false); versions = true } }
+    SideEffect { open.onVersions = { panel = Panel.NONE; open.save(); open.rest(); versions = true } }
     var held by remember { mutableStateOf<Attachment?>(null) }
     SideEffect { open.onHold = { held = it } }
     var heldLink by remember(open) { mutableStateOf<Mark?>(null) }
@@ -237,7 +243,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     }
                     GlyphButton(R.drawable.ic_share, stringResource(R.string.share)) { open.share() }
                 }
-                GlyphButton(R.drawable.ic_circle_ellipsis, stringResource(R.string.note_menu)) { shareInMenu = open.writing; panel = Panel.NONE; open.save(); open.keyboard(false); menu = true }
+                GlyphButton(R.drawable.ic_circle_ellipsis, stringResource(R.string.note_menu)) { shareInMenu = open.writing; panel = Panel.NONE; open.save(); open.rest(); menu = true }
             }
         }
         HorizontalDivider(color = c.line)
@@ -251,15 +257,17 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 })
             }
             if (!note.trashed && open.cell == null) Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.End) {
-                if (panel == Panel.ATTACH) AttachPanel(
-                    Modifier,
-                    ::takePicture,
-                    { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                    { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
-                    { panel = Panel.NONE; open.storeEmpty(); scan() },
-                    { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
-                    { draw(null) },
-                )
+                AnimatedVisibility(panel == Panel.ATTACH, enter = fadeIn(tween(150)) + slideInVertically(tween(200)) { it / 3 }, exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 3 }) {
+                    AttachPanel(
+                        Modifier,
+                        ::takePicture,
+                        { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                        { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
+                        { panel = Panel.NONE; open.storeEmpty(); scan() },
+                        { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
+                        { draw(null) },
+                    )
+                }
                 // The two are at the same place here and in the bar of tools.
                 if (toolsAway) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val floating = Modifier.clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f))
