@@ -53,6 +53,9 @@ class Syncer(
     /** The files of notes in OneDrive that can't be read, and are left as they are. */
     var broken by mutableStateOf<List<String>>(emptyList())
         private set
+    /** The names of files that OneDrive does not take. */
+    var refused by mutableStateOf<List<String>>(emptyList())
+        private set
     /** Whether a note is being written, which can wait a little longer. */
     var writing = false
 
@@ -93,7 +96,7 @@ class Syncer(
         job?.cancel()
         account.signOut()
         expired = false; prefs.edit { remove("expired") }
-        state = SyncState.SIGNED_OUT; email = ""; reason = ""; waiting = 0; broken = emptyList(); sending = null
+        state = SyncState.SIGNED_OUT; email = ""; reason = ""; waiting = 0; broken = emptyList(); refused = emptyList(); sending = null
     }
 
     fun sync() {
@@ -109,7 +112,7 @@ class Syncer(
                 do {
                     more = false
                     val result = worker.run(!wifiOnly() || !network.metered) { sending = it }
-                    waiting = result.waiting; broken = result.broken
+                    waiting = result.waiting; broken = result.broken; refused = result.refused
                 } while ((result.again || more) && ++rounds < 4)
                 last = Instant.now().toString(); prefs.edit { putString("last", last) }
                 keepUnder()?.let { worker.freeOld(it, System.currentTimeMillis() - UNUSED) }

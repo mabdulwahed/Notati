@@ -105,6 +105,15 @@
     <string name="fold">طي المجلد</string>
     <string name="unfold">فتح المجلد</string>
     <string name="local_only">ملاحظاتك محفوظة على هذا الهاتف فقط. اضغط السحابة لمزامنتها مع OneDrive.</string>
+    <string name="open_failed">تعذر فتح ملاحظاتك</string>
+    <string name="open_failed_what">لم تُحذف ملاحظاتك. تأكد من وجود مساحة على الهاتف ثم أعد المحاولة. لا تحذف التطبيق ولا بياناته.</string>
+    <string name="try_again">إعادة المحاولة</string>
+    <string name="some_unread">تعذرت قراءة بعض الملاحظات على الهاتف. ما كان منها في OneDrive يعود مع المزامنة.</string>
+    <string name="drawing_not_saved">لم يُحفظ الرسم</string>
+    <string name="drawing_not_saved_what">تأكد من وجود مساحة على الهاتف، ثم اضغط «تم» من جديد.</string>
+    <string name="close_without_saving">إغلاق دون حفظ</string>
+    <string name="refused_files">ملفات لم يقبلها OneDrive: %1$s</string>
+    <string name="refused_what">بقيت هذه الملفات على الهاتف ولم تُرفع. تأكد من المساحة في OneDrive، أو أرفق الملف باسم آخر:</string>
     <string name="save_failed">لم يُحفظ آخر تعديل. تأكد من وجود مساحة على الهاتف.</string>
 
     <!-- Folders and labels -->
@@ -349,7 +358,7 @@
         <item quantity="many">%1$s ملفًا كبيرًا ينتظر Wi-Fi</item>
         <item quantity="other">%1$s ملف كبير ينتظر Wi-Fi</item>
     </plurals>
-    <string name="synced_but">تمت المزامنة إلا ملفات لا يمكن قراءتها</string>
+    <string name="synced_but">تمت المزامنة إلا بعض الملفات</string>
     <string name="broken_what">يمكنك من موقع OneDrive استعادة إصدار سابق من الملف أو حذفه، في مجلد notes داخل مجلد التطبيق:</string>
     <string name="crash_title">توقف نوتاتي فجأة في المرة السابقة</string>
     <string name="crash_what">يمكنك مشاركة تقرير يساعد على إصلاح الخطأ. فيه رقم النسخة ونوع الهاتف وموضع الخطأ في الكود، وليس فيه شيء من ملاحظاتك.</string>

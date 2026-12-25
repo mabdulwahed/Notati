@@ -52,7 +52,9 @@ class FakeDrive : Drive {
         if (eTag != null && old?.eTag != eTag) throw DriveError(412, "changed")
         return put(path, json.toString().toByteArray())
     }
-    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
+    /** The answer for a file that is not taken. */
+    var refuse: (String) -> Int? = { null }
+    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); refuse(path)?.let { calls += "refused $path"; throw DriveError(it, "no") }; folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
     override fun download(id: String, to: File) { to.parentFile!!.mkdirs(); to.writeBytes((files[id] ?: throw DriveError(404, "")).bytes) }
     override fun sizeOf(id: String): Long? { check(); return files[id]?.bytes?.size?.toLong() }
     var beforeRemove: () -> Unit = {}
@@ -174,6 +176,39 @@ class EngineTest {
         assertEquals(listOf("first", "second"), after.titles())
         // Written though it failed at first
         assertEquals(listOf("first", "second"), after.again().also { it.sync() }.titles()); assertEquals(2, there())
+    }
+
+    @Test fun `a file that OneDrive refuses holds back nothing else`() {
+        val one = Phone("one")
+        one.write(a, "with files"); val bad = one.attach(a, "bad.pdf"); one.attach(a, "good.pdf"); one.write(b, "plain")
+        drive.refuse = { if ("bad" in it) 400 else null }
+        assertEquals(listOf("bad.pdf"), one.sync().refused)
+        assertEquals(2 to 1, there() to there("attachments/"))
+        assertFalse(one.news())
+        one.write(b, "changed"); assertEquals(listOf("bad.pdf"), one.sync().refused)
+        assertEquals("not over and over", 1, drive.calls.count { it.startsWith("refused") })
+        assertTrue(one.store.fileOf(bad).exists())
+        // Taken out of the note, it is told of no more.
+        one.store.save(one.store.note(a)!!.let { n -> n.copy(attachments = n.attachments.filter { it.id != bad.id }) })
+        assertEquals(emptyList<String>(), one.sync().refused)
+        // What is about all of them still stops the round.
+        one.attach(b, "x.pdf"); drive.refuse = { 503 }
+        assertTrue(runCatching { one.sync() }.isFailure)
+        drive.refuse = { null }; one.sync(); assertEquals(2, there("attachments/"))
+    }
+
+    @Test fun `notes do not wait for a large file, and names that OneDrive does not take are changed`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "n"); one.attach(a, "big.pdf", 11 * 1024 * 1024)
+        for (name in listOf("CON.pdf", "com1", "~\$x.docx", "a_vti_b", "CONTRACT.pdf")) one.attach(a, name)
+        drive.refuse = { path -> if ("big" in path) { assertEquals(1, there()); 503 } else null }
+        assertTrue(runCatching { one.sync() }.isFailure)
+        two.sync(); assertEquals(listOf("n"), two.titles())
+        drive.refuse = { null }; one.sync(); two.sync()
+        assertEquals(setOf("big.pdf", "_CON.pdf", "_com1", "_~\$x.docx", "a_vti-b", "CONTRACT.pdf"), drive.files.values.filter { it.path.startsWith("attachments/") }.map { it.path.substringAfterLast('/') }.toSet())
+        assertTrue("the other phone knows where it is", two.store.note(a)!!.attachments.all { it.driveItemId != null })
+        assertEquals("their names in the note stay", "CON.pdf", two.store.note(a)!!.attachments[1].name)
+        assertFalse(one.news()); assertFalse(two.news())
     }
 
     @Test fun `deleting for good spares a note that was brought back on another phone`() {
