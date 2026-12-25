@@ -223,6 +223,7 @@ private fun AccountCard(app: AppState) {
     Text(syncText(context, sync, app.prefs.wifiOnly), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), if (sync.reason.isNotEmpty() || sync.expired) c.red else c.muted, fontSize = 14.sp, lineHeight = 21.sp)
     // What can be done about them is done at OneDrive, where they are found by their names.
     if (sync.broken.isNotEmpty()) Text(stringResource(R.string.broken_what) + "\n" + sync.broken.take(5).joinToString("\n") { "\u2066$it\u2069" }, Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+    if (sync.refused.isNotEmpty()) Text(stringResource(R.string.refused_what) + "\n" + sync.refused.take(5).joinToString("\n") { "\u2068$it\u2069" }, Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
     if (leaving) Confirm(stringResource(R.string.sign_out_confirm), stringResource(R.string.sign_out_what), stringResource(R.string.sign_out), { leaving = false }, sync::signOut)
 }
 
@@ -298,6 +299,7 @@ fun syncText(context: Context, sync: Syncer, wifiOnly: Boolean): String {
     return listOfNotNull(
         now, if (sync.waiting > 0 && wifiOnly) context.resources.getQuantityString(R.plurals.wait_for_wifi, sync.waiting, "${sync.waiting}") else null,
         if (sync.broken.isEmpty()) null else context.resources.getQuantityString(R.plurals.broken_notes, sync.broken.size, "${sync.broken.size}"),
+        if (sync.refused.isEmpty()) null else context.getString(R.string.refused_files, "${sync.refused.size}"),
     ).filter { it.isNotEmpty() }.joinToString("\n")
 }
 

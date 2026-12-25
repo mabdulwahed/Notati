@@ -111,7 +111,7 @@ class Previews(private val folder: File, private val scope: CoroutineScope, priv
     }
 
     /** What is known about a page, read now if it was not yet. Null when the site has nothing to say; throws when it could not be asked. */
-    suspend fun page(link: Link): Preview? = found[link.key] ?: withContext(reading) { kept(link) ?: fetch(link) }?.also { found[link.key] = it }
+    suspend fun page(link: Link): Preview? = found[link.key] ?: withContext(reading) { runCatching { kept(link) }.getOrNull() ?: read(link) }?.also { found[link.key] = it }
 
     private fun fileOf(link: Link, type: String) = File(folder, MessageDigest.getInstance("SHA-256").digest(link.key.toByteArray()).joinToString("") { "%02x".format(it) } + type)
 
@@ -122,6 +122,9 @@ class Previews(private val folder: File, private val scope: CoroutineScope, priv
         if (saysNothing(title)) return null // kept before such titles were left out
         return Preview(title, fileOf(link, ".jpg").takeIf { it.exists() }, said["by"]?.jsonPrimitive?.content)
     }
+
+    /** An answer can be anything, like a page where JSON was asked for, and none may close the app. */
+    private fun read(link: Link) = try { fetch(link) } catch (e: RuntimeException) { throw IOException("not readable: ${link.host}", e) }
 
     private fun fetch(link: Link): Preview? {
         if (link.post != null) {

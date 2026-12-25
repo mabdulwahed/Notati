@@ -130,6 +130,45 @@ class ScreensTest {
         return note
     }
 
+    @Test fun `an answer that is no JSON closes nothing, and the title is found later`() {
+        val link = "https://x.com/a/status/20"; val asked = "https://publish.x.com/oembed?omit_script=1&dnt=true&url=$link"
+        pages[asked] = Loaded("<html>busy</html>".toByteArray(), "text/html", asked)
+        app.store.save(Note("post", "", "<p>$link</p>", link))
+        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        fun wait(done: () -> Boolean) { val until = System.currentTimeMillis() + 3000; while (!done() && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() } }
+        rule.runOnUiThread { app.titles.want("post") }
+        wait { false }
+        assertEquals("", app.store.note("post")!!.title)
+        pages[asked] = Loaded("""{"author_name":"A","html":"<p>كلام المنشور</p>"}""".toByteArray(), "application/json", asked)
+        rule.runOnUiThread { app.titles.want("post") }
+        wait { app.store.note("post")!!.title.isNotEmpty() }
+        assertTrue("كلام المنشور" in app.store.note("post")!!.title)
+    }
+
+    @Test fun `a drawing that can't be stored stays on its page`() {
+        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        rule.onAllNodes(hasText("كل الملاحظات") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Design review notes").performClick(); rule.waitForIdle()
+        button("إرفاق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("رسم").performClick(); rule.waitForIdle()
+        fun view(v: View): DrawView? = v as? DrawView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { view(g.getChildAt(it)) } }
+        val page = view(activity.window.decorView)!!
+        rule.runOnUiThread {
+            val at = android.os.SystemClock.uptimeMillis()
+            for ((i, action) in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE, android.view.MotionEvent.ACTION_UP).withIndex()) page.dispatchTouchEvent(android.view.MotionEvent.obtain(at, at + i * 20, action, 100f + i * 60, 200f + i * 40, 0))
+        }
+        rule.waitForIdle()
+        val inTheWay = File(app.cacheDir, "drawing.png").apply { mkdirs() }
+        fun done(until: () -> Boolean) { rule.onNodeWithText("تم").performClick(); val end = System.currentTimeMillis() + 5000; while (!until() && System.currentTimeMillis() < end) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle(); rule.waitForIdle() } }
+        fun told() = rule.onAllNodesWithText("لم يُحفظ الرسم").fetchSemanticsNodes().isNotEmpty()
+        done(::told); assertTrue(told())
+        rule.onNodeWithText("إلغاء").performClick(); rule.waitForIdle()
+        inTheWay.delete()
+        done { view(activity.window.decorView) == null }
+        assertNull(view(activity.window.decorView))
+        assertTrue(app.store.note("en")!!.attachments.single().isDrawing)
+    }
+
     /** Picks a file that takes two seconds to copy, for the open note. */
     private fun pickSlowly(name: String, type: String = "video/mp4") {
         button("إرفاق").performClick(); rule.waitForIdle()
@@ -1177,7 +1216,7 @@ class ScreensTest {
 
         assertEquals(1, app.sync.broken.size)
         rule.onNodeWithText("نوتاتي").performClick(); rule.waitForIdle()
-        button("تمت المزامنة إلا ملفات لا يمكن قراءتها").assertExists()
+        button("تمت المزامنة إلا بعض الملفات").assertExists()
         button("الإعدادات").performClick(); shot("26 broken")
         rule.onNodeWithText("تعذّرت قراءة ملف ملاحظة واحد", substring = true).assertExists()
     }

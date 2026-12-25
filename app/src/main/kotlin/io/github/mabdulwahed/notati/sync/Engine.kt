@@ -25,8 +25,8 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     private val marks get() = database.marks()
     private suspend fun <T> io(work: () -> T): T = withContext(Dispatchers.IO) { work() }
 
-    /** `waiting` files are left for Wi-Fi. `again` asks for another round, as something changed on both sides meanwhile. `broken` are the names of notes there that can't be read. */
-    class Result(val waiting: Int, val again: Boolean, val broken: List<String> = emptyList())
+    /** `waiting` files are left for Wi-Fi. `again` asks for another round, as something changed on both sides meanwhile. `broken` are the names of notes there that can't be read, `refused` those of files that OneDrive does not take. */
+    class Result(val waiting: Int, val again: Boolean, val broken: List<String> = emptyList(), val refused: List<String> = emptyList())
 
     private val hashes = HashMap<String, Pair<Note, String>>()
     private suspend fun hashAll(notes: List<Note>): Map<String, String> {
@@ -110,10 +110,27 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         if (sure) for (mark in io { marks.files() }) if (store.notes.none { n -> n.attachments.any { it.id == mark.id } }) io { drive.remove(mark.itemId); marks.dropFile(mark.id) }
         removeEmptyFolders()
 
-        // 4. The files before the notes that name them
-        val waiting = sendFiles(largeToo, onProgress)
+        // 4. Files before the notes that name them, but no note waits for a large one
+        sendFiles(large = false, onProgress)
 
         // 5. Notes that were changed here
+        if (sendNotes()) again = true
+        io { marks.put(Meta("link", next)) }
+        store.forgetGone(told - io { marks.notes() }.map { it.id }.toSet())
+
+        // 6. The large files, and the notes that now know where those are
+        if (largeToo && sendFiles(large = true, onProgress) && sendNotes()) again = true
+
+        fetchMissing(largeToo)
+        val files = store.notes.flatMap { it.attachments }.distinctBy { it.id }
+        val sent = io { marks.files() }.mapTo(HashSet()) { it.id }
+        val waiting = if (largeToo) 0 else io { files.count { it.isLarge && it.id !in sent && store.fileOf(it).exists() } }
+        return Result(waiting, again, broken.values.toList(), files.filter { it.id in refused && it.id !in sent }.map { it.name })
+    }
+
+    /** Returns whether one had changed there meanwhile. */
+    private suspend fun sendNotes(): Boolean {
+        var again = false
         val notes = store.notes
         store.secure()
         val now = hashAll(notes)
@@ -135,11 +152,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
                 } catch (e: Unreadable) { Log.w("Engine", "left for the next round", e) }
             }
         }
-        io { marks.put(Meta("link", next)) }
-        store.forgetGone(told - io { marks.notes() }.map { it.id }.toSet())
-
-        fetchMissing(largeToo)
-        return Result(waiting, again, broken.values.toList())
+        return again
     }
 
     /** The notes there that could not be read when they last changed, by the ids of their files. */
@@ -219,17 +232,21 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     }
     private fun copyOf(note: Note) = note.copy(id = newKey(), title = conflictName(note.title))
 
-    private suspend fun sendFiles(largeToo: Boolean, onProgress: (String?) -> Unit): Int {
-        var waiting = 0
+    /** What OneDrive refused, and when. Each is tried again after an hour, as sending it over and over would cost data. */
+    private val refused = HashMap<String, Long>()
+
+    /** Sends the files that are not there, either the large ones or the others. Returns whether there were any. */
+    private suspend fun sendFiles(large: Boolean, onProgress: (String?) -> Unit): Boolean {
+        var sent = false
         val there = io { marks.files() }.associateTo(HashMap()) { it.id to it.itemId }
         for (note in store.notes) for (att in note.attachments) {
+            if (att.isLarge != large) continue
             // The marks are trusted, not the note: one from a backup says it was sent, but perhaps to a folder that is gone.
             var itemId = there[att.id] // two notes can have the same file
             if (itemId != null && att.uploaded && att.driveItemId == itemId) continue
             if (itemId == null) {
                 val file = store.fileOf(att)
-                if (!io { file.exists() }) continue
-                if (!largeToo && att.isLarge) { waiting++; continue }
+                if (!io { file.exists() } || refused[att.id].let { it != null && System.currentTimeMillis() - it < HOUR }) continue
                 onProgress(att.name)
                 val key = "upload.${att.id}"
                 val session = object : Drive.Session {
@@ -237,24 +254,36 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
                         get() = marks.meta(key)
                         set(to) { if (to == null) marks.dropMeta(key) else marks.put(Meta(key, to)) }
                 }
-                itemId = io { drive.upload("attachments/${note.id}/${pathName(note, att)}", file, att.mime, session) { onProgress("${att.name} ${(it * 100).toInt()}%") } }.id
+                try {
+                    itemId = io { drive.upload("attachments/${note.id}/${pathName(note, att)}", file, att.mime, session) { onProgress("${att.name} ${(it * 100).toInt()}%") } }.id
+                } catch (e: DriveError) {
+                    // One file that OneDrive does not take must not hold back the notes and the other files.
+                    if (e.status !in ONLY_THIS) throw e
+                    Log.w("Engine", "refused: ${e.message}")
+                    refused[att.id] = System.currentTimeMillis()
+                    io { session.url = null }
+                    continue
+                }
+                refused -= att.id
                 there[att.id] = itemId
                 io { marks.put(listOf(FileMark(att.id, itemId))) }
             }
+            sent = true
             // The note may have changed while its file was on its way.
             store.note(note.id)?.takeIf { n -> n.attachments.any { it.id == att.id } }?.let { n ->
                 store.save(n.copy(attachments = n.attachments.map { if (it.id == att.id) it.placed(itemId) else it }), touch = false)
             }
         }
         onProgress(null)
-        return waiting
+        return sent
     }
 
     /** Two files of one name in a note become "a.jpg" and "a (2).jpg". */
     private fun pathName(note: Note, att: Attachment): String {
         val n = note.attachments.filter { it.name == att.name }.indexOfFirst { it.id == att.id } + 1
         val name = if (n < 2) att.name else "${att.name.substringBeforeLast('.')} ($n)" + att.name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-        return name.replace(Regex("""["*:<>?/\\|]"""), "_").trimEnd('.', ' ').trimStart().ifEmpty { "file" }
+        val allowed = name.replace(Regex("""["*:<>?/\\|]"""), "_").replace("_vti_", "_vti-").trimEnd('.', ' ').trimStart().ifEmpty { "file" }
+        return if (NOT_ALLOWED.matches(allowed)) "_$allowed" else allowed
     }
 
     private val notThere = HashSet<String>()
@@ -368,6 +397,11 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
 
     private companion object {
         const val AT_ONCE = 6
+        const val HOUR = 60 * 60 * 1000L
+        /** Answers that are about one file: its name, its size, or no room for it. */
+        val ONLY_THIS = setOf(400, 403, 409, 413, 415, 507)
+        /** Names that OneDrive does not take. */
+        val NOT_ALLOWED = Regex("""(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?|\.lock|desktop\.ini|~\$.*""", RegexOption.IGNORE_CASE)
         val DAY: Duration = Duration.ofDays(1)
         val NOTE = Regex("([0-9a-fA-F-]{36})\\.json")
         fun hashOf(note: Note) = hashOf(note.toJson().toString())

@@ -40,7 +40,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.data.NotABackup
 import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.data.restoreBackup
@@ -83,6 +86,7 @@ class MainActivity : ComponentActivity() {
         val app = application as App
         if (savedInstanceState == null) heard(intent)
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.syncInView() } }
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(15_000); app.store.retry() } } }
         setContent {
             val dark = app.prefs.dark ?: isSystemInDarkTheme()
             LaunchedEffect(dark) {
@@ -109,6 +113,8 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
     LaunchedEffect(store.failed) { if (store.failed) { store.failed = false; app.say(notSaved) } }
+    val notRead = stringResource(R.string.some_unread)
+    LaunchedEffect(store.unread) { if (store.unread) { store.unread = false; app.say(notRead) } }
     val backup = rememberBackup(app)
 
     // Not while a note is being written, when each moment has notes of its own.
@@ -125,6 +131,7 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     // Once it was open it stays under the lock, as a note may wait there for a picture from the camera.
     var opened by remember { mutableStateOf(lock.appOpen) }
     if (lock.appOpen) opened = true else LockPage(null, stringResource(R.string.app_locked), { activity.moveTaskToBack(true) }) { lock.openApp(activity) }
+    if (store.unopened && opened) return NotOpened { store.load() }
     if (!store.loaded || !opened) return Box(Modifier.fillMaxSize().background(c.page))
     LaunchedEffect(wish, lock.appOpen) {
         if (wish == null || !lock.appOpen) return@LaunchedEffect
@@ -183,6 +190,17 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
 }
 
 private fun pageKey(stack: List<Screen>) = "${stack.size}:${stack.last().key}"
+
+/** Instead of a page without notes, which would look as if they were gone. */
+@Composable
+private fun NotOpened(onRetry: () -> Unit) {
+    val c = LocalColors.current
+    Column(Modifier.fillMaxSize().background(c.page).safeDrawingPadding().padding(24.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.open_failed), color = c.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.open_failed_what), color = c.muted, fontSize = 16.sp, textAlign = TextAlign.Center)
+        Button(onRetry, Modifier.height(48.dp), colors = ButtonDefaults.buttonColors(c.fill, c.onFill)) { Text(stringResource(R.string.try_again), fontSize = 17.sp) }
+    }
+}
 
 @Composable
 private fun CrashQuestion(onClose: () -> Unit, onShare: () -> Unit) = AlertDialog(

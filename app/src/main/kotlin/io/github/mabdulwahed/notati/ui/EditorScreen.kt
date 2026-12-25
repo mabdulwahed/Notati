@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -59,6 +60,7 @@ import io.github.mabdulwahed.notati.editor.LinkedNote
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -172,6 +174,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var sketch by remember { mutableStateOf<Sketch?>(null) }
     var drawn by remember { mutableStateOf<Attachment?>(null) }
     var kept by remember { mutableStateOf(emptyList<Stroke>()) }
+    var notDrawn by remember { mutableStateOf(false) }
     fun draw(att: Attachment?) {
         if (sketch != null) return
         panel = Panel.NONE
@@ -186,9 +189,20 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val keeping = remember { Mutex() }
     var storing by remember { mutableStateOf<Job?>(null) }
     /** Stores what is on the page, also when the app is left with it open. */
-    fun keepDrawing() {
-        val strokes = sketch?.strokes ?: return
-        storing = scope.launch { keeping.withLock { if (strokes !== kept) { drawn = now.putDrawing(drawn, strokes); kept = strokes } } }
+    fun keepDrawing(close: Boolean = false) {
+        val page = sketch ?: return
+        val strokes = page.strokes
+        storing = scope.launch {
+            keeping.withLock {
+                try { if (strokes !== kept) { drawn = now.putDrawing(drawn, strokes); kept = strokes } } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    // The phone may be full. What was drawn is only on this page, so it stays open.
+                    Log.e("Editor", "the drawing was not saved", e)
+                    if (sketch === page) notDrawn = true
+                    return@withLock
+                }
+                if (close && sketch === page) sketch = null
+            }
+        }
     }
     SideEffect { open.onDraw = ::draw }
     LaunchedEffect(Unit) {
@@ -232,7 +246,10 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else leave() }
 
     val sketching = sketch
-    if (sketching != null) DrawPage(sketching, app.prefs) { keepDrawing(); sketch = null }
+    if (sketching != null) {
+        DrawPage(sketching, app.prefs) { keepDrawing(close = true) }
+        if (notDrawn) Confirm(stringResource(R.string.drawing_not_saved), stringResource(R.string.drawing_not_saved_what), stringResource(R.string.close_without_saving), { notDrawn = false }) { sketch = null }
+    }
     else Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place

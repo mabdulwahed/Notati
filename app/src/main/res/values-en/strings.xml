@@ -103,6 +103,15 @@
     <string name="fold">Collapse folder</string>
     <string name="unfold">Expand folder</string>
     <string name="local_only">Your notes are on this phone only. Tap the cloud to sync them with OneDrive.</string>
+    <string name="open_failed">Your notes could not be opened</string>
+    <string name="open_failed_what">They were not deleted. Check that the phone has free space and try again. Do not remove the app or its data.</string>
+    <string name="try_again">Try again</string>
+    <string name="some_unread">Some notes on the phone could not be read. Those in OneDrive come back with syncing.</string>
+    <string name="drawing_not_saved">The drawing was not saved</string>
+    <string name="drawing_not_saved_what">Check that the phone has free space, then press Done again.</string>
+    <string name="close_without_saving">Close without saving</string>
+    <string name="refused_files">Files that OneDrive did not take: %1$s</string>
+    <string name="refused_what">These files are still on the phone and were not uploaded. Check the space in OneDrive, or attach the file under another name:</string>
     <string name="save_failed">The last edit was not saved. Check that the phone has free space.</string>
 
     <!-- Folders and labels -->
@@ -329,7 +338,7 @@
         <item quantity="one">1 large file is waiting for Wi-Fi</item>
         <item quantity="other">%1$s large files are waiting for Wi-Fi</item>
     </plurals>
-    <string name="synced_but">Synced, except files that can’t be read</string>
+    <string name="synced_but">Synced, except some files</string>
     <string name="broken_what">On the OneDrive website you can restore an earlier version of the file or delete it, in the notes folder of the app’s folder:</string>
     <string name="crash_title">Notati stopped by an error last time</string>
     <string name="crash_what">You can share a report that helps to fix it. It has the version, the kind of phone and the place of the error in the code, and nothing from your notes.</string>
