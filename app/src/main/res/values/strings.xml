@@ -50,6 +50,7 @@
     <string name="mic_denied">اسمح لنوتاتي باستعمال الميكروفون من إعدادات الهاتف</string>
     <string name="play">تشغيل</string>
     <string name="play_position">موضع التشغيل</string>
+    <string name="file_adding">يُضاف الملف إلى الملاحظة…</string>
     <string name="attach_failed">تعذر إرفاق الملف</string>
     <string name="no_app">لا يوجد تطبيق يفتح هذا الملف</string>
     <string name="file_missing">ملف هذا المرفق غير موجود على الهاتف</string>

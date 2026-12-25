@@ -285,12 +285,14 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         val c = LocalColors.current
         val placed = doc.lines.mapNotNull { it.attachment }.toSet()
         val files = attachments.filter { it.id !in placed }
-        if (files.isEmpty()) return
+        val coming = incoming.isFor(id)
+        if (files.isEmpty() && !coming) return
         Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Glyph(R.drawable.ic_paperclip, null, c.muted, 18.dp)
                 Text(stringResource(R.string.files), color = c.muted, fontSize = 15.sp)
             }
+            if (coming) Text(stringResource(R.string.file_adding), color = c.muted, fontSize = 15.sp)
             for (att in files) Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp)).combinedClickable(onLongClick = { hold(att) }) { if (att.isSound) play(att) else context.openFile(store, att) }.padding(12.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -408,30 +410,39 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     fun storeEmpty() { app.current(id)?.takeIf { store.note(id) == null }?.let { store.save(it) } }
 
     /** The paper that was scanned, as a PDF. */
-    fun attachScan(uri: Uri) = scope.launch {
-        val at = LocalDate.now().toString()
-        val file = File(context.cacheDir, "scan.pdf")
-        val att = withContext(Dispatchers.IO) { runCatching {
+    fun attachScan(uri: Uri) {
+        val name = context.getString(R.string.scan_name, LocalDate.now().toString()) + ".pdf"
+        bring(R.string.scan_failed) {
+            val file = File(context.cacheDir, "scan.pdf")
             context.contentResolver.openInputStream(uri)!!.use { from -> file.outputStream().use { from.copyTo(it) } }
-            store.adopt(file, context.getString(R.string.scan_name, at) + ".pdf", "application/pdf")
-        }.getOrNull() }
-        if (att == null) context.toast(R.string.scan_failed) else add(att)
+            listOf(store.adopt(file, name, "application/pdf"))
+        }
     }
 
-    fun attachFromCamera(file: File) = attach(listOf(context.uriFor(file))) { file.delete() }
+    fun attachFromCamera(file: File) = context.uriFor(file).let { uri -> bring(R.string.attach_failed) { listOf(store.add(context.contentResolver, uri)).also { file.delete() } } }
 
-    fun attach(uris: List<Uri>, copied: () -> Unit = {}) {
-        if (uris.isEmpty()) return
-        scope.launch {
-            val added = withContext(Dispatchers.IO) { uris.map { uri -> runCatching { store.add(context.contentResolver, uri) }.getOrNull() }.also { copied() } }
-            if (added.any { it == null }) context.toast(R.string.attach_failed)
-            val good = added.filterNotNull()
-            if (good.isEmpty()) return@launch
-            attachments = attachments + good
-            changes++
-            val pictures = good.filter { it.isPicture }.map { it.id }
-            if (pictures.isNotEmpty()) body.edit { d, _, end -> d.insertPictures(pictures, end) }
-        }
+    fun attach(uris: List<Uri>) {
+        if (uris.isNotEmpty()) bring(R.string.attach_failed) { uris.map { uri -> runCatching { store.add(context.contentResolver, uri) }.getOrNull() } }
+    }
+
+    private val incoming = (context.applicationContext as App).incoming
+    private var bringing = 0
+
+    /** The files are copied even if this page is closed meanwhile, so the note has to be stored for them. */
+    private fun bring(failed: Int, copy: () -> List<Attachment?>) {
+        storeEmpty()
+        bringing++
+        incoming.bring(id, copy) { all -> bringing--; if (!all) context.toast(failed) }
+    }
+
+    /** Files that were copied into the app for this note. */
+    fun take(files: List<Attachment>) {
+        val pictures = files.filter { it.isPicture }.map { it.id }
+        if (pictures.isEmpty()) return files.forEach(::add)
+        attachments = attachments + files
+        changes++
+        // In a page that was made anew meanwhile, the cursor is not where it was.
+        body.edit { d, _, end -> d.insertPictures(pictures, if (bringing > 0) end else d.text.length) }
     }
 
     private var sharing: Job? = null
