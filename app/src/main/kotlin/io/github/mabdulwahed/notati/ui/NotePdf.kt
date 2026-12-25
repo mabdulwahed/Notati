@@ -128,7 +128,7 @@ suspend fun Context.sharePdf(app: AppState, title: String, doc: Doc, attachments
     bringPictures(app.store, pictures)
     val width = if (pictures.size > 8) 700 else 1100
     val bitmaps = withContext(Dispatchers.IO) { pictures.associate { it.id to readPicture(app.store.shownFile(it), width) } }
-    val rtl = (title + doc.text).firstNotNullOfOrNull { io.github.mabdulwahed.notati.editor.isRtl(it) } ?: resources.getBoolean(R.bool.rtl)
+    val rtl = (title + doc.text).firstNotNullOfOrNull { io.github.mabdulwahed.notati.text.isRtl(it) } ?: resources.getBoolean(R.bool.rtl)
     val pages = NotePages(this, app.prefs.text.paired, title, doc, attachments.filter { it.id !in placed }.map { it.name }, rtl, bitmaps::get)
     val file = File(cacheDir, "share").run { deleteRecursively(); mkdirs(); resolve(fileNameOf(title, getString(R.string.note_file))) }
     try { withContext(Dispatchers.IO) { pages.write(file) } } catch (e: java.io.IOException) { return toast(R.string.pdf_failed) }

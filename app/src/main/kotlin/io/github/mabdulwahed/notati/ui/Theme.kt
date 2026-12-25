@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.editor.EditorColors
-import io.github.mabdulwahed.notati.editor.isRtl
+import io.github.mabdulwahed.notati.text.isRtl
 
 data class Colors(
     val dark: Boolean,

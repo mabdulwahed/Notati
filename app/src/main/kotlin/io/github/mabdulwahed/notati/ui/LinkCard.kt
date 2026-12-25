@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Preview
-import io.github.mabdulwahed.notati.editor.isRtl
+import io.github.mabdulwahed.notati.text.isRtl
 import io.github.mabdulwahed.notati.nameOfPost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

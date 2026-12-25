@@ -127,3 +127,10 @@ data class Doc(
 
 private var lastId = 0
 fun newId() = ++lastId
+
+/** Which way a letter runs, or null for one that has no direction of its own. */
+fun isRtl(c: Char): Boolean? = when (Character.getDirectionality(c)) {
+    Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> true
+    Character.DIRECTIONALITY_LEFT_TO_RIGHT -> if (Character.isLetter(c)) false else null
+    else -> null
+}

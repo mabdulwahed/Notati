@@ -233,6 +233,22 @@ private fun Doc.lift(i: Int): Doc {
     }
 }
 
+/** Puts the item that `line` is in under the item before it, in a list of its own there. Null when there is none before it. */
+fun Doc.indentItem(line: Int): Doc? {
+    val item = lines[line].item ?: return null
+    val at = lines[line].path.indexOf(item)
+    val own = linesOf(item.id, line)
+    val above = lines.getOrNull(own.first - 1)?.path ?: return null
+    val before = above.getOrNull(at)
+    if (before !is Item || above[at - 1].id != lines[line].path[at - 1].id) return null
+    val kind = lines[line].path[at - 1].listKind()!!
+    val list = above.getOrNull(at + 1)?.takeIf { it.listKind() == kind } ?: newList(kind)
+    return withLines(own) { it.copy(path = it.path.take(at) + before + list + it.path.drop(at)) }
+}
+
+/** Takes the item that `line` is in out of its list, to the one around it. Null when `line` is in none. */
+fun Doc.outdentItem(line: Int): Doc? = lines[line].item?.let { lift(linesOf(it.id, line).first) }
+
 /** Widens a range of lines to whole paragraphs. */
 private fun Doc.blocks(start: Int, end: Int) = blockOf(lineAt(start)).first..blockOf(lineAt(end)).last
 

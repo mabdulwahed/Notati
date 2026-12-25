@@ -31,20 +31,6 @@ import io.github.mabdulwahed.notati.ui.pairedTypeface
 import io.github.mabdulwahed.notati.text.*
 import kotlin.math.abs
 
-/** What the toolbar shows about the place of the cursor. */
-data class EditorState(
-    val styles: Set<Style> = emptySet(),
-    val list: ListKind? = null,
-    val heading: Int = 0,
-    val quote: Boolean = false,
-    val code: Boolean = false,
-    val section: Boolean = false,
-    val align: String? = null,
-    val link: String? = null,
-    val canUndo: Boolean = false,
-    val canRedo: Boolean = false,
-)
-
 /**
  * The editor of a note's text. `doc` says what the note is; this view shows it, and turns what is typed into edits of it.
  * One line break more than the note has stands at the end of the shown text, because Android does not draw a bullet in an empty last line.
@@ -825,11 +811,4 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         }
         return super.onTouchEvent(event)
     }
-}
-
-/** Which way a letter runs, or null for one that has no direction of its own. */
-fun isRtl(c: Char): Boolean? = when (Character.getDirectionality(c)) {
-    Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> true
-    Character.DIRECTIONALITY_LEFT_TO_RIGHT -> if (Character.isLetter(c)) false else null
-    else -> null
 }

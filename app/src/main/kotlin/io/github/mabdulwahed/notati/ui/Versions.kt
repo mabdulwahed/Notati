@@ -24,7 +24,7 @@ import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Version
 import io.github.mabdulwahed.notati.editor.NoteEditText
-import io.github.mabdulwahed.notati.editor.isRtl
+import io.github.mabdulwahed.notati.text.isRtl
 import io.github.mabdulwahed.notati.text.NOTE_LINK
 import io.github.mabdulwahed.notati.text.nameLinks
 import io.github.mabdulwahed.notati.text.parseHtml
