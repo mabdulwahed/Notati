@@ -33,6 +33,8 @@ fun ContextThemeWrapper.speak(english: Boolean) = applyOverrideConfiguration(spo
 fun Context.inAppLanguage(english: Boolean): Context = createConfigurationContext(spoken(english))
 private fun spoken(english: Boolean) = Configuration().apply { fontScale = 0f; setLocale(Locale.forLanguageTag(if (english) "en" else "ar")) }
 
+enum class Start(val icon: Int, val label: Int) { FOLDERS(R.drawable.ic_folder, R.string.start_folders), ALL(R.drawable.ic_notebook_text, R.string.all_notes), LAST(R.drawable.ic_history, R.string.start_last) }
+
 /** What is chosen on this phone alone. */
 class Prefs(private val store: SharedPreferences) {
     /** Null follows the phone. */
@@ -66,6 +68,26 @@ class Prefs(private val store: SharedPreferences) {
     var wifiOnly by mutableStateOf(store.getBoolean("wifiOnly", true))
         private set
     fun chooseWifiOnly(on: Boolean) { wifiOnly = on; store.edit { putBoolean("wifiOnly", on) } }
+
+    /** The page the app starts with. */
+    var start by mutableStateOf(Start.entries.find { it.name == store.getString("start", null) } ?: Start.FOLDERS)
+        private set
+    fun chooseStart(to: Start) { start = to; store.edit { putString("start", to.name) } }
+    fun openedNote(id: String) = store.edit { putString("openedNote", id) }
+    /** What is under the first page, then that page. */
+    fun firstPages(): List<Screen> = listOf(Screen.Home) + when (start) {
+        Start.FOLDERS -> emptyList()
+        Start.ALL -> listOf(Screen.Notes(Place.All))
+        Start.LAST -> listOfNotNull(store.getString("openedNote", null)?.let(Screen::Editor))
+    }
+
+    /** Where notes go that are made outside a folder, and what other apps share. Null is the inbox. */
+    var newFolder by mutableStateOf(store.getString("newFolder", null))
+        private set
+    var shareFolder by mutableStateOf(store.getString("shareFolder", null))
+        private set
+    fun chooseNewFolder(id: String?) { newFolder = id; store.edit { putString("newFolder", id) } }
+    fun chooseShareFolder(id: String?) { shareFolder = id; store.edit { putString("shareFolder", id) } }
 
     /** Files of more megabytes leave the phone when they were not opened for a month and OneDrive has them. 0 keeps all. */
     var keepUnder by mutableIntStateOf(store.getInt("keepUnder", 10))
@@ -170,7 +192,12 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
     var fresh by mutableStateOf<Note?>(null)
         private set
 
-    fun open(screen: Screen) { if (stack.last() != screen) stack = stack + screen }
+    fun open(screen: Screen) {
+        if (stack.last() != screen) stack = stack + screen
+        if (screen is Screen.Editor) prefs.openedNote(screen.id)
+    }
+    /** A folder chosen in Settings, or the inbox if it is gone. */
+    fun folderFor(id: String?) = id?.takeIf { store.folders.any { f -> f.id == it } }
     fun home() { stack = stack.take(1) }
     /** `from` is the page that asks, which can be on its way out already. */
     fun back(from: Screen = stack.last()) { if (stack.size > 1 && stack.last() == from) stack = stack.dropLast(1) }
@@ -195,7 +222,7 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
     fun newNote(place: Place?) {
         if (stack.last() is Screen.Editor) return // a second tap while the page slides in
         val note = Note(
-            folderId = (place as? Place.InFolder)?.id, labels = listOfNotNull((place as? Place.WithLabel)?.id), quick = place == Place.Quick,
+            folderId = when (place) { is Place.InFolder -> place.id; Place.Inbox -> null; else -> folderFor(prefs.newFolder) }, labels = listOfNotNull((place as? Place.WithLabel)?.id), quick = place == Place.Quick,
         )
         fresh = note
         open(Screen.Editor(note.id))
@@ -255,17 +282,21 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
     fun countText(n: Int): String = context.resources.getQuantityString(R.plurals.note_count, n, "$n")
 
     private var showing: Job? = null
-    fun say(text: String, undo: (() -> Unit)? = null) {
+    /** Beside the words that are shown now. */
+    var sayIcon by mutableStateOf<Int?>(null)
+        private set
+    fun say(text: String, icon: Int? = null, undo: (() -> Unit)? = null) {
         showing?.cancel()
+        sayIcon = icon
         showing = scope.launch {
             val result = snackbar.showSnackbar(text, undo?.let { context.getString(R.string.undo) }, duration = if (undo == null) SnackbarDuration.Short else SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) undo?.invoke()
         }
     }
 
-    private fun change(notes: List<Note>, done: Int?, how: (Note) -> Note) {
+    private fun change(notes: List<Note>, done: Int?, icon: Int? = null, how: (Note) -> Note) {
         store.save(notes.map(how))
-        if (done != null) say(context.getString(done, countText(notes.size))) {
+        if (done != null) say(context.getString(done, countText(notes.size)), icon) {
             // Only what was done is undone, not what was written since.
             store.save(notes.mapNotNull { old ->
                 store.note(old.id)?.copy(folderId = old.folderId, pinned = old.pinned, archived = old.archived, trashed = old.trashed, trashedAt = old.trashedAt)?.let { if (it.body == old.body && it.title == old.title) it.copy(updatedAt = old.updatedAt) else it }
@@ -275,8 +306,8 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
 
     fun pin(notes: List<Note>, on: Boolean) = change(notes, null) { it.copy(pinned = on, archived = if (on) false else it.archived) }
     fun color(notes: List<Note>, color: String) = change(notes, null) { it.copy(color = color) }
-    fun move(notes: List<Note>, folderId: String?) = change(notes, R.string.done_move) { it.copy(folderId = folderId) }
-    fun archive(notes: List<Note>, on: Boolean) = change(notes, if (on) R.string.done_archive else R.string.done_unarchive) { it.copy(archived = on, pinned = if (on) false else it.pinned) }
-    fun trash(notes: List<Note>) = change(notes, R.string.done_trash) { it.copy(trashed = true, trashedAt = now(), pinned = false) }
-    fun restore(notes: List<Note>) = change(notes, R.string.done_restore) { it.copy(trashed = false, trashedAt = null) }
+    fun move(notes: List<Note>, folderId: String?) = change(notes, R.string.done_move, R.drawable.ic_folder_input) { it.copy(folderId = folderId) }
+    fun archive(notes: List<Note>, on: Boolean) = change(notes, if (on) R.string.done_archive else R.string.done_unarchive, if (on) R.drawable.ic_archive else R.drawable.ic_archive_restore) { it.copy(archived = on, pinned = if (on) false else it.pinned) }
+    fun trash(notes: List<Note>) = change(notes, R.string.done_trash, R.drawable.ic_trash_2) { it.copy(trashed = true, trashedAt = now(), pinned = false) }
+    fun restore(notes: List<Note>) = change(notes, R.string.done_restore, R.drawable.ic_undo_2) { it.copy(trashed = false, trashedAt = null) }
 }

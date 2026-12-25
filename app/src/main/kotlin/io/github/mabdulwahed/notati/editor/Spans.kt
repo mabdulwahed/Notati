@@ -208,7 +208,7 @@ class SiteSpan(val site: String, private val room: Int) : ReplacementSpan() {
 }
 
 /** What the page a link leads to says about itself. */
-data class LinkPreview(val title: String, val picture: Bitmap?)
+data class LinkPreview(val title: String, val picture: Bitmap?, val site: String? = null)
 
 /** The card of a page in place of its address: the picture at the side where the interface starts, then the title and the site. */
 class CardSpan(
@@ -259,7 +259,7 @@ class CardSpan(
         var at = box.centerY() - ((title?.height ?: 0) + space + siteHeight) / 2
         if (title != null) { c.save(); c.translate(left, at); title.draw(c); c.restore(); at += title.height + space }
         // The site is on the side its title starts from.
-        val shown = TextUtils.ellipsize(site, sitePaint, room.toFloat(), TextUtils.TruncateAt.END).toString()
+        val shown = TextUtils.ellipsize(preview?.site ?: site, sitePaint, room.toFloat(), TextUtils.TruncateAt.END).toString()
         val right = if (title != null) title.getParagraphDirection(0) < 0 else rtl
         c.drawText(shown, if (right) left + room - sitePaint.measureText(shown) else left, at - sitePaint.fontMetrics.ascent, sitePaint)
         paint.style = Paint.Style.STROKE; paint.strokeWidth = dp; paint.color = colors.line

@@ -103,7 +103,7 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
     val store = application.store
-    var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(listOf<Screen>(Screen.Home)) }
+    var kept by rememberSaveable(stateSaver = PAGES) { mutableStateOf(application.prefs.firstPages()) }
     val app = remember { AppState(context, store, application.prefs, application.previews, application.pdfs, application.sync, application.lock, scope, kept) }
     LaunchedEffect(app.stack) { kept = app.stack }
     val notSaved = stringResource(R.string.save_failed)
@@ -112,6 +112,7 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
 
     // Not while a note is being written, when each moment has notes of its own.
     LaunchedEffect(store.notes, store.fetched) { delay(3000); app.pdfs.look() }
+    LaunchedEffect(store.loaded) { if (store.loaded) application.titles.look() }
 
     val lock = app.lock
     val activity = LocalActivity.current!!
@@ -168,7 +169,9 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
                 shown -= key
             }
         }
-        SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (app.stack.last() is Screen.Editor) 56.dp else 84.dp)) { Snackbar(it, Modifier.padding(horizontal = 6.dp), shape = RoundedCornerShape(14.dp), actionColor = Color(0xfff2b71f)) }
+        // Beside the round button where there is one, and over the tools of a note.
+        val besides = when (app.stack.last()) { Screen.Home, is Screen.Notes -> 92.dp; is Screen.Editor -> 72.dp; else -> 18.dp }
+        SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomStart).navigationBarsPadding().imePadding().padding(start = 18.dp, end = besides, bottom = if (app.stack.last() is Screen.Editor) 64.dp else 22.dp)) { Said(it, app.sayIcon) }
     }
 }
 

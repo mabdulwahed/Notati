@@ -149,7 +149,7 @@
         <item quantity="other">After %1$s minutes</item>
     </plurals>
     <string name="attach_scan">Scan a document</string>
-    <string name="scan_name">Document %1$s</string>
+    <string name="scan_name">Scan %1$s</string>
     <string name="scan_failed">Could not open the scanner.</string>
     <string name="scan_away">The scanner is not ready yet. It needs Google’s services, and the internet the first time. Try again shortly.</string>
     <string name="widget_buttons">Quick buttons</string>
@@ -218,11 +218,11 @@
     <string name="restore">Restore</string>
     <string name="delete_forever">Delete forever</string>
     <string name="delete_forever_confirm">Delete forever? This cannot be undone.</string>
-    <string name="done_archive">Archived: %1$s</string>
-    <string name="done_unarchive">Unarchived: %1$s</string>
-    <string name="done_trash">Deleted: %1$s</string>
-    <string name="done_restore">Restored: %1$s</string>
-    <string name="done_move">Moved: %1$s</string>
+    <string name="done_archive">Archived %1$s</string>
+    <string name="done_unarchive">Unarchived %1$s</string>
+    <string name="done_trash">Deleted %1$s</string>
+    <string name="done_restore">Restored %1$s</string>
+    <string name="done_move">Moved %1$s</string>
     <string name="note_color">Note color</string>
     <string name="color_default">No color</string>
     <string name="color_red">Red</string>
@@ -342,4 +342,16 @@
     <string name="pen_opens">Open a drawing when the pen is pulled out</string>
     <string name="pen_opens_what">While a note is open</string>
     <string name="color_black">Black</string>
+    <string name="start_and_folders">Start and folders</string>
+    <string name="start_with">Open the app at</string>
+    <string name="start_folders">Folders</string>
+    <string name="start_last">The last note you opened</string>
+    <string name="new_notes_in">New notes go to</string>
+    <string name="shared_in">Shared items go to</string>
+    <string name="a_post">A post on X</string>
+    <string name="post_by">A post by %1$s on X</string>
+    <string name="photo_from">Photo from %1$s</string>
+    <string name="video_from">Video from %1$s</string>
+    <string name="audio_from">Audio from %1$s</string>
+    <string name="file_from">File from %1$s</string>
 </resources>

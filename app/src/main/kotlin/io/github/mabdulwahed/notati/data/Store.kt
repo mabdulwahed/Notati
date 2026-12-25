@@ -95,6 +95,9 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     }
     fun save(note: Note, touch: Boolean = true) = save(listOf(note), touch)
 
+    /** Saves a note that may be open, whose page then shows it anew. */
+    fun rewrite(note: Note) { save(note); arrivals[note.id] = (arrivals[note.id] ?: 0) + 1 }
+
     /** Puts a note that came from OneDrive in place of the one here, whose text stays in its history. */
     fun take(note: Note) {
         val old = note(note.id)

@@ -28,12 +28,15 @@ import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Note
+import io.github.mabdulwahed.notati.data.Refused
 import io.github.mabdulwahed.notati.data.flatten
+import io.github.mabdulwahed.notati.data.linksOf
 import io.github.mabdulwahed.notati.text.*
 import io.github.mabdulwahed.notati.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** What another app hands over. */
 class Shared(val title: String, val text: String, val files: List<Uri>) {
@@ -82,7 +85,12 @@ class ShareActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val state = remember { AppState(this, app.store, app.prefs, app.previews, app.pdfs, app.sync, app.lock, scope, listOf(Screen.Home)) }
             NotatiTheme(app.prefs.dark ?: isSystemInDarkTheme(), app.prefs.text) {
-                if (app.store.loaded) ShareSheet(state, shared, { titleFor(shared, referrer) }, saving, { if (!saving) finish() }) { title, folder -> save(state, shared, title, folder) }
+                if (app.store.loaded) ShareSheet(state, shared, {
+                    val link = linksOf(Doc(shared.text)).firstOrNull()
+                    if (shared.title.isNotEmpty() || shared.files.isNotEmpty() || link == null) withContext(Dispatchers.IO) { titleFor(shared, referrer) }
+                    // Without the internet, it is found when Notati is opened.
+                    else try { titleOf(link, app.previews.page(link)) } catch (e: Refused) { titleOf(link, null) } catch (e: IOException) { "" }
+                }, saving, { if (!saving) finish() }) { title, folder -> save(state, shared, title, folder) }
             }
         }
     }
@@ -94,7 +102,9 @@ class ShareActivity : ComponentActivity() {
             val files = withContext(Dispatchers.IO) { shared.files.map { uri -> runCatching { app.store.add(contentResolver, uri) }.getOrNull() } }
             val got = files.filterNotNull()
             if (got.isEmpty() && title.isBlank() && shared.text.isEmpty()) { say(getString(R.string.attach_failed)); return@launch finish() }
-            val saved = runCatching { app.store.save(noteOf(title, shared.text, folderId, got)); app.store.written() }.isSuccess && !app.store.failed
+            val note = noteOf(title, shared.text, folderId, got)
+            val saved = runCatching { app.store.save(note); app.store.written() }.isSuccess && !app.store.failed
+            if (saved && note.title.isEmpty() && linksOf(note).isNotEmpty()) (application as App).titles.want(note.id)
             if (saved) (application as App).sync.sync()
             val place = folderId?.let { app.nameOf(Place.InFolder(it)) } ?: app.inboxName
             say(when {
@@ -110,11 +120,11 @@ class ShareActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ShareSheet(app: AppState, shared: Shared, titled: () -> String, saving: Boolean, onClose: () -> Unit, onSave: (String, String?) -> Unit) {
+private fun ShareSheet(app: AppState, shared: Shared, titled: suspend () -> String, saving: Boolean, onClose: () -> Unit, onSave: (String, String?) -> Unit) {
     val c = LocalColors.current
     var title by remember { mutableStateOf(shared.title) }
-    LaunchedEffect(Unit) { val better = withContext(Dispatchers.IO) { titled() }; if (title == shared.title) title = better } // unless something was written already
-    var folder by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { val better = titled(); if (title == shared.title) title = better } // unless something was written already
+    var folder by remember { mutableStateOf(app.folderFor(app.prefs.shareFolder)) }
     Sheet(stringResource(R.string.save_to), onClose) {
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, textDirection = byContent()))
         if (shared.text.isNotEmpty()) Text(

@@ -72,6 +72,25 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 PickRow(R.drawable.ic_moon, stringResource(R.string.dark), prefs.dark == true) { prefs.chooseDark(true) }
             }
 
+            GroupTitle(stringResource(R.string.start_and_folders))
+            var picking by remember { mutableStateOf<Int?>(null) }
+            fun folderName(id: String?) = app.nameOf(app.folderFor(id)?.let(Place::InFolder) ?: Place.Inbox).orEmpty()
+            CardColumn {
+                MenuRow(prefs.start.icon, stringResource(R.string.start_with), value = stringResource(prefs.start.label), leads = true) { picking = R.string.start_with }
+                Line()
+                MenuRow(R.drawable.ic_square_pen, stringResource(R.string.new_notes_in), value = folderName(prefs.newFolder), leads = true) { picking = R.string.new_notes_in }
+                Line()
+                MenuRow(R.drawable.ic_share, stringResource(R.string.shared_in), value = folderName(prefs.shareFolder), leads = true) { picking = R.string.shared_in }
+            }
+            when (val what = picking) {
+                null -> Unit
+                R.string.start_with -> Sheet(stringResource(what), { picking = null }) {
+                    CardColumn { for (start in Start.entries) { if (start != Start.FOLDERS) Line(); PickRow(start.icon, stringResource(start.label), prefs.start == start) { prefs.chooseStart(start); picking = null } } }
+                }
+                R.string.new_notes_in -> FolderPicker(app, stringResource(what), setOf(app.folderFor(prefs.newFolder)), { picking = null }, onChoose = prefs::chooseNewFolder)
+                else -> FolderPicker(app, stringResource(what), setOf(app.folderFor(prefs.shareFolder)), { picking = null }, onChoose = prefs::chooseShareFolder)
+            }
+
             GroupTitle(stringResource(R.string.language))
             CardColumn {
                 // The page is made again in the other language, with everything where it was.

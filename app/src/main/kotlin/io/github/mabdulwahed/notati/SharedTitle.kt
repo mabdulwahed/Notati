@@ -3,6 +3,9 @@ package io.github.mabdulwahed.notati
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import io.github.mabdulwahed.notati.data.Link
+import io.github.mabdulwahed.notati.data.Preview
+import io.github.mabdulwahed.notati.data.shortTitle
 import io.github.mabdulwahed.notati.ui.dayText
 import java.time.LocalDate
 
@@ -34,6 +37,25 @@ fun titleOfFiles(names: List<String?>, source: String?, date: String): String {
     }
 }
 
+/** What a post is called when its words are not known: "A post by @name on X". Null for other links. */
+fun Context.nameOfPost(link: Link, page: Preview?): String? = link.post?.let { post ->
+    val by = page?.by ?: post.user?.let { "\u200e@$it\u200e" }
+    if (by == null) getString(R.string.a_post) else getString(R.string.post_by, by)
+}
+
+/** The title for the note of a link. A site that says nothing leaves its own name and the day. */
+fun Context.titleOf(link: Link, page: Preview?): String =
+    page?.title?.takeIf { it.isNotEmpty() }?.let(::shortTitle) ?: nameOfPost(link, page) ?: "${link.host} · ${dayText(this, LocalDate.now())}"
+
+private val FROM = Regex("""^(photo|image|picture|video|audio|voice message|file|document|صورة|فيديو|ملف)s? (?:from|من) (.+)$""", RegexOption.IGNORE_CASE)
+
+/** The titles that apps give what is shared from a chat, such as "Photo from Sara", in the app's language and with the day. */
+fun Context.titleFrom(title: String, date: String): String {
+    val (what, who) = FROM.find(title.trim())?.destructured ?: return title
+    val kind = when (what.lowercase()) { "photo", "image", "picture", "صورة" -> R.string.photo_from; "video", "فيديو" -> R.string.video_from; "audio", "voice message" -> R.string.audio_from; else -> R.string.file_from }
+    return getString(kind, who) + " · " + date
+}
+
 /**
  * The title for the note of what another app shares, when it has files and the app gave no title but perhaps the file's name.
  * Android does not say who sent a file in a chat, only which app it comes from. Not for the main thread.
@@ -43,7 +65,7 @@ fun Context.titleFor(shared: Shared, referrer: Uri?): String {
     val names = shared.files.map { uri ->
         runCatching { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull().orEmpty()
     }
-    if (shared.title.isNotEmpty() && names.none { it.replace(Regex("\\s+"), " ").trim() == shared.title }) return shared.title
+    if (shared.title.isNotEmpty() && names.none { it.replace(Regex("\\s+"), " ").trim() == shared.title }) return titleFrom(shared.title, dayText(this, LocalDate.now()))
     val own = shared.files.zip(names) { uri, name -> nameOfFile(name, runCatching { contentResolver.getType(uri) }.getOrNull()) }
     return titleOfFiles(own, sourceOf(shared.files.first(), referrer), dayText(this, LocalDate.now()))
 }

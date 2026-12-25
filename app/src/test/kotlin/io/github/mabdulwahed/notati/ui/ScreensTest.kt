@@ -235,6 +235,95 @@ class ScreensTest {
         assertEquals("حُفظت في «اجتماعات»", ShadowToast.getTextOfLatestToast())
     }
 
+    private val post = "https://x.com/some_one/status/20"
+    private val postSaid = "https://publish.x.com/oembed?omit_script=1&dnt=true&url=$post"
+    private fun soon(what: () -> Boolean) = rule.waitUntil(8000) { shadowOf(Looper.getMainLooper()).idle(); what() }
+
+    @Test fun `a shared post gives its words to the title and the card`() {
+        pages[postSaid] = Loaded("""{"author_name":"اسم الحساب","html":"<p>خمس طرق لترتيب ملاحظات العمل اليومية</p>"}""".toByteArray(), "application/json", postSaid)
+        share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$post?s=46"))
+        soon { rule.onAllNodesWithText("خمس طرق لترتيب ملاحظات العمل اليومية").fetchSemanticsNodes().isNotEmpty() }
+        activity(shared); shot("share-post")
+        row("اجتماعات").performClick()
+        val note = saveShare()
+        assertEquals("خمس طرق لترتيب ملاحظات العمل اليومية", note.title)
+    }
+
+    @Test fun `a post is shown with who wrote it`() {
+        pages[postSaid] = Loaded("""{"author_name":"اسم الحساب","html":"<p>خمس طرق لترتيب ملاحظات العمل اليومية، جربت الثالثة وكانت الأنفع</p>"}""".toByteArray(), "application/json", postSaid)
+        val note = Note("post", "خمس طرق لترتيب ملاحظات العمل", "<p>$post</p>", post, "meet")
+        app.store.save(note)
+        start(); openMeetings(); soon { rule.onAllNodesWithText("اسم الحساب · X").fetchSemanticsNodes().isNotEmpty() }; shot("post-list"); rule.onNodeWithText("اسم الحساب · X").assertExists()
+        row(note.title).performClick(); rule.waitForIdle(); Thread.sleep(500); shot("post-note")
+    }
+
+    @Test fun `a note of a link is titled later when there was no internet, and only once`() {
+        val url = "https://example.com/a"
+        app.store.save(Note("old", "", "<p>$url</p>", url, "meet"))
+        app.store.save(Note("words", "", "<p>نص $url</p>", "نص $url", "meet"))
+        share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, post))
+        val note = saveShare()
+        assertEquals("", note.title)
+        app.loadPage = { at, _ -> if (at == url) Loaded("<title>عنوان الصفحة</title>".toByteArray(), "text/html; charset=utf-8", url) else throw io.github.mabdulwahed.notati.data.Refused("404") }
+        soon { app.titles.look(); app.store.note(note.id)!!.title.isNotEmpty() && app.store.note("old")!!.title.isNotEmpty() }
+        assertEquals("منشور من \u200e@some_one\u200e على X", app.store.note(note.id)!!.title)
+        assertEquals("عنوان الصفحة", app.store.note("old")!!.title)
+        assertEquals("", app.store.note("words")!!.title)
+        app.store.save(app.store.note("old")!!.copy(title = ""))
+        app.titles.look(); Thread.sleep(300); rule.waitForIdle()
+        assertEquals("", app.store.note("old")!!.title)
+    }
+
+    @Test fun `what a chat app calls a photo is said in Arabic`() {
+        assertEquals("صورة من Sara · 25 ديسمبر", app.inAppLanguage(false).titleFrom("Photo from Sara", "25 ديسمبر"))
+        assertEquals("صورة من Sara · 25 ديسمبر", app.inAppLanguage(false).titleFrom("2 Photos from Sara".drop(2), "25 ديسمبر"))
+        assertEquals("Letters from home", app.inAppLanguage(false).titleFrom("Letters from home", "25 ديسمبر"))
+    }
+
+    @Test fun `the app starts where it is told to, and new notes go to their folder`() {
+        start()
+        button("الإعدادات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("يبدأ التطبيق بـ").performScrollTo(); shot("settings-start")
+        rule.onNodeWithText("يبدأ التطبيق بـ").performClick(); rule.waitForIdle(); shot("start-with")
+        rule.onAllNodesWithText("كل الملاحظات").onLast().performClick(); rule.waitForIdle()
+        assertEquals(listOf(Screen.Home, Screen.Notes(Place.All)), app.prefs.firstPages())
+        rule.onNodeWithText("الملاحظات الجديدة في").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("رحلات").onLast().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("ما تشاركه من التطبيقات في").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("شخصي").onLast().performClick(); rule.waitForIdle(); shot("settings-start-chosen")
+        assertEquals("trips" to "me", app.prefs.newFolder to app.prefs.shareFolder)
+
+        rule.onNodeWithText("نوتاتي").performClick(); rule.waitForIdle()
+        button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("نوتاتي").assertExists()
+        rule.runOnUiThread { editor()!!.setText("نص جديد") }
+        rule.onNodeWithText("نوتاتي").performClick(); rule.waitForIdle()
+        assertEquals("trips", app.store.notes.single { it.text == "نص جديد" }.folderId)
+
+        share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "س").putExtra(Intent.EXTRA_TEXT, "نص"))
+        assertEquals("me", saveShare().folderId)
+        app.store.delete(app.store.folders.single { it.id == "me" })
+        share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "س").putExtra(Intent.EXTRA_TEXT, "نص"))
+        assertNull(saveShare().folderId)
+    }
+
+    @Test fun `the app starts with all notes`() {
+        app.prefs.chooseStart(Start.ALL); start()
+        button("عرض شبكي").assertExists(); shot("starts-with-all")
+        activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithText("مجلداتي").assertExists()
+    }
+
+    @Test fun `the app starts with the last note`() {
+        app.prefs.chooseStart(Start.LAST); app.prefs.openedNote("ask"); start()
+        assertTrue(editor()!!.text.toString().startsWith("متى"))
+    }
+
+    @Test fun `the app starts with the folders when the last note is gone`() {
+        app.prefs.chooseStart(Start.LAST); app.prefs.openedNote("nothing"); start()
+        rule.onNodeWithText("مجلداتي").assertExists()
+    }
+
     @Test fun `a shared file gives its name and app to the note`() {
         val uri = Uri.parse("content://com.whatsapp.provider.media/item/1")
         class Media : android.content.ContentProvider() {

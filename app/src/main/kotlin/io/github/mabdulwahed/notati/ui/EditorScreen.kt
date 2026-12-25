@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati.ui
 
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -83,6 +84,7 @@ import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Preview
 import io.github.mabdulwahed.notati.data.linkOf
+import io.github.mabdulwahed.notati.data.onlyLink
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.draw.*
@@ -247,7 +249,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     private suspend fun show(link: Link, page: Preview) {
         val picture = page.picture?.let { withContext(Dispatchers.IO) { readPicture(it, 480) } }
-        previews[link.key] = LinkPreview(page.title, picture)
+        previews[link.key] = LinkPreview(nameOfPage(context, link, page), picture, siteOfPage(link, page))
         body.refresh()
     }
 
@@ -385,7 +387,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
 
     /** The paper that was scanned, as a PDF. */
     fun attachScan(uri: Uri) = scope.launch {
-        val at = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT))
+        val at = LocalDate.now().toString()
         val file = File(context.cacheDir, "scan.pdf")
         val att = withContext(Dispatchers.IO) { runCatching {
             context.contentResolver.openInputStream(uri)!!.use { from -> file.outputStream().use { from.copyTo(it) } }
@@ -574,7 +576,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         open.save()
         open.keyboard(false)
         app.back(me)
-        if (fresh) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) }
+        if (fresh) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) } ?: app.store.note(id)?.let { if (onlyLink(it) != null) (context.applicationContext as App).titles.want(id) }
     }
     fun toggle(to: Panel) {
         panel = if (panel == to) Panel.NONE else to

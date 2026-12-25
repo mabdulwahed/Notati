@@ -255,13 +255,14 @@ private const val TASKS_SHOWN = 3
 fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, below: (@Composable () -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val contents = remember(note, words) { contentsOf(note, words) }
     val links = remember(note.title, note.body) { linksOf(note) }
     val page = links.firstOrNull()
     LaunchedEffect(page) { app.previews.want(listOfNotNull(page)) }
     val preview = page?.let { app.previews[it] }
     // A note with nothing but a link is named after its page.
-    val named = contents.title.ifEmpty { preview?.title.orEmpty().ifEmpty { page?.host ?: note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) } }
+    val named = contents.title.ifEmpty { page?.let { nameOfPage(context, it, preview) }.orEmpty().ifEmpty { page?.host ?: note.attachments.firstOrNull()?.name ?: stringResource(R.string.untitled) } }
     val labels = app.store.labels.filter { it.id in note.labels }
     val style = fromSide()
     val done = contents.tasks.count { it.done }

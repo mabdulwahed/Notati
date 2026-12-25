@@ -13,6 +13,7 @@ import androidx.core.content.edit
 import androidx.room.Room
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.NotesDatabase
+import io.github.mabdulwahed.notati.data.LinkTitles
 import io.github.mabdulwahed.notati.data.Loaded
 import io.github.mabdulwahed.notati.data.PdfTexts
 import io.github.mabdulwahed.notati.data.Previews
@@ -37,6 +38,7 @@ class App : Application() {
     /** Reads a page on the web. Tests put another in its place. */
     internal var loadPage: (String, Int) -> Loaded = ::download
     val previews by lazy { Previews(File(cacheDir, "links"), MainScope()) { url, limit -> loadPage(url, limit) } }
+    val titles by lazy { LinkTitles(store, previews, settings, MainScope(), { beforeNoteChanges(it) }) { link, page -> inAppLanguage(prefs.english).titleOf(link, page) } }
     /** In the files folder, as the phone may empty the cache at any time. */
     val recorder by lazy {
         Recorder(File(filesDir, "recording"), store, Microphone(this)) { on ->

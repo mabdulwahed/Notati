@@ -216,6 +216,15 @@ def run(apk):
     tap_save()
     launch()
     wait_for('sharedpage')
+    # The words of a post, from what X gives without signing in. This is no part of the test either, as X may refuse.
+    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'https://x.com/jack/status/20',
+        '-n', f'{APP}/io.github.mabdulwahed.notati.ShareActivity')
+    time.sleep(12)
+    shot('11-share-post')
+    print('a post is called', [t.strip() for t, _ in screen() if 'twttr' in t or '@jack' in t], flush=True)
+    key('BACK')
+    launch()
+
     # The page's own title, read from the web. The network is no part of the test.
     try:
         wait_for('Example Domain', seconds=20)

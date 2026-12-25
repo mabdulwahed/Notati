@@ -155,7 +155,7 @@
         <item quantity="other">بعد %1$s دقيقة</item>
     </plurals>
     <string name="attach_scan">مسح مستند</string>
-    <string name="scan_name">مستند %1$s</string>
+    <string name="scan_name">مسح ضوئي %1$s</string>
     <string name="scan_failed">تعذر فتح الماسح.</string>
     <string name="scan_away">لم يجهز الماسح بعد. يحتاج خدمات Google واتصالاً بالإنترنت أول مرة، فجرّب بعد قليل.</string>
     <string name="widget_buttons">أزرار سريعة</string>
@@ -228,11 +228,11 @@
     <string name="restore">استعادة</string>
     <string name="delete_forever">حذف نهائي</string>
     <string name="delete_forever_confirm">حذف نهائي؟ لا يمكن التراجع عنه.</string>
-    <string name="done_archive">أُرشفت: %1$s</string>
-    <string name="done_unarchive">أُعيدت من الأرشيف: %1$s</string>
-    <string name="done_trash">حُذفت: %1$s</string>
-    <string name="done_restore">استُعيدت: %1$s</string>
-    <string name="done_move">نُقلت: %1$s</string>
+    <string name="done_archive">أُرشفت %1$s</string>
+    <string name="done_unarchive">أُعيدت من الأرشيف %1$s</string>
+    <string name="done_trash">حُذفت %1$s</string>
+    <string name="done_restore">استُعيدت %1$s</string>
+    <string name="done_move">نُقلت %1$s</string>
     <string name="note_color">لون الملاحظة</string>
     <string name="color_default">بلا لون</string>
     <string name="color_red">أحمر</string>
@@ -362,4 +362,16 @@
     <string name="pen_opens">فتح صفحة الرسم عند إخراج القلم</string>
     <string name="pen_opens_what">عندما تكون داخل ملاحظة</string>
     <string name="color_black">أسود</string>
+    <string name="start_and_folders">البداية والمجلدات</string>
+    <string name="start_with">يبدأ التطبيق بـ</string>
+    <string name="start_folders">المجلدات</string>
+    <string name="start_last">آخر ملاحظة فتحتها</string>
+    <string name="new_notes_in">الملاحظات الجديدة في</string>
+    <string name="shared_in">ما تشاركه من التطبيقات في</string>
+    <string name="a_post">منشور على X</string>
+    <string name="post_by">منشور من %1$s على X</string>
+    <string name="photo_from">صورة من %1$s</string>
+    <string name="video_from">فيديو من %1$s</string>
+    <string name="audio_from">صوت من %1$s</string>
+    <string name="file_from">ملف من %1$s</string>
 </resources>
