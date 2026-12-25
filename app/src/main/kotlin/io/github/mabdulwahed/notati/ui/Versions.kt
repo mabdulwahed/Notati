@@ -28,6 +28,8 @@ import io.github.mabdulwahed.notati.editor.isRtl
 import io.github.mabdulwahed.notati.text.NOTE_LINK
 import io.github.mabdulwahed.notati.text.nameLinks
 import io.github.mabdulwahed.notati.text.parseHtml
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What was written in a note before. One can be read whole, and brought back. */
 @Composable
@@ -37,6 +39,10 @@ fun VersionsSheet(app: AppState, note: Note, pictureOf: (String) -> Bitmap?, onC
     var chosen by remember { mutableStateOf<Version?>(null) }
     val versions by produceState<List<Version>?>(null, note.id) { value = app.store.versions(note.id).await().filter { it.title != note.title || it.body != note.body } }
     val version = chosen
+    // Pictures that are not in the note any more
+    val kept = remember(version) { version?.let(app.store::keptIn).orEmpty() }
+    var keptPictures by remember(kept) { mutableStateOf<Map<String, Bitmap>?>(if (kept.isEmpty()) emptyMap() else null) }
+    LaunchedEffect(kept) { if (kept.isNotEmpty()) keptPictures = withContext(Dispatchers.IO) { kept.mapNotNull { a -> readPicture(app.store.fileOf(a), context.resources.displayMetrics.widthPixels)?.let { a.id to it } }.toMap() } }
     Sheet(version?.let { dateText(context, it.at, false) } ?: stringResource(R.string.versions), onClose) {
         val list = versions
         if (version != null) {
@@ -44,12 +50,13 @@ fun VersionsSheet(app: AppState, note: Note, pictureOf: (String) -> Bitmap?, onC
                 CardColumn {
                     Column(Modifier.padding(16.dp)) {
                         if (version.title.isNotBlank()) Text(version.title, Modifier.fillMaxWidth().padding(bottom = 8.dp), c.text, fontSize = sizeOf(version.title, 21), fontWeight = FontWeight.Bold, style = fromSide())
-                        AndroidView({ ctx ->
+                        val before = keptPictures
+                        if (before != null) AndroidView({ ctx ->
                             NoteEditText(ctx, c.editor, app.prefs.text).apply {
                                 plain = true
                                 startRtl = version.title.firstNotNullOfOrNull(::isRtl) ?: resources.getBoolean(R.bool.rtl)
-                                this.pictureOf = pictureOf
-                                load(parseHtml(version.body) { id -> note.attachments.any { it.id == id && it.isPicture } }.nameLinks { context.nameOfLinked(app.store, it, app.hidden) })
+                                this.pictureOf = { before[it] ?: pictureOf(it) }
+                                load(parseHtml(version.body) { id -> (note.attachments + kept).any { it.id == id && it.isPicture } }.nameLinks { context.nameOfLinked(app.store, it, app.hidden) })
                                 readOnly = true
                             }
                         }, Modifier.fillMaxWidth())

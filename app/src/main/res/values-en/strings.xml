@@ -39,6 +39,7 @@
     <string name="recording">Recording</string>
     <string name="recording_paused">Paused</string>
     <string name="recording_name">Recording %1$s</string>
+    <string name="recording_recovered">A recording that was cut off was recovered. It is in its note.</string>
     <string name="record_pause">Pause</string>
     <string name="record_resume">Resume recording</string>
     <string name="record_cancel">Delete recording</string>
@@ -337,6 +338,9 @@
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Sign out?</string>
     <string name="sign_out_what">Syncing stops. Your notes stay on the phone and in OneDrive.</string>
+    <string name="other_account">This is another account</string>
+    <string name="other_account_what">Files that are in the account you used before but not on this phone: %1$s. They won’t open from the new account.\n\nTo keep them, press Cancel, sign in to the account you used before, and open them.</string>
+    <string name="other_account_go_on">Go on with this account</string>
     <string name="conflict_copy">%1$s (conflicting copy)</string>
     <string name="file_coming">Getting the file from OneDrive…</string>
     <string name="file_not_brought">Could not get the file. Check your connection.</string>

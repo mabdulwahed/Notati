@@ -320,7 +320,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         player.pause()
         storeEmpty()
         val at = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm", Locale.ROOT))
-        if (!recorder.start(id, context.getString(R.string.recording_name, at) + ".m4a")) context.toast(R.string.record_failed)
+        if (!recorder.start(id, context.getString(R.string.recording_name, at) + ".aac")) context.toast(R.string.record_failed)
     }
 
     fun endRecording() { if (recorder.noteId == id && !recorder.finish()) context.toast(R.string.record_empty) }
@@ -346,7 +346,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         }
         val at = attachments.indexOfFirst { it.id == old?.id }
         attachments = if (at < 0) attachments + new else attachments.toMutableList().also { it[at] = new }
-        if (old != null && at >= 0) removed += old
+        if (old != null && at >= 0) { removed += old; store.remember(old) }
         if (doc.lines.any { it.attachment != null && it.attachment == old?.id }) body.edit { d, a, b -> Edited(d.copy(lines = d.lines.map { if (it.attachment == old?.id) it.copy(attachment = new.id) else it }), a, b) }
         else if (at < 0) body.edit { d, _, end -> d.insertPictures(listOf(new.id), end) }
         changes++
@@ -364,6 +364,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     fun remove(att: Attachment) {
         if (player.id == att.id) player.stop()
         removed += att
+        store.remember(att)
         attachments = attachments.filter { it.id != att.id }
         val line = doc.lines.indexOfFirst { it.attachment == att.id }
         if (line >= 0) body.change { d, _, _ -> d.withoutPicture(att.id) }

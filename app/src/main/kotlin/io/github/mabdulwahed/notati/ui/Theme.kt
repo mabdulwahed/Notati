@@ -46,7 +46,7 @@ private fun colors(dark: Boolean, accent: Long, fill: Long, onFill: Long, page: 
     EditorColors(Color(text).toArgb(), Color(muted).toArgb(), Color(accent).toArgb(), Color(fill).toArgb(), Color(onFill).toArgb(), Color(line).toArgb(), Color(code).toArgb(), Color(highlight).toArgb()),
 )
 
-val Light = colors(false, 0xffa87400, 0xffdc9f00, 0xffffffff, 0xfff2f2f7, 0xffffffff, 0xff1c1c1e, 0xff6a6a70, 0xffe4e4e9, 0xffe5e5ea, 0xffc9302c, 0xfffbe6e5, 0x0f000000, 0xffffe9a3)
+val Light = colors(false, 0xff885d00, 0xffdc9f00, 0xff2a1e00, 0xfff2f2f7, 0xffffffff, 0xff1c1c1e, 0xff6a6a70, 0xffe4e4e9, 0xffe5e5ea, 0xffc9302c, 0xfffbe6e5, 0x0f000000, 0xffffe9a3)
 val Dark = colors(true, 0xfff2b71f, 0xfff2b71f, 0xff2a1e00, 0xff000000, 0xff1c1c1e, 0xfff4f4f6, 0xffa3a3aa, 0xff333337, 0xff1f1f22, 0xffff6b63, 0xff3d1f1e, 0x18ffffff, 0xff6b5200)
 
 /** The colours and their names are those of the web version. */

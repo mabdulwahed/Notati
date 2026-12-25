@@ -54,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
@@ -120,6 +121,10 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     // Not while a note is being written, when each moment has notes of its own.
     LaunchedEffect(store.notes, store.fetched) { delay(3000); app.pdfs.look() }
     LaunchedEffect(store.loaded) { if (store.loaded) application.titles.look() }
+    // With an account it waits for OneDrive to say what day it is.
+    LaunchedEffect(store.loaded) { if (store.loaded && !app.sync.signedIn) store.emptyTrash(Instant.now()) }
+    val recovered = stringResource(R.string.recording_recovered)
+    LaunchedEffect(store.loaded) { if (store.loaded && application.recorder.recover()) app.say(recovered) }
 
     val reminders = remember(store.notes) { app.store.notes.mapNotNull { n -> if (n.trashed) null else n.reminder?.let { n.id to it } } }
     LaunchedEffect(store.loaded, reminders) { application.reminders.plan() }
@@ -133,6 +138,7 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     if (lock.appOpen) opened = true else LockPage(null, stringResource(R.string.app_locked), { activity.moveTaskToBack(true) }) { lock.openApp(activity) }
     if (store.unopened && opened) return NotOpened { store.load() }
     if (!store.loaded || !opened) return Box(Modifier.fillMaxSize().background(c.page))
+    if (app.sync.leftBehind > 0) Confirm(stringResource(R.string.other_account), stringResource(R.string.other_account_what, "${app.sync.leftBehind}"), stringResource(R.string.other_account_go_on), {}, app.sync::signOut, app.sync::goOn)
     LaunchedEffect(wish, lock.appOpen) {
         if (wish == null || !lock.appOpen) return@LaunchedEffect
         val note = wish.getStringExtra(Wish.NOTE)

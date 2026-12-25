@@ -286,8 +286,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     AttachPanel(
                         Modifier,
                         ::takePicture,
-                        { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                        { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
+                        { panel = Panel.NONE; open.storeEmpty(); pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                        { panel = Panel.NONE; open.storeEmpty(); files.launch(arrayOf("*/*")) },
                         { panel = Panel.NONE; open.storeEmpty(); scan() },
                         { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                         { draw(null) },

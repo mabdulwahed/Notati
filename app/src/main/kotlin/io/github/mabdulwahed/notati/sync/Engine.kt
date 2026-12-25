@@ -128,6 +128,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
 
         val large = largeToo()
         fetchMissing(large)
+        drive.time?.let(store::emptyTrash)
         val files = store.notes.flatMap { it.attachments }.distinctBy { it.id }
         val sent = io { marks.files() }.mapTo(HashSet()) { it.id }
         val waiting = if (large) 0 else io { files.count { it.isLarge && it.id !in sent && store.fileOf(it).exists() } }
@@ -141,6 +142,11 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         store.secure()
         val now = hashAll(notes)
         val known = io { marks.notes() }.associateBy { it.id }
+        // Those that were sent before there were bases, and those of notes that are gone
+        val bases = io { marks.bases() }.toSet()
+        val without = notes.filter { "base.${it.id}" !in bases && known[it.id]?.hash == now[it.id] }
+        val old = bases.filter { it.removePrefix("base.") !in known }
+        if (without.isNotEmpty() || old.isNotEmpty()) io { marks.putAll(without.map { Meta("base.${it.id}", baseOf(it).toString()) }); old.forEach(marks::dropMeta) }
         for (note in notes) {
             val mark = known[note.id]
             if (now[note.id] == mark?.hash || !worthSending(note, mark)) continue
@@ -148,7 +154,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             try {
                 // Kept before it goes, as the answer can be lost after OneDrive has the note.
                 val item = io { marks.put(Meta("sending.${note.id}", now.getValue(note.id))); drive.write(path, note.toJson(), mark?.eTag) }
-                io { marks.put(NoteMark(note.id, item.id, item.eTag, now.getValue(note.id))); marks.dropMeta("sending.${note.id}") }
+                io { marks.put(NoteMark(note.id, item.id, item.eTag, now.getValue(note.id))); marks.put(Meta("base.${note.id}", baseOf(note).toString())); marks.dropMeta("sending.${note.id}") }
             } catch (e: DriveError) {
                 if (e.status != 412 && e.status != 404) throw e
                 // Changed or deleted there since step 1
@@ -216,7 +222,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     /** Puts a note from OneDrive in the place of the one here, or beside it if both were changed. */
     private suspend fun take(item: Item, there: Note) {
         beforeChange(there.id)
-        val (mark, sending) = io { marks.note(there.id) to marks.meta("sending.${there.id}") }
+        val (mark, sending, base) = io { Triple(marks.note(there.id), marks.meta("sending.${there.id}"), marks.meta("base.${there.id}")?.let(::jsonOf)) }
         // From here to the marks nothing is waited for, so no edit comes in between.
         val here = store.note(there.id)
         if (here == null && mark != null) return // deleted here meanwhile
@@ -228,16 +234,35 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             if (here == null || mark?.hash == hereHash) store.take(there)
             else {
                 val order = compareValues(timeOf(there), timeOf(here))
+                val merged = if (mark == null || base == null) null else if (order >= 0) merge(base, there, here) else merge(base, here, there)
                 val sameText = there.title == here.title && there.body == here.body && there.attachments.map { it.id } == here.attachments.map { it.id }
-                if (order > 0) { if (!sameText) store.save(copyOf(here), touch = false); store.take(there) }
+                if (merged != null) { if (merged != here) store.take(merged) }
+                else if (order > 0) { if (!sameText) store.save(copyOf(here), touch = false); store.take(there) }
                 else if (order < 0 && !sameText) store.save(copyOf(there), touch = false)
             }
         }
         store.secure() // a mark says that the note is here
         io {
-            marks.put(NoteMark(there.id, item.id, item.eTag, hash))
+            marks.put(NoteMark(there.id, item.id, item.eTag, hash)); marks.put(Meta("base.${there.id}", baseOf(there).toString()))
             marks.put(there.attachments.mapNotNull { a -> a.driveItemId?.let { FileMark(a.id, it) } })
         }
+    }
+
+    /** What a note was when both sides were last the same: its fields, and only a hash of what is written in it. */
+    private fun baseOf(note: Note) = JsonObject(note.toJson() - WORDS + ("words" to JsonPrimitive(hashOf(note.title + "\u0000" + note.body + "\u0000" + note.attachments.joinToString(" ") { it.id }))))
+
+    /**
+     * Two edits of one note put together, each field from where it was changed, and from the newer one if it was on both sides.
+     * Null if both wrote in it, or if only one threw it away.
+     */
+    private fun merge(base: JsonObject, newer: Note, older: Note): Note? {
+        val (n, o) = baseOf(newer) to baseOf(older)
+        if (newer.trashed != older.trashed || (n["words"] != base["words"] && o["words"] != base["words"] && n["words"] != o["words"])) return null
+        val words = if (n["words"] == base["words"]) older else newer
+        val fields = (n.keys + o.keys - "words").mapNotNull { key -> (if (n[key] == base[key]) o[key] else n[key])?.let { key to it } }.toMap()
+        fun labels(json: JsonObject) = (json["labels"] as? JsonArray).orEmpty()
+        val labels = (labels(n) + labels(o)).distinct().filter { it !in labels(base) || (it in labels(n) && it in labels(o)) }
+        return Note.of(JsonObject(words.toJson().filterKeys { it in WORDS } + fields + ("labels" to JsonArray(labels)))).copy(updatedAt = newer.updatedAt, deviceId = newer.deviceId)
     }
     private fun copyOf(note: Note) = note.copy(id = newKey(), title = conflictName(note.title))
 
@@ -355,6 +380,9 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         return bytes
     }
 
+    /** How many files are only in OneDrive. Another account can't bring them. */
+    suspend fun away() = store.notes.flatMap { it.attachments }.distinctBy { it.id }.let { all -> io { all.count { it.driveItemId != null && !store.fileOf(it).exists() } } }
+
     /** For another account: everything here is sent to it, as if it had never been sent. */
     suspend fun forget() {
         val with = store.notes.filter { n -> n.attachments.any { it.uploaded && store.fileOf(it).exists() } }
@@ -395,8 +423,8 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             if (!changedThere && sent == hash()) return
             val base = io { marks.meta("$name.base") }?.split(' ')?.filterTo(HashSet()) { it.isNotEmpty() }.orEmpty()
             val before = io { marks.meta("$name.deleted") }?.let { deletedOf(buildJsonObject { put("deleted", Json.parseToJsonElement(it)) }) }.orEmpty()
-            // One that can't be read is written anew from what is here.
-            val there = io { try { drive.readAt("$name.json") } catch (e: Unreadable) { Log.w("Engine", name, e); null } }
+            // One that can't be read is written anew from what is here, and kept beside it.
+            val there = io { try { drive.readAt("$name.json") } catch (e: Unreadable) { Log.w("Engine", name, e); drive.duplicate("$name.json", "$name-${now().take(19).replace(':', '-')}.json"); null } }
             val now = now()
             val theirs = deletedOf(there?.second)
             fun joined(a: Map<String, String>, b: Map<String, String>) = (a.keys + b.keys).associateWith { maxOf(a[it].orEmpty(), b[it].orEmpty()) }
@@ -429,6 +457,8 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
 
     private companion object {
         const val AT_ONCE = 6
+        /** What is written in a note, and what every edit changes. */
+        val WORDS = setOf("id", "title", "body", "text", "attachments", "createdAt", "updatedAt", "deviceId")
         const val HOUR = 60 * 60 * 1000L
         /** Answers that are about one file: its name, its size, or no room for it. */
         val ONLY_THIS = setOf(400, 403, 409, 413, 415, 507)

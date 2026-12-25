@@ -61,6 +61,8 @@ class FakeDrive : Drive {
     override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); refuse(path)?.let { calls += "refused $path"; throw DriveError(it, "no") }; onProgress(0f); afterPiece(); onProgress(.5f); folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
     override fun download(id: String, to: File) { calls += "download $id"; Thread.sleep(slow); to.parentFile!!.mkdirs(); to.writeBytes((files[id] ?: throw DriveError(404, "")).bytes) }
     override fun sizeOf(id: String): Long? { check(); return files[id]?.bytes?.size?.toLong() }
+    override var time: java.time.Instant? = null
+    override fun duplicate(path: String, to: String) { check(); put(to, files.values.single { it.path == path }.bytes) }
     var beforeRemove: () -> Unit = {}
     override fun remove(id: String, eTag: String?) { check(); beforeRemove(); if (eTag != null && files[id].let { it != null && it.eTag != eTag }) throw DriveError(412, "changed"); if (id.startsWith("folder/")) { folders -= id.substringAfter('/'); return }; if (files.remove(id) != null) gone[id] = ++count }
     /** Folders that were made, with their time. A real drive keeps them when their files go. */
@@ -403,6 +405,50 @@ class EngineTest {
         // The same when the link has expired and the folder is another one
         drive.wipe(); drive.expired = true; one.sync(); one.sync()
         assertEquals(3, drive.files.size); assertEquals(listOf("keep"), one.titles())
+    }
+
+    @Test fun `edits of different fields on two phones are all kept`() {
+        val one = Phone("one"); val two = Phone("two")
+        fun edit(phone: Phone, change: (Note) -> Note) { Thread.sleep(3); phone.store.save(change(phone.store.note(a)!!)) }
+        fun meet() { one.sync(); two.sync(); one.sync(); two.sync() }
+        one.write(a, "start"); edit(one) { it.copy(labels = listOf("x", "y")) }; one.sync(); two.sync()
+        edit(one) { it.copy(color = "red", labels = listOf("y", "one")) }
+        edit(two) { it.copy(folderId = "f", labels = listOf("x", "y", "two")) }
+        meet()
+        for (phone in listOf(one, two)) phone.store.note(a)!!.let { assertEquals("red" to "f", it.color to it.folderId); assertEquals(setOf("y", "one", "two"), it.labels.toSet()) }
+        // One writes and the other chooses a colour, which makes no copy.
+        one.write(a, "written"); edit(two) { it.copy(color = "blue") }
+        meet()
+        for (phone in listOf(one, two)) { assertEquals(listOf("written"), phone.titles()); assertEquals("blue", phone.store.note(a)!!.color) }
+        // On both sides the newer one wins.
+        edit(one) { it.copy(color = "green") }; edit(two) { it.copy(color = "pink") }
+        meet()
+        assertEquals("pink" to "pink", one.store.note(a)!!.color to two.store.note(a)!!.color)
+        // What was written in a note that the other threw away is not thrown away with it.
+        one.write(a, "more"); edit(two) { it.copy(trashed = true, trashedAt = now()) }
+        meet()
+        assertTrue(one.store.notes.any { it.title.startsWith("more") && !it.trashed })
+        assertFalse(one.news()); assertFalse(two.news())
+    }
+
+    @Test fun `a list of folders that can't be read is kept before it is written anew`() {
+        val one = Phone("one")
+        one.store.save(Folder("f", "Work")); one.sync()
+        drive.spoil("folders.json", "{\"items\": [cut"); one.sync()
+        val kept = drive.files.values.single { it.path.startsWith("folders-") }
+        assertEquals("{\"items\": [cut", kept.bytes.decodeToString())
+        assertTrue("Work" in drive.files.values.single { it.path == "folders.json" }.bytes.decodeToString())
+        one.sync(); assertEquals("once", 1, drive.files.values.count { it.path.startsWith("folders-") })
+    }
+
+    @Test fun `the trash is emptied by the time of OneDrive`() {
+        val one = Phone("one")
+        val today = java.time.Instant.now()
+        one.write(a, "n"); one.store.save(one.store.note(a)!!.copy(trashed = true, trashedAt = today.toString()))
+        one.sync(); assertNotNull(one.store.note(a))
+        drive.time = today.plus(java.time.Duration.ofDays(29)); one.sync(); assertNotNull(one.store.note(a))
+        drive.time = today.plus(java.time.Duration.ofDays(31)); one.sync(); assertNull(one.store.note(a))
+        one.sync(); assertEquals(0, there())
     }
 
     @Test fun `a note whose answer was lost is not kept twice`() {

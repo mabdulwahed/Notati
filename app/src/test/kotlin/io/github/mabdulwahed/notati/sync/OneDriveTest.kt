@@ -100,6 +100,15 @@ class OneDriveTest {
         assertEquals(3, asked.size); assertTrue(account.signedIn)
     }
 
+    @Test fun `a file is kept under another name, and the time there is known`() {
+        signedIn()
+        assertNull(drive.time)
+        reply = { Reply(200, if (it.method == "GET") "{cut" else "{}") }
+        drive.duplicate("folders.json", "folders-1.json")
+        asked.last().let { assertEquals("PUT" to "{cut", it.method to it.text); assertTrue(it.path.endsWith("approot:/folders-1.json:/content")) }
+        assertTrue(java.time.Duration.between(drive.time!!, java.time.Instant.now()).abs().toMinutes() < 2)
+    }
+
     @Test fun `a long wait is left for later`() {
         signedIn()
         reply = { Reply(429, "", "Retry-After" to "300") }

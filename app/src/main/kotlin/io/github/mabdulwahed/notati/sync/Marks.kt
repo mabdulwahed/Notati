@@ -19,7 +19,9 @@ interface Marks {
     @Upsert fun put(marks: List<FileMark>)
     @Query("DELETE FROM files WHERE id = :id") fun dropFile(id: String)
     @Query("SELECT value FROM meta WHERE name = :name") fun meta(name: String): String?
+    @Query("SELECT name FROM meta WHERE name LIKE 'base.%'") fun bases(): List<String>
     @Upsert fun put(meta: Meta)
+    @Upsert fun putAll(metas: List<Meta>)
     @Query("DELETE FROM meta WHERE name = :name") fun dropMeta(name: String)
 }
 
