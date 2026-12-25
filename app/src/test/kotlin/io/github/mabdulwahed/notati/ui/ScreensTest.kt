@@ -61,7 +61,6 @@ class ScreensTest {
     private val pages = HashMap<String, Loaded>()
 
     @Before fun load() {
-        app.prefs.putToolsAway(false)
         // It keeps the folders of the first test that shares a file, and each test has folders of its own.
         androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
         app.loadPage = { url, _ -> pages[url] ?: throw IOException("offline") }
@@ -82,6 +81,11 @@ class ScreensTest {
     }
 
     private fun button(name: String) = rule.onNodeWithContentDescription(name)
+    /** One of the tools of a note, which are away until they are asked for. */
+    private fun tool(name: String): SemanticsNodeInteraction {
+        if (rule.onAllNodesWithContentDescription("إظهار شريط الأدوات").fetchSemanticsNodes().isNotEmpty()) { button("إظهار شريط الأدوات").performClick(); rule.waitForIdle() }
+        return button(name)
+    }
     private fun row(name: String) = rule.onAllNodes(hasText(name) and hasClickAction()).onFirst()
     private fun openMeetings() { row("اجتماعات").performClick(); rule.waitForIdle() }
 
@@ -160,18 +164,17 @@ class ScreensTest {
         assertTrue("its file is gone", !file.exists())
     }
 
-    @Test fun `the tools of a note are away until they are asked for, and stay as they were left`() {
-        app.getSharedPreferences("app", 0).edit().remove("toolsAway").commit()
-        fun away() = Prefs(app.getSharedPreferences("app", 0)).toolsAway
-        assertTrue(away()); app.prefs.putToolsAway(true)
+    @Test fun `the tools of a note are away each time it is opened`() {
         val note = pictured(); start(); openMeetings(); rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
         shot("tools-away")
         rule.onAllNodesWithContentDescription("إرفاق").assertCountEquals(0)
         button("إظهار شريط الأدوات").assertHeightIsAtLeast(48.dp).performClick(); rule.waitForIdle(); shot("tools")
-        assertTrue(!away())
         button("إرفاق").assertHeightIsAtLeast(48.dp)
         button("إخفاء شريط الأدوات").performClick(); rule.waitForIdle()
-        assertTrue(away())
+        button("إظهار شريط الأدوات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
+        rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("إرفاق").assertCountEquals(0)
     }
 
     @Test fun `a link shows the picture, title and site of its page`() {
@@ -307,11 +310,11 @@ class ScreensTest {
         shot("sample")
         val body = editor()!!
         rule.runOnUiThread { body.requestFocus(); body.setSelection(3); body.text.insert(3, "XX") }
-        button("التنسيق").performClick()
+        tool("التنسيق").performClick()
         shot("format")
         rule.onNodeWithText("عنوان فرعي").performClick()
         button("إغلاق").performClick()
-        button("إرفاق").performClick()
+        tool("إرفاق").performClick()
         shot("attach")
         rule.onNodeWithText("الوارد").performClick()
         val saved = app.store.note(sample.id)!!
@@ -375,6 +378,7 @@ class ScreensTest {
         rule.onNodeWithText(note.title).performClick(); rule.waitForIdle(); Thread.sleep(500)
         shot("en-note")
         rule.onNodeWithText("Edited: Today", substring = true).assertExists()
+        button("Show the tools").performClick(); rule.waitForIdle()
         button("Attach").performClick(); shot("en-attach")
         activity.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
         button("New note").performClick(); rule.waitForIdle(); shot("en-new")
@@ -445,9 +449,10 @@ class ScreensTest {
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         start(); openMeetings()
         row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        tool("إرفاق")
         rule.mainClock.autoAdvance = false // the time on the bar never rests
         fun go() = repeat(5) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(200) }
-        button("إرفاق").performClick(); go(); picture("attach-record")
+        tool("إرفاق").performClick(); go(); picture("attach-record")
         rule.onNodeWithText("تسجيل صوتي").performClick(); go()
         assertEquals("ask", app.recorder.noteId)
         assertEquals("io.github.mabdulwahed.notati.RecordingService", shadowOf(app).nextStartedService.component!!.className)
@@ -477,7 +482,7 @@ class ScreensTest {
         assertTrue(!app.player.playing)
 
         // Leaving the note keeps what is being recorded, and a recording without its page goes to its note too.
-        button("إرفاق").performClick(); go(); rule.onNodeWithText("تسجيل صوتي").performClick(); go()
+        tool("إرفاق").performClick(); go(); rule.onNodeWithText("تسجيل صوتي").performClick(); go()
         rule.onNodeWithText("اجتماعات").performClick(); go(); go()
         assertEquals(2, app.store.note("ask")!!.attachments.size)
         rule.runOnUiThread { assertTrue(app.recorder.start("en", "a.m4a")); assertTrue(!app.recorder.start("ask", "b.m4a")); assertTrue(app.recorder.finish()) }
@@ -493,7 +498,7 @@ class ScreensTest {
         start(); openMeetings()
         val before = app.store.notes.map { it.id }
         fun capture(): Pair<Intent, File> {
-            button("إرفاق").performClick(); rule.waitForIdle()
+            tool("إرفاق").performClick(); rule.waitForIdle()
             shot("attach")
             rule.onNodeWithText("التقاط صورة").performClick(); rule.waitForIdle()
             val asked = shadowOf(activity).nextStartedActivityForResult.intent
@@ -930,7 +935,7 @@ class ScreensTest {
     @Test fun `a drawing goes into the text, and a tap opens it again`() {
         start(); openMeetings(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
         shot("30 toolbar")
-        button("رسم").performClick(); shot("31 empty drawing")
+        tool("رسم").performClick(); shot("31 empty drawing")
         val wave = { t: Float -> 40 + 300 * t to 90 + 30 * kotlin.math.sin(t * 25f) }
         sketchLine(*curve(120, wave))
         button("أحمر").performClick(); button("عريض").performClick()

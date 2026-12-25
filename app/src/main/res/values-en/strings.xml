@@ -270,6 +270,8 @@
     <string name="english_size">English text</string>
     <string name="usual_size">Usual size</string>
     <string name="storage">Attachments and storage</string>
+    <string name="whole_size">Everything the app keeps</string>
+    <string name="database_size">Database</string>
     <string name="attachments_size">Attachments on the phone</string>
     <string name="no_files">There are no attachments in your notes</string>
     <string name="no_attachments">None</string>

@@ -71,6 +71,18 @@ def scroll_to(text):
         time.sleep(1)
 
 
+def tool(name):
+    """One of the tools of a note, which are away until they are asked for."""
+    for _ in range(40):
+        items = [t for t, _ in screen()]
+        if any(name in t for t in items):
+            break
+        if any('إظهار شريط الأدوات' in t for t in items):
+            tap('إظهار شريط الأدوات')
+        time.sleep(1)
+    tap(name)
+
+
 def tap_save():
     """The button of the window for shared things, whose title starts with the same word."""
     wait_for('حفظ في نوتاتي')
@@ -122,7 +134,7 @@ def run(apk):
     key('ENTER')
     tap('smokefolder')
     tap('ملاحظة جديدة')
-    tap('إظهار شريط الأدوات')  # it stays from here on
+    tap('إظهار شريط الأدوات')
     time.sleep(2)
     write('smoketest')
     key('ENTER')
@@ -138,7 +150,7 @@ def run(apk):
     tap_at(x1 + 14 * density, y1 + (y2 - y1) / 6)  # English starts from the left, and so does its box
     wait_for('two\none\nafter')  # a finished task goes last
     shot('4-done')
-    tap('التنسيق')
+    tool('التنسيق')
     wait_for('عنوان كبير')
     shot('5-format')
 
@@ -226,7 +238,7 @@ def run(apk):
 
     # Google's scanner. An emulator may not have it, but the app has to get as far as asking for it.
     tap('ملاحظة جديدة')
-    tap('إرفاق')
+    tool('إرفاق')
     tap('مسح مستند')
     time.sleep(8)
     shot('14-scan')
@@ -240,7 +252,7 @@ def run(apk):
 
     # The camera app opens for the note, and its picture comes back to it. Not every emulator has a camera.
     tap('ملاحظة جديدة')
-    tap('إرفاق')
+    tool('إرفاق')
     tap('التقاط صورة')
     time.sleep(5)
     shot('14-camera')
@@ -258,7 +270,7 @@ def run(apk):
     shot('14-taken')
 
     # A voice recording, made and played. The emulator's microphone hears nothing, which makes a file all the same.
-    tap('إرفاق')
+    tool('إرفاق')
     tap('تسجيل صوتي')
     tap('While using the app')
     wait_for('يجري التسجيل')
@@ -289,7 +301,7 @@ def run(apk):
     # In a note of its own, a pen on the drawing goes on with it, where Android would write letters in the note.
     key('BACK')
     tap('ملاحظة جديدة')
-    tap('رسم')
+    tool('رسم')
     wait_for('ممحاة')
     for line in ((200, 700, 850, 1000), (850, 700, 200, 1000)):
         adb('shell', 'input', 'swipe', *map(str, line), '400')

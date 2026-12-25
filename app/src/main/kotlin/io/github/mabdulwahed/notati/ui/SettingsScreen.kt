@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
 import kotlin.math.roundToInt
+import java.io.File
 
 @Composable
 fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> Unit) {
@@ -119,7 +120,15 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
             var freeing by remember { mutableStateOf(false) }
             var choosing by remember { mutableStateOf(false) }
             var previews by remember { mutableLongStateOf(app.previews.size()) }
+            // The database is the text of the notes and of their earlier versions. The whole has the files and the phone's cache as well.
+            val taken by produceState<Pair<Long, Long>?>(null, room, previews) {
+                value = withContext(Dispatchers.IO) { sizeOf(context.dataDir) to sizeOf(context.getDatabasePath("notati.db").parentFile!!) }
+            }
             CardColumn {
+                InfoRow(R.drawable.ic_hard_drive, stringResource(R.string.whole_size), taken?.let { sizeText(context, it.first) }.orEmpty())
+                Line()
+                InfoRow(R.drawable.ic_database, stringResource(R.string.database_size), taken?.let { sizeText(context, it.second) }.orEmpty())
+                Line()
                 if (files.isEmpty()) InfoRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), stringResource(R.string.no_attachments))
                 else MenuRow(R.drawable.ic_paperclip, stringResource(R.string.attachments_size), value = room?.let { roomText(context, it.first) }, leads = true) { app.open(Screen.Files) }
                 if (app.sync.state != SyncState.SIGNED_OUT) {
@@ -240,6 +249,8 @@ private fun LeadRow(icon: Int, text: String, value: String, onClick: () -> Unit)
         Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)
     }
 }
+
+private fun sizeOf(folder: File) = folder.walk().filter { it.isFile }.sumOf { it.length() }
 
 private fun roomText(context: Context, bytes: Long) = if (bytes == 0L) context.getString(R.string.size_none) else sizeText(context, bytes)
 

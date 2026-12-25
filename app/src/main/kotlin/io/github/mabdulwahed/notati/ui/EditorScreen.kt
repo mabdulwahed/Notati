@@ -485,6 +485,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     if (fresh && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
+    /** The tools above the keyboard are away until they are asked for in a note, as they take from the page. */
+    var toolsAway by rememberSaveable { mutableStateOf(true) }
     var panel by remember { mutableStateOf(Panel.NONE) }
     var labels by remember { mutableStateOf(false) }
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
@@ -619,13 +621,13 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     @SuppressLint("ClickableViewAccessibility")
                     val touch = View.OnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) panel = Panel.NONE; false }
                     open.title.setOnTouchListener(touch); open.body.setOnTouchListener(touch)
-                    open.makeRoomBelow(app.prefs.toolsAway)
+                    open.makeRoomBelow(toolsAway)
                 })
             }
-            if (app.prefs.toolsAway && !note.trashed) GlyphButton(
+            if (toolsAway && !note.trashed) GlyphButton(
                 R.drawable.ic_type, stringResource(R.string.tools_back), Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f)),
                 tint = c.text, glyph = 22.dp,
-            ) { app.prefs.putToolsAway(false) }
+            ) { toolsAway = false }
         }
         if (!note.trashed) {
             if (panel == Panel.FORMAT) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }
@@ -637,15 +639,15 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
             )
             if (recorder.noteId == id) { HorizontalDivider(color = c.line); RecordingBar(recorder, open::endRecording) }
-            if (app.prefs.toolsAway) Spacer(Modifier.navigationBarsPadding())
+            if (toolsAway) Spacer(Modifier.navigationBarsPadding())
             else {
                 HorizontalDivider(color = c.line)
-                Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(horizontal = 4.dp), Arrangement.SpaceAround) {
+                Row(Modifier.fillMaxWidth().background(c.page).navigationBarsPadding().padding(4.dp), Arrangement.SpaceAround) {
                     val s = open.state
                     val body = open.body
                     @Composable
                     fun RowScope.Tool(icon: Int, name: Int, on: Boolean = false, tint: Color = c.text, onClick: () -> Unit) =
-                        GlyphButton(icon, stringResource(name), Modifier.weight(1f, fill = false), on, tint = tint, glyph = 22.dp, onClick = onClick)
+                        GlyphButton(icon, stringResource(name), Modifier.weight(1f, fill = false), on, tint = tint, onClick = onClick)
                     Tool(R.drawable.ic_paperclip, R.string.attach, panel == Panel.ATTACH, c.accent) { toggle(Panel.ATTACH) }
                     Tool(R.drawable.ic_signature, R.string.draw) { draw(null) }
                     Tool(R.drawable.ic_list_checks, R.string.tasks, s.list == ListKind.TASKS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.TASKS, a, b) } }
@@ -654,7 +656,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     Tool(R.drawable.ic_heading, R.string.heading, s.heading > 0) { body.start(); body.change { d, a, b -> d.setHeading(if (s.heading > 0) 0 else 2, a, b) } }
                     Tool(R.drawable.ic_list, R.string.bullets, s.list == ListKind.BULLETS) { body.start(); body.change { d, a, b -> d.toggleList(ListKind.BULLETS, a, b) } }
                     Tool(R.drawable.ic_type, R.string.format, panel == Panel.FORMAT) { body.start(); toggle(Panel.FORMAT) }
-                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); app.prefs.putToolsAway(true) }
+                    Tool(R.drawable.ic_chevron_down, R.string.tools_away, tint = c.muted) { if (panel != Panel.NONE) toggle(panel); toolsAway = true }
                 }
             }
         }

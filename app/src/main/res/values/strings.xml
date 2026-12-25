@@ -286,6 +286,8 @@
     <string name="english_sample" translatable="false">This is how English notes look</string>
     <string name="usual_size">الحجم المعتاد</string>
     <string name="storage">المرفقات والتخزين</string>
+    <string name="whole_size">كل ما يحفظه التطبيق</string>
+    <string name="database_size">قاعدة البيانات</string>
     <string name="attachments_size">المرفقات على الهاتف</string>
     <string name="no_files">لا توجد مرفقات في ملاحظاتك</string>
     <string name="no_attachments">لا توجد</string>
