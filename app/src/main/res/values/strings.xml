@@ -156,7 +156,8 @@
     </plurals>
     <string name="attach_scan">مسح مستند</string>
     <string name="scan_name">مستند %1$s</string>
-    <string name="scan_failed">تعذر فتح الماسح. يحتاج خدمات Google واتصالاً بالإنترنت أول مرة.</string>
+    <string name="scan_failed">تعذر فتح الماسح.</string>
+    <string name="scan_away">لم يجهز الماسح بعد. يحتاج خدمات Google واتصالاً بالإنترنت أول مرة، فجرّب بعد قليل.</string>
     <string name="widget_buttons">أزرار سريعة</string>
     <string name="widget_buttons_what">ملاحظة جديدة أو رسم أو تسجيل أو مسح مستند بضغطة.</string>
     <string name="widget_notes">آخر الملاحظات</string>
