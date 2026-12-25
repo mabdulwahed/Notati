@@ -85,6 +85,7 @@ class ShareActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val state = remember { AppState(this, app.store, app.prefs, app.previews, app.pdfs, app.sync, app.lock, scope, listOf(Screen.Home)) }
             NotatiTheme(app.prefs.dark ?: isSystemInDarkTheme(), app.prefs.text) {
+                if (app.store.unopened) LaunchedEffect(Unit) { say(getString(R.string.share_failed)); finish() }
                 if (app.store.loaded) ShareSheet(state, shared, {
                     val link = linksOf(Doc().replace(0, 0, shared.text).doc).firstOrNull()
                     if (shared.title.isNotEmpty() || shared.files.isNotEmpty() || link == null) withContext(Dispatchers.IO) { titleFor(shared, referrer) }

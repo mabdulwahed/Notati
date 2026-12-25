@@ -3,6 +3,7 @@ package io.github.mabdulwahed.notati.data
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import io.github.mabdulwahed.notati.ui.readPicture
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -67,6 +68,9 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     /** Writes a change of notes, folders or labels, all of it or nothing. */
     private fun keep(work: () -> Unit) = write { try { database.runInTransaction(work) } catch (e: Exception) { unsaved = true; throw e } }
 
+    /** Another try for what could not be written, as the phone may have room again. */
+    suspend fun retry() { if (unsaved) try { secure() } catch (e: SQLiteException) { Log.i("Store", "still not saved", e) } }
+
     /** Returns once everything is in the database, after another try for what failed before. Fails if that can't be written either. */
     suspend fun secure() {
         written()
@@ -90,19 +94,32 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         get() = emptiedMark.exists()
         set(to) { if (to) emptiedMark.createNewFile() else emptiedMark.delete() }
 
+    /** The database could not be opened, so nothing can be shown. */
+    var unopened by mutableStateOf(false)
+        private set
+    /** Whether some notes could not be read. They are left as they are. */
+    var unread by mutableStateOf(false)
+    private var first: () -> List<Note> = { emptyList() }
+
     /** `first` makes the notes of an app that was never opened before. */
-    fun load(first: () -> List<Note>) = write {
+    fun load(first: () -> List<Note>): Deferred<Unit> { this.first = first; return load() }
+
+    fun load() = write(report = false) { try { read() } catch (e: Exception) { main { unopened = true }; throw e } }
+
+    private fun read() {
         val fresh = !File(folder, "opened").exists()
         if (fresh) {
             records.put(first())
             File(folder, "opened").createNewFile()
         }
         // Read one by one, because Android hands over at most 2 MB of a query at a time, and one long note can fill much of that.
-        val (n, f, l) = Triple(records.noteIds().mapNotNull { records.note(it) }, records.folders(), records.labels())
+        val ids = records.noteIds()
+        val read = ids.map { id -> runCatching { records.note(id) }.onFailure { Log.e("Store", "a note can't be read", it) } }
+        val (n, f, l) = Triple(read.mapNotNull { it.getOrNull() }, records.folders(), records.labels())
         val g = records.gone().toSet()
-        if (!fresh && n.isEmpty() && f.isEmpty() && l.isEmpty() && g.isEmpty()) emptied = true
+        if (!fresh && ids.isEmpty() && f.isEmpty() && l.isEmpty() && g.isEmpty()) emptied = true
         main {
-            notes = n; folders = f; labels = l; gone = g; loaded = true
+            notes = n; folders = f; labels = l; gone = g; unopened = false; unread = read.any { it.isFailure }; loaded = true
             val limit = Instant.now().minus(Duration.ofDays(TRASH_DAYS))
             deleteForever(n.filter { it.trashed && it.trashedAt != null && runCatching { Instant.parse(it.trashedAt) }.getOrNull()?.isBefore(limit) == true })
         }
@@ -161,21 +178,21 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
      */
     private val keptAt = HashMap<String, String>() // when, as `at` is when the text was written
     private fun keepOld(next: Note) {
-        val old = records.note(next.id) ?: return
+        val old = runCatching { records.note(next.id) }.getOrNull() ?: return
         if (old.title == next.title && old.body == next.body) return
-        val last = records.versions(next.id).firstOrNull()
+        val last = records.lastVersionAt(next.id)
         val removed = old.text.length - next.text.length
         fun minutes(from: String) = runCatching { Duration.between(Instant.parse(from), Instant.parse(next.updatedAt)).toMinutes() }.getOrDefault(Long.MAX_VALUE)
-        if (last == null || minutes(old.updatedAt) >= 2 || minutes(keptAt[next.id] ?: last.at) >= 10 || (removed > 20 && removed > old.text.length * .3)) { keepVersion(old); keptAt[next.id] = next.updatedAt }
+        if (last == null || minutes(old.updatedAt) >= 2 || minutes(keptAt[next.id] ?: last) >= 10 || (removed > 20 && removed > old.text.length * .3)) { keepVersion(old); keptAt[next.id] = next.updatedAt }
     }
 
     /** Puts a note's text in its history unless it is there already. Returns whether it was added. */
     internal fun keepVersion(note: Note): Boolean {
         if (note.title.isBlank() && note.text.isBlank()) return false
-        val all = records.versions(note.id)
-        if (all.any { it.title == note.title && it.body == note.body }) return false
+        if (records.hasVersion(note.id, note.title, note.body)) return false
+        val all = records.versionIds(note.id)
         records.add(Version(noteId = note.id, at = note.updatedAt, title = note.title, body = note.body, text = note.text))
-        records.deleteVersions(all.drop(MAX_VERSIONS - 1).map { it.id })
+        records.deleteVersions(all.drop(MAX_VERSIONS - 1))
         return true
     }
 

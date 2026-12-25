@@ -49,6 +49,56 @@ class StoreTest {
         assertEquals(setOf("n"), store(home).gone)
     }
 
+    @Test fun `a very long note is opened again, with its earlier versions`() {
+        val home = folder.newFolder()
+        val store = store(home)
+        val long = "ملاحظة طويلة ".repeat(60_000)
+        store.save(listOf(Note("long", "طويلة", "<p>$long</p>", long), Note("n", "قصيرة"))); store.settle()
+        val again = store(home)
+        assertTrue(again.loaded); assertFalse(again.unread)
+        assertEquals(long, again.note("long")!!.text); assertEquals("<p>$long</p>", again.note("long")!!.body)
+        again.save(again.note("long")!!.copy(body = "<p>x</p>", text = "x")); again.settle()
+        again.save(again.note("long")!!.copy(body = "<p>xy</p>", text = "xy")); again.settle()
+        assertFalse(again.failed)
+        assertEquals(long, runBlocking { again.versions("long").await() }.last().text)
+        assertEquals("xy", store(home).note("long")!!.text)
+    }
+
+    private fun sql(home: File, vararg lines: String) = android.database.sqlite.SQLiteDatabase.openDatabase(File(home, "db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db -> lines.forEach(db::execSQL) }
+
+    @Test fun `one note that can't be read keeps the others from nobody`() {
+        val home = folder.newFolder()
+        store(home).run { save(listOf(Note("a", "one"), Note("b", "two"))); settle() }
+        sql(home, "UPDATE notes SET attachments = 'x' WHERE id = 'a'")
+        val again = store(home)
+        assertTrue(again.loaded && again.unread); assertEquals(listOf("b"), again.notes.map { it.id })
+        again.save(Note("a", "from OneDrive")); again.settle()
+        assertEquals(setOf("from OneDrive", "two"), store(home).notes.map { it.title }.toSet())
+    }
+
+    @Test fun `a database that can't be opened is told of, and tried again`() {
+        val home = folder.newFolder()
+        store(home).run { save(Note("a", "one")); settle() }
+        sql(home, "PRAGMA user_version = 99")
+        val again = store(home)
+        assertTrue(again.unopened); assertFalse(again.loaded)
+        sql(home, "PRAGMA user_version = 2")
+        again.load(); again.settle()
+        assertTrue(again.loaded); assertFalse(again.unopened); assertEquals("one", again.note("a")!!.title)
+    }
+
+    @Test fun `what a full phone did not store is stored once there is room`() {
+        val home = folder.newFolder()
+        val store = store(home)
+        sql(home, "CREATE TRIGGER full BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'full'); END")
+        store.save(Note("a", "one")); store.settle(); assertTrue(store.failed)
+        runBlocking { store.retry() }
+        assertEquals(emptyList<Note>(), store(home).notes)
+        sql(home, "DROP TRIGGER full")
+        runBlocking { store.retry() }
+        assertEquals("one", store(home).note("a")?.title)
+    }
+
     private val backup = """{"app":"notati","format":1,"notes":[
         {"id":"a","title":"أولى","body":"<p dir=\"auto\">نص</p>","text":"نص","folderId":"f","pinned":true,"quick":true,"later":[1],"labels":["l"],"attachments":[{"id":"f1","name":"a/b.pdf","type":"file","mime":"application/pdf","size":3,"driveItemId":"x"}],"createdAt":"2026-12-23T10:00:00.000Z","updatedAt":"2026-12-24T10:00:00.000Z"},
         {"id":"b","title":"","body":"","text":"","attachments":[]}],
