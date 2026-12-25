@@ -246,10 +246,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     open.makeRoomBelow(toolsAway)
                 })
             }
-            if (toolsAway && !note.trashed && open.cell == null) GlyphButton(
-                R.drawable.ic_type, stringResource(R.string.tools_back), Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f)),
-                tint = c.text, glyph = 22.dp,
-            ) { toolsAway = false }
+            if (toolsAway && !note.trashed && open.cell == null) Row(Modifier.align(Alignment.BottomEnd).padding(12.dp), Arrangement.spacedBy(10.dp)) {
+                val floating = Modifier.clip(RoundedCornerShape(14.dp)).background(c.card).background(c.muted.copy(alpha = .2f))
+                GlyphButton(R.drawable.ic_paperclip, stringResource(R.string.attach), floating, panel == Panel.ATTACH, tint = c.accent, glyph = 22.dp) {
+                    // The page may only be read, so closing does not bring the keyboard.
+                    if (panel == Panel.ATTACH) panel = Panel.NONE else toggle(Panel.ATTACH)
+                }
+                GlyphButton(R.drawable.ic_type, stringResource(R.string.tools_back), floating, tint = c.text, glyph = 22.dp) { toolsAway = false }
+            }
         }
         if (!note.trashed) {
             if (panel == Panel.FORMAT && open.cell == null) FormatPanel(open, { link = true }) { toggle(Panel.FORMAT) }

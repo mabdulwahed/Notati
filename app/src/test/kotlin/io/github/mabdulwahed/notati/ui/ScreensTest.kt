@@ -170,14 +170,19 @@ class ScreensTest {
     @Test fun `the tools of a note are away each time it is opened`() {
         val note = pictured(); start(); openMeetings(); rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
         shot("tools-away")
-        rule.onAllNodesWithContentDescription("إرفاق").assertCountEquals(0)
+        rule.onAllNodesWithContentDescription("عريض").assertCountEquals(0)
+        button("إرفاق").assertHeightIsAtLeast(48.dp).performClick(); rule.waitForIdle(); shot("attach-floating")
+        rule.onNodeWithText("تسجيل").assertExists()
+        rule.onAllNodesWithContentDescription("عريض").assertCountEquals(0)
+        button("إرفاق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("تسجيل").assertDoesNotExist()
         button("إظهار شريط الأدوات").assertHeightIsAtLeast(48.dp).performClick(); rule.waitForIdle(); shot("tools")
         button("إرفاق").assertHeightIsAtLeast(48.dp)
         button("إخفاء شريط الأدوات").performClick(); rule.waitForIdle()
         button("إظهار شريط الأدوات").performClick(); rule.waitForIdle()
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
         rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
-        rule.onAllNodesWithContentDescription("إرفاق").assertCountEquals(0)
+        rule.onAllNodesWithContentDescription("عريض").assertCountEquals(0)
     }
 
     @Test fun `a link shows the picture, title and site of its page`() {
