@@ -229,7 +229,7 @@
     <string name="delete_forever">حذف نهائي</string>
     <string name="delete_forever_confirm">حذف نهائي؟ لا يمكن التراجع عنه.</string>
     <string name="done_archive">أُرشفت %1$s</string>
-    <string name="done_unarchive">أُعيدت من الأرشيف %1$s</string>
+    <string name="done_unarchive">أُعيدت %1$s</string>
     <string name="done_trash">حُذفت %1$s</string>
     <string name="done_restore">استُعيدت %1$s</string>
     <string name="done_move">نُقلت %1$s</string>

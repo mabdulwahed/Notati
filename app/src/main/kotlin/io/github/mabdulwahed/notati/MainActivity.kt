@@ -171,7 +171,7 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
         }
         // Beside the round button where there is one, and over the tools of a note.
         val besides = when (app.stack.last()) { Screen.Home, is Screen.Notes -> 92.dp; is Screen.Editor -> 72.dp; else -> 18.dp }
-        SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomStart).navigationBarsPadding().imePadding().padding(start = 18.dp, end = besides, bottom = if (app.stack.last() is Screen.Editor) 64.dp else 22.dp)) { Said(it, app.sayIcon) }
+        SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().imePadding().padding(start = 18.dp, end = besides, bottom = if (app.stack.last() is Screen.Editor) 64.dp else 22.dp)) { Said(it, app.sayIcon) }
     }
 }
 

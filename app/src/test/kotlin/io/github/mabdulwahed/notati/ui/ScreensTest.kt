@@ -474,7 +474,7 @@ class ScreensTest {
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
         row("أسئلة لاجتماع الأحد").performTouchInput { longClick() }; rule.waitForIdle()
         button("Archive").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("Archived 1 note").assertExists()
+        rule.onNodeWithText("Archived").assertExists()
         shot("en-archived")
     }
 

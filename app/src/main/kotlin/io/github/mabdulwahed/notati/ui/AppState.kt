@@ -296,7 +296,7 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
 
     private fun change(notes: List<Note>, done: Int?, icon: Int? = null, how: (Note) -> Note) {
         store.save(notes.map(how))
-        if (done != null) say(context.getString(done, countText(notes.size)), icon) {
+        if (done != null) say(context.getString(done, if (notes.size == 1) "" else "${notes.size}").trim(), icon) {
             // Only what was done is undone, not what was written since.
             store.save(notes.mapNotNull { old ->
                 store.note(old.id)?.copy(folderId = old.folderId, pinned = old.pinned, archived = old.archived, trashed = old.trashed, trashedAt = old.trashedAt)?.let { if (it.body == old.body && it.title == old.title) it.copy(updatedAt = old.updatedAt) else it }

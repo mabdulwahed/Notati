@@ -122,11 +122,11 @@ fun Said(data: SnackbarData, icon: Int?) {
     val c = LocalColors.current
     val shape = RoundedCornerShape(28.dp)
     Row(
-        Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 56.dp).shadow(8.dp, shape).background(c.card, shape).background(c.muted.copy(alpha = .2f), shape).padding(start = 18.dp, end = 4.dp),
+        Modifier.widthIn(max = 440.dp).heightIn(min = 56.dp).shadow(8.dp, shape).background(c.card, shape).background(c.muted.copy(alpha = .2f), shape).padding(start = 18.dp, end = if (data.visuals.actionLabel == null) 18.dp else 4.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         if (icon != null) Glyph(icon, null, c.muted, 20.dp)
-        Text(data.visuals.message, Modifier.weight(1f).padding(vertical = 8.dp), c.text, fontSize = 16.sp)
+        Text(data.visuals.message, Modifier.weight(1f, fill = false).padding(vertical = 8.dp), c.text, fontSize = 16.sp)
         data.visuals.actionLabel?.let { undo ->
             Row(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (c.dark) c.accent.copy(alpha = .15f) else c.card).clickable(role = Role.Button) { data.performAction() }.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_undo_2, null, c.accent, 18.dp)
