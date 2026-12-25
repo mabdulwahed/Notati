@@ -48,6 +48,7 @@
     <string name="mic_denied">Allow Notati to use the microphone in the phone settings</string>
     <string name="play">Play</string>
     <string name="play_position">Playback position</string>
+    <string name="file_adding">Adding the file to the note…</string>
     <string name="attach_failed">Could not attach the file</string>
     <string name="no_app">No app can open this file</string>
     <string name="file_missing">The file of this attachment is not on the phone</string>

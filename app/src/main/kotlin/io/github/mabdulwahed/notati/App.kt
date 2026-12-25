@@ -13,6 +13,7 @@ import androidx.core.content.edit
 import androidx.room.Room
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.NotesDatabase
+import io.github.mabdulwahed.notati.data.Incoming
 import io.github.mabdulwahed.notati.data.LinkTitles
 import io.github.mabdulwahed.notati.data.Loaded
 import io.github.mabdulwahed.notati.data.PdfTexts
@@ -56,6 +57,7 @@ class App : Application() {
             if (on) startForegroundService(Intent(this, RecordingService::class.java)) else RecordingService.end()
         }
     }
+    val incoming by lazy { Incoming(store, MainScope()) }
     val player by lazy { Player(this) }
     /** Reads the pages of a PDF. Tests put another in its place. */
     internal var readPdf: (File) -> List<String> = ::textOf

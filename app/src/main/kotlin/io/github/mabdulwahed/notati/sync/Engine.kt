@@ -47,6 +47,14 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
 
     suspend fun run(largeToo: Boolean, onProgress: (String?) -> Unit = {}): Result {
         var again = false
+        // What is known of OneDrive must not be trusted more than what is on the phone.
+        if (store.emptied) { io { database.clearAllTables() }; store.emptied = false }
+        store.secure()
+        val told = store.gone
+        // Notes that are missing here though nobody deleted them come back from there.
+        val missing = io { marks.notes() }.filter { store.note(it.id) == null && it.id !in store.gone }
+        if (missing.isNotEmpty()) io { marks.dropMeta("link"); missing.forEach { marks.dropNote(it.id) } }
+
         // 1. What is new there
         val link = io { marks.meta("link") }
         var whole = link == null
@@ -66,16 +74,18 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         val new = items.mapNotNull { item ->
             val id = NOTE.matchEntire(item.name)?.groupValues?.get(1)?.takeIf { item.isFile && !item.deleted } ?: return@mapNotNull null
             val mark = before[id]
-            if (mark != null && (mark.eTag == item.eTag || store.note(id) == null)) null else id to item // else sent from here, or deleted here
+            if (mark?.eTag == item.eTag) null else id to item // else sent from here
         }
         // Read a few at a time, as each waits for its answer, and a new phone reads them all.
         for (some in new.chunked(AT_ONCE)) for ((id, item, there) in coroutineScope { some.map { (id, item) -> async { Triple(id, item, read(item)) } }.awaitAll() }) {
             val note = there.getOrElse {
                 // One that is here as well is sent again in its place. Any other is left as it is.
-                if (store.note(id) != null) io { marks.put(NoteMark(id, item.id, item.eTag, "")) } else broken[item.id] = item.name
+                if (store.note(id) != null) io { marks.put(NoteMark(id, item.id, item.eTag, "")) } else { broken[item.id] = item.name; io { marks.dropNote(id) } }
                 null
             }
-            if (note?.id == id) take(item, note)
+            if (note?.id != id) continue
+            val mark = io { marks.note(id) }
+            if (mark != null && store.note(id) == null) deletedHere(mark, item, note) else take(item, note)
         }
         io { marks.put(Meta("broken", JsonObject(broken.mapValues { JsonPrimitive(it.value) }).toString())) }
         // After the notes, as most of these files went because their note let go of them.
@@ -85,17 +95,30 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         for (list in listOf(Folders(), Labels())) list.sync(whole || gone.isNotEmpty() || items.any { it.name == list.name + ".json" })
 
         // 3. What was deleted here. OneDrive keeps it in its recycle bin for a while.
-        for (mark in io { marks.notes() }) if (store.note(mark.id) == null) { io { drive.remove(mark.itemId); marks.dropNote(mark.id) }; deleted += mark.id }
-        for (mark in io { marks.files() }) if (store.notes.none { n -> n.attachments.any { it.id == mark.id } }) io { drive.remove(mark.itemId); marks.dropFile(mark.id) }
+        var sure = broken.isEmpty() // the files of a note that can't be read look as if no note had them
+        for (mark in io { marks.notes() }) if (store.note(mark.id) == null && mark.id in store.gone) {
+            try { io { drive.remove(mark.itemId, mark.eTag); marks.dropNote(mark.id) }; deleted += mark.id } catch (e: DriveError) {
+                if (e.status != 412) throw e
+                // Changed there since step 1
+                again = true; sure = false
+                try {
+                    val there = io { drive.readAt("notes/${mark.id}.json") }
+                    if (there == null) io { marks.dropNote(mark.id) } else deletedHere(mark, there.first, noteOf(there.second))
+                } catch (e: Unreadable) { Log.w("Engine", "left as it is", e); io { marks.dropNote(mark.id) } }
+            }
+        }
+        if (sure) for (mark in io { marks.files() }) if (store.notes.none { n -> n.attachments.any { it.id == mark.id } }) io { drive.remove(mark.itemId); marks.dropFile(mark.id) }
         removeEmptyFolders()
 
         // 4. The files before the notes that name them
         val waiting = sendFiles(largeToo, onProgress)
 
         // 5. Notes that were changed here
-        val now = hashAll(store.notes)
+        val notes = store.notes
+        store.secure()
+        val now = hashAll(notes)
         val known = io { marks.notes() }.associateBy { it.id }
-        for (note in store.notes) {
+        for (note in notes) {
             val mark = known[note.id]
             if (now[note.id] == mark?.hash || !worthSending(note, mark)) continue
             val path = "notes/${note.id}.json"
@@ -113,6 +136,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             }
         }
         io { marks.put(Meta("link", next)) }
+        store.forgetGone(told - io { marks.notes() }.map { it.id }.toSet())
 
         fetchMissing(largeToo)
         return Result(waiting, again, broken.values.toList())
@@ -162,6 +186,13 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         io { marks.dropFile(mark.id) }
     }
 
+    /** A note that was deleted here for good and has changed there. It goes there too, unless it was brought back or written in since. */
+    private suspend fun deletedHere(mark: NoteMark, item: Item, there: Note) {
+        if (there.trashed || hashOf(there) == mark.hash) return io { marks.put(mark.copy(itemId = item.id, eTag = item.eTag)) }
+        io { marks.dropNote(mark.id) }
+        take(item, there)
+    }
+
     /** Puts a note from OneDrive in the place of the one here, or beside it if both were changed. */
     private suspend fun take(item: Item, there: Note) {
         beforeChange(there.id)
@@ -180,6 +211,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
                 else if (order < 0 && !sameText) store.save(copyOf(there), touch = false)
             }
         }
+        store.secure() // a mark says that the note is here
         io {
             marks.put(NoteMark(there.id, item.id, item.eTag, hash))
             marks.put(there.attachments.mapNotNull { a -> a.driveItemId?.let { FileMark(a.id, it) } })
@@ -285,10 +317,10 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         private fun deletedOf(json: JsonObject?) = (json?.get("deleted") as? JsonObject).orEmpty().mapNotNull { (id, at) -> (at as? JsonPrimitive)?.contentOrNull?.let { id to it } }.toMap()
         private fun entriesOf(json: JsonObject?) = (json?.get("items") as? JsonArray).orEmpty().map { it.jsonObject }.mapNotNull { j -> j.text("id")?.let { Entry(it, j.text("updatedAt").orEmpty(), j) } }
 
-        /** Adds what is no longer in the list since it was last the same on both sides. */
+        /** Adds what was deleted from the list since it was last the same on both sides. */
         private fun deletions(base: Set<String>, deleted: Map<String, String>, at: String): Map<String, String> {
             val ids = list().mapTo(HashSet()) { it.id }
-            return deleted + (base - ids).filter { it !in deleted }.associateWith { at }
+            return deleted + (base - ids).filter { it in store.gone && it !in deleted }.associateWith { at }
         }
 
         private fun merge(a: List<Entry>, b: List<Entry>, deleted: Map<String, String>): List<Entry> {
@@ -319,6 +351,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             }
             val same = there != null && there.second["deleted"] == out["deleted"] && there.second["items"] == out["items"]
             if (!same && !(there == null && merged.isEmpty() && deleted.isEmpty())) io { drive.write("$name.json", out, there?.first?.eTag) }
+            store.secure()
             io {
                 marks.put(Meta("$name.base", merged.joinToString(" ") { it.id })); marks.put(Meta("$name.deleted", out.getValue("deleted").toString())); marks.put(Meta("$name.hash", hash))
             }

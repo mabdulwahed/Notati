@@ -55,7 +55,8 @@ class FakeDrive : Drive {
     override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
     override fun download(id: String, to: File) { to.parentFile!!.mkdirs(); to.writeBytes((files[id] ?: throw DriveError(404, "")).bytes) }
     override fun sizeOf(id: String): Long? { check(); return files[id]?.bytes?.size?.toLong() }
-    override fun remove(id: String) { check(); if (id.startsWith("folder/")) { folders -= id.substringAfter('/'); return }; if (files.remove(id) != null) gone[id] = ++count }
+    var beforeRemove: () -> Unit = {}
+    override fun remove(id: String, eTag: String?) { check(); beforeRemove(); if (eTag != null && files[id].let { it != null && it.eTag != eTag }) throw DriveError(412, "changed"); if (id.startsWith("folder/")) { folders -= id.substringAfter('/'); return }; if (files.remove(id) != null) gone[id] = ++count }
     /** Folders that were made, with their time. A real drive keeps them when their files go. */
     val folders = LinkedHashMap<String, java.time.Instant>()
     override fun emptyFolders(path: String) = folders.filter { (name) -> files.values.none { it.path.startsWith("$path/$name/") } }.map { EmptyFolder("folder/${it.key}", it.key, it.value) }
@@ -94,6 +95,108 @@ class EngineTest {
     }
     private val a = newKey()
     private val b = newKey()
+
+    /** A phone whose notes are in a file, so that the app can be started again. */
+    inner class Disk(private val home: File, val marks: MarksDatabase = Room.inMemoryDatabaseBuilder(context, MarksDatabase::class.java).build()) {
+        val file = File(home, "notes.db")
+        private val db = Room.databaseBuilder(context, NotesDatabase::class.java, file.path).build()
+        val store = Store(db, home, home.name) { android.os.Handler(Looper.getMainLooper()).post(it) }
+        val engine = Engine(store, marks, drive) { "$it (copy)" }
+        init { store.load { emptyList() }; settle() }
+        fun settle() = repeat(3) { runCatching { wait { store.written() } }; shadowOf(Looper.getMainLooper()).idle() }
+        fun sync() { wait { engine.run(true) }; settle() }
+        fun sql(text: String) = db.openHelper.writableDatabase.execSQL(text)
+        fun put(id: String, text: String) { Thread.sleep(3); store.save((store.note(id) ?: Note(id)).copy(title = text, body = "<p>$text</p>", text = text)); settle() }
+        fun titles() = store.notes.map { it.title }.sorted()
+        fun again(): Disk { settle(); db.close(); return Disk(home, marks) }
+        fun damaged(): Disk { settle(); db.close(); File(home, "notes.db-wal").delete(); File(home, "notes.db-shm").delete(); file.writeBytes(ByteArray(file.length().toInt()) { 0x5a }); return Disk(home, marks) }
+    }
+    private val context get() = ApplicationProvider.getApplicationContext<android.app.Application>()
+    private fun there(path: String = "notes/") = drive.files.values.count { it.path.startsWith(path) }
+
+    @Test fun `a damaged database takes nothing from OneDrive, and all comes back from there`() {
+        val one = Disk(folder.newFolder("one"))
+        one.store.save(Folder("f", "Work")); one.store.save(Label("l", "Plan"))
+        one.put(a, "first"); one.put(b, "second")
+        one.store.save(one.store.note(a)!!.let { it.copy(folderId = "f", attachments = listOf(one.store.adopt(File(folder.root, "x").apply { writeText("x") }, "x.pdf", "application/pdf"))) })
+        one.sync()
+        val after = one.damaged()
+        assertEquals(emptyList<String>(), after.titles())
+        after.sync()
+        assertEquals(listOf("first", "second"), after.titles())
+        assertEquals("Work" to "Plan", after.store.folders.single().name to after.store.labels.single().name)
+        assertEquals(2 to 1, there() to there("attachments/"))
+        assertTrue(after.store.fileOf(after.store.note(a)!!.attachments.single()).exists())
+        assertFalse(wait { after.engine.hasNews() })
+        // Deleting works as before.
+        after.store.deleteForever(listOf(after.store.note(a)!!)); after.store.delete(after.store.folders.single()); after.sync()
+        assertEquals(1 to 0, there() to there("attachments/"))
+        assertEquals(listOf("second"), after.again().titles())
+        assertEquals(emptyList<Folder>(), after.store.folders)
+        assertEquals("OneDrive has heard of it", emptySet<String>(), after.store.gone)
+    }
+
+    @Test fun `an old backup opened after the damage does not replace what is newer in OneDrive`() {
+        val one = Disk(folder.newFolder("one"))
+        one.put(a, "old")
+        val zip = File(folder.root, "b.zip"); one.store.saveBackup(zip.outputStream(), one.store.notes, emptyList(), emptyList())
+        one.put(a, "new"); one.put(b, "later"); one.sync()
+        val after = one.damaged()
+        wait { after.store.restoreBackup(zip).await() }; after.settle()
+        assertEquals(listOf("old"), after.titles())
+        after.sync(); after.sync()
+        assertEquals("new", after.store.note(a)!!.title)
+        assertEquals(listOf("later", "new", "old (copy)"), after.titles())
+    }
+
+    @Test fun `one note missing from the database comes back, and one deleted before a restart stays deleted`() {
+        val one = Disk(folder.newFolder("one"))
+        one.put(a, "first"); one.put(b, "second"); one.sync()
+        one.sql("DELETE FROM notes WHERE id = '$a'")
+        val two = one.again(); assertEquals(listOf("second"), two.titles())
+        two.sync(); assertEquals(listOf("first", "second"), two.titles()); assertEquals(2, there())
+        two.store.deleteForever(listOf(two.store.note(b)!!))
+        val three = two.again(); assertTrue(wait { three.engine.hasNews() }); three.sync()
+        assertEquals(listOf("first"), three.titles()); assertEquals(1, there())
+    }
+
+    @Test fun `a full phone takes nothing from OneDrive, and syncing goes on once there is room`() {
+        val one = Disk(folder.newFolder("one"))
+        one.put(a, "first"); one.put(b, "second"); one.sync()
+        val two = Disk(folder.newFolder("two"))
+        two.sql("CREATE TRIGGER full BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'full'); END")
+        assertTrue(runCatching { two.sync() }.isFailure)
+        assertTrue("again", runCatching { two.sync() }.isFailure)
+        val after = two.again(); assertEquals(emptyList<String>(), after.titles())
+        assertTrue(runCatching { after.sync() }.isFailure)
+        assertEquals(2, there())
+        after.sql("DROP TRIGGER full"); after.sync()
+        assertEquals(listOf("first", "second"), after.titles())
+        // Written though it failed at first
+        assertEquals(listOf("first", "second"), after.again().also { it.sync() }.titles()); assertEquals(2, there())
+    }
+
+    @Test fun `deleting for good spares a note that was brought back on another phone`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "first"); one.attach(a, "x.pdf"); one.store.save(one.store.note(a)!!.copy(trashed = true)); one.sync(); two.sync()
+        two.store.save(two.store.note(a)!!.copy(trashed = false)); two.write(a, "written on"); two.sync()
+        one.store.deleteForever(listOf(one.store.note(a)!!)); one.sync()
+        assertEquals("written on", one.store.note(a)?.title); assertEquals(1 to 1, there() to there("attachments/"))
+        // Changed there, but still in the trash
+        one.store.save(one.store.note(a)!!.copy(trashed = true)); one.sync(); two.sync()
+        two.store.save(two.store.note(a)!!.copy(pinned = true)); two.sync()
+        one.store.deleteForever(listOf(one.store.note(a)!!)); one.sync(); two.sync()
+        assertEquals(0 to 0, there() to there("attachments/")); assertNull(one.store.note(a)); assertNull(two.store.note(a))
+    }
+
+    @Test fun `so does one that is brought back there at the same moment`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.write(a, "first"); one.attach(a, "x.pdf"); one.sync(); two.sync()
+        one.store.deleteForever(listOf(one.store.note(a)!!))
+        drive.beforeRemove = { drive.beforeRemove = {}; two.write(a, "changed"); drive.write("notes/$a.json", two.store.note(a)!!.toJson(), null) }
+        assertTrue(one.sync().again); one.sync()
+        assertEquals("changed", one.store.note(a)?.title); assertEquals(1 to 1, there() to there("attachments/"))
+    }
 
     @Test fun `a note there that can't be read stops nothing`() {
         val one = Phone("one"); val two = Phone("two")

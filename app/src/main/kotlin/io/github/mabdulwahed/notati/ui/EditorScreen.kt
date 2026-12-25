@@ -139,6 +139,9 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
 
     val scan = rememberScanner { open.attachScan(it) }
     val recorder = (context.applicationContext as App).recorder
+    val incoming = (context.applicationContext as App).incoming
+    /** A new note that nothing was put in. One that a file is on its way to is not left empty. */
+    fun unused() = if (fresh && !incoming.isFor(id)) app.store.note(id)?.takeIf { it.isEmpty } else null
     val microphone = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
         if (allowed) open.record()
         else {
@@ -150,7 +153,12 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     DisposableEffect(open) {
         val into = { note: String, att: Attachment -> (note == id).also { if (it) open.add(att) } }
         recorder.intoOpenNote = into
-        onDispose { if (recorder.intoOpenNote === into) recorder.intoOpenNote = null }
+        val files = { note: String, files: List<Attachment> -> (note == id).also { if (it) open.take(files) } }
+        incoming.intoOpenNote = files
+        onDispose {
+            if (recorder.intoOpenNote === into) recorder.intoOpenNote = null
+            if (incoming.intoOpenNote === files) incoming.intoOpenNote = null
+        }
     }
 
     DisposableEffect(open) {
@@ -198,14 +206,14 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { (context.applicationContext as App).player.pause(); open.save() }
     DisposableEffect(open) { onDispose { open.close() } }
     // A new note can also be left without its back button, as when a widget asks for another one. While a page lies over it, it stays.
-    DisposableEffect(Unit) { onDispose { if (fresh && me !in app.stack) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) } } }
+    DisposableEffect(Unit) { onDispose { if (me !in app.stack) unused()?.let { app.store.deleteForever(listOf(it)) } } }
     fun leave() {
         storing?.takeIf { it.isActive }?.let { job -> scope.launch { job.join(); leave() }; return } // a drawing that was just finished
         open.endRecording()
         open.save()
         open.keyboard(false)
         app.back(me)
-        if (fresh) app.store.note(id)?.takeIf { it.isEmpty }?.let { app.store.deleteForever(listOf(it)) } ?: app.store.note(id)?.let { if (onlyLink(it) != null) (context.applicationContext as App).titles.want(id) }
+        if (fresh) unused()?.let { app.store.deleteForever(listOf(it)) } ?: app.store.note(id)?.let { if (onlyLink(it) != null) (context.applicationContext as App).titles.want(id) }
     }
     fun toggle(to: Panel) {
         val was = panel

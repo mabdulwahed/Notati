@@ -61,6 +61,35 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         return done
     }
 
+    /** Whether something on the screens is not in the database, because writing it failed. */
+    @Volatile private var unsaved = false
+
+    /** Writes a change of notes, folders or labels, all of it or nothing. */
+    private fun keep(work: () -> Unit) = write { try { database.runInTransaction(work) } catch (e: Exception) { unsaved = true; throw e } }
+
+    /** Returns once everything is in the database, after another try for what failed before. Fails if that can't be written either. */
+    suspend fun secure() {
+        written()
+        if (!unsaved) return
+        val (n, f, l) = Triple(notes, folders, labels)
+        val g = gone.toList()
+        write(report = false) {
+            database.runInTransaction { records.put(n); records.putFolders(f); records.putLabels(l); records.deleteNotes(g); g.forEach { records.deleteFolder(it); records.deleteLabel(it) }; records.putGone(g.map(::Gone)) }
+            unsaved = false
+        }.await()
+    }
+
+    /** The ids of what was deleted here for good, until OneDrive has heard of it. */
+    var gone: Set<String> = emptySet()
+        private set
+    fun forgetGone(ids: Set<String>) { if (ids.isEmpty()) return; gone = gone - ids; write { records.dropGone(ids.toList()) } }
+
+    private val emptiedMark = File(folder, "emptied")
+    /** Whether the database was found empty without anything having been deleted. Android removes a damaged one and starts a new one. */
+    var emptied: Boolean
+        get() = emptiedMark.exists()
+        set(to) { if (to) emptiedMark.createNewFile() else emptiedMark.delete() }
+
     /** `first` makes the notes of an app that was never opened before. */
     fun load(first: () -> List<Note>) = write {
         val fresh = !File(folder, "opened").exists()
@@ -70,8 +99,10 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         }
         // Read one by one, because Android hands over at most 2 MB of a query at a time, and one long note can fill much of that.
         val (n, f, l) = Triple(records.noteIds().mapNotNull { records.note(it) }, records.folders(), records.labels())
+        val g = records.gone().toSet()
+        if (!fresh && n.isEmpty() && f.isEmpty() && l.isEmpty() && g.isEmpty()) emptied = true
         main {
-            notes = n; folders = f; labels = l; loaded = true
+            notes = n; folders = f; labels = l; gone = g; loaded = true
             val limit = Instant.now().minus(Duration.ofDays(TRASH_DAYS))
             deleteForever(n.filter { it.trashed && it.trashedAt != null && runCatching { Instant.parse(it.trashedAt) }.getOrNull()?.isBefore(limit) == true })
         }
@@ -95,7 +126,8 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         val byId = next.associateBy { it.id }
         val known = notes.mapTo(HashSet()) { it.id }
         notes = notes.map { byId[it.id] ?: it } + next.filter { it.id !in known }
-        write { database.runInTransaction { for (note in next) { keepOld(note); records.put(listOf(note)) } } }
+        gone = gone - byId.keys
+        keep { for (note in next) { keepOld(note); records.put(listOf(note)) }; records.dropGone(byId.keys.toList()) }
     }
     fun save(note: Note, touch: Boolean = true) = save(listOf(note), touch)
 
@@ -116,12 +148,11 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         if (list.isEmpty()) return
         val ids = list.map { it.id }
         notes = notes.filter { it.id !in ids }
+        gone = gone + ids
         // Copies of a note share its files.
         val used = notes.flatMapTo(HashSet()) { n -> n.attachments.map { it.id } }
-        write {
-            database.runInTransaction { records.deleteNotes(ids); records.deleteVersionsOf(ids) }
-            for (att in list.flatMap { it.attachments }) if (att.id !in used) fileOf(att).parentFile!!.deleteRecursively()
-        }
+        keep { records.deleteNotes(ids); records.deleteVersionsOf(ids); records.putGone(ids.map(::Gone)) }
+        write { for (att in list.flatMap { it.attachments }) if (att.id !in used) fileOf(att).parentFile!!.deleteRecursively() }
     }
 
     /**
@@ -166,19 +197,20 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         val next = changed.map { it.copy(updatedAt = now()) }
         val ids = next.map { it.id }
         folders = folders.filter { it.id !in ids } + next
-        write { records.putFolders(next) }
+        gone = gone - ids.toSet()
+        keep { records.putFolders(next); records.dropGone(ids) }
     }
 
     /** The lists as they are after syncing. */
     fun replaceFolders(list: List<Folder>) {
-        val gone = folders.map { it.id } - list.map { it.id }.toSet()
+        val away = folders.map { it.id } - list.map { it.id }.toSet()
         folders = list
-        write { database.runInTransaction { gone.forEach(records::deleteFolder); records.putFolders(list) } }
+        keep { away.forEach(records::deleteFolder); records.putFolders(list) }
     }
     fun replaceLabels(list: List<Label>) {
-        val gone = labels.map { it.id } - list.map { it.id }.toSet()
+        val away = labels.map { it.id } - list.map { it.id }.toSet()
         labels = list
-        write { database.runInTransaction { gone.forEach(records::deleteLabel); records.putLabels(list) } }
+        keep { away.forEach(records::deleteLabel); records.putLabels(list) }
     }
 
     /** What is in the folder moves up one level, and from the top to the inbox. */
@@ -186,7 +218,8 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         val up = folder.parentId?.takeIf { id -> folders.any { it.id == id } }
         val inside = folders.filter { it.parentId == folder.id }.map { it.copy(parentId = up) }
         folders = folders.filter { it.id != folder.id }
-        write { records.deleteFolder(folder.id) }
+        gone = gone + folder.id
+        keep { records.deleteFolder(folder.id); records.putGone(listOf(Gone(folder.id))) }
         saveFolders(inside)
         save(notes.filter { it.folderId == folder.id }.map { it.copy(folderId = up) }, touch = false)
     }
@@ -200,12 +233,14 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     fun save(label: Label) {
         val next = label.copy(updatedAt = now())
         labels = labels.filter { it.id != label.id } + next
-        write { records.putLabels(listOf(next)) }
+        gone = gone - label.id
+        keep { records.putLabels(listOf(next)); records.dropGone(listOf(label.id)) }
     }
 
     fun delete(label: Label) {
         labels = labels.filter { it.id != label.id }
-        write { records.deleteLabel(label.id) }
+        gone = gone + label.id
+        keep { records.deleteLabel(label.id); records.putGone(listOf(Gone(label.id))) }
         save(notes.filter { label.id in it.labels }.map { it.copy(labels = it.labels - label.id) }, touch = false)
     }
 
@@ -281,6 +316,8 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     /** Shows what a backup brought. */
     internal fun reload() {
         val (n, f, l) = Triple(records.noteIds().mapNotNull { records.note(it) }, records.folders(), records.labels())
-        main { notes = n; folders = f; labels = l }
+        val back = (n.map { it.id } + f.map { it.id } + l.map { it.id }).toSet()
+        records.dropGone(back.toList())
+        main { notes = n; folders = f; labels = l; gone = gone - back }
     }
 }

@@ -130,6 +130,59 @@ class ScreensTest {
         return note
     }
 
+    /** Picks a file that takes two seconds to copy, for the open note. */
+    private fun pickSlowly(name: String, type: String = "video/mp4") {
+        button("إرفاق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("ملف").performClick(); rule.waitForIdle()
+        val asked = shadowOf(activity).nextStartedActivityForResult.intent
+        val uri = Uri.parse("content://slow/$name")
+        var left = 20
+        shadowOf(app.contentResolver).registerInputStream(uri, object : java.io.InputStream() {
+            override fun read() = -1
+            override fun read(b: ByteArray, o: Int, n: Int): Int { if (left-- <= 0) return -1; Thread.sleep(100); return minOf(n, 1000) }
+        })
+        rule.runOnUiThread { shadowOf(activity).receiveResult(asked, android.app.Activity.RESULT_OK, Intent().setData(uri)) }
+        rule.waitForIdle()
+    }
+    private fun untilHere(id: () -> String) {
+        val until = System.currentTimeMillis() + 8000
+        while (app.incoming.isFor(id()) && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }
+        rule.waitForIdle()
+    }
+
+    @Test fun `a file goes on into its note when the note is closed or its page made anew`() {
+        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        rule.onAllNodes(hasText("كل الملاحظات") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Design review notes").performClick(); rule.waitForIdle()
+        fun files() = app.store.note("en")!!.attachments.size
+        pickSlowly("one.mp4")
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        assertEquals(0, files()); untilHere { "en" }
+        assertEquals(1, files())
+        assertTrue(app.store.fileOf(app.store.note("en")!!.attachments.single()).length() == 20_000L)
+
+        rule.onNodeWithText("Design review notes").performClick(); rule.waitForIdle()
+        pickSlowly("two.mp4")
+        rule.onNodeWithText("يُضاف الملف إلى الملاحظة…").assertExists()
+        rule.runOnUiThread { app.store.rewrite(app.store.note("en")!!.copy(title = "changed there")) }; rule.waitForIdle()
+        untilHere { "en" }
+        rule.onNodeWithText("يُضاف الملف إلى الملاحظة…").assertDoesNotExist()
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        assertEquals(2, files()); assertEquals("changed there", app.store.note("en")!!.title)
+        assertEquals("Spacing, icons and dark mode", app.store.note("en")!!.text)
+    }
+
+    @Test fun `a new note is kept for the file that is on its way to it`() {
+        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        val before = app.store.notes.map { it.id }.toSet()
+        button("ملاحظة جديدة").performClick(); rule.waitForIdle()
+        pickSlowly("new.mp4")
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        val new = app.store.notes.single { it.id !in before }.id
+        untilHere { new }
+        assertEquals(1, app.store.note(new)!!.attachments.size)
+    }
+
     @Test fun `a picture held down has a menu, and can be taken out and brought back`() {
         val note = pictured()
         val file = app.store.fileOf(note.attachments[0])
