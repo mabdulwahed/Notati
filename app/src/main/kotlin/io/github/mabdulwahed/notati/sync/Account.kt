@@ -58,6 +58,9 @@ class Account(private val prefs: SharedPreferences, private val authority: Strin
         return prefs.getString("access", "")!!
     }
 
+    /** OneDrive did not take this token though its hour is not over. The next one asked for is new. */
+    @Synchronized fun refused(token: String) { if (prefs.getString("access", null) == token) prefs.edit { remove("until") } }
+
     /** `id` stays, to know if the next sign-in is to the same account. */
     fun signOut() = prefs.edit { for (key in listOf("refresh", "access", "until", "email")) remove(key) }
 

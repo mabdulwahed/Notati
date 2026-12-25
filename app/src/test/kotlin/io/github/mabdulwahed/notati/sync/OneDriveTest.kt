@@ -85,6 +85,31 @@ class OneDriveTest {
         assertEquals("Bearer a1", asked.last().headers["authorization"])
     }
 
+    @Test fun `a refused token is renewed once`() {
+        signedIn()
+        reply = { a -> when {
+            a.path.startsWith("/oauth") -> Reply(200, """{"access_token":"a2","refresh_token":"r2","expires_in":3600}""")
+            a.headers["authorization"] == "Bearer a1" -> Reply(401, "{}")
+            else -> Reply(200, """{"id":"i","size":5,"file":{}}""")
+        } }
+        assertEquals(5L, drive.sizeOf("i")); assertEquals(3, asked.size); assertTrue(waits.isEmpty())
+        // One that is not taken either is not asked for again and again.
+        asked.clear()
+        reply = { a -> if (a.path.startsWith("/oauth")) Reply(200, """{"access_token":"a3","expires_in":3600}""") else Reply(401, "{}") }
+        assertEquals(401, (runCatching { drive.sizeOf("i") }.exceptionOrNull() as DriveError).status)
+        assertEquals(3, asked.size); assertTrue(account.signedIn)
+    }
+
+    @Test fun `a long wait is left for later`() {
+        signedIn()
+        reply = { Reply(429, "", "Retry-After" to "300") }
+        assertEquals(300L, (runCatching { drive.sizeOf("i") }.exceptionOrNull() as DriveError).wait)
+        assertEquals(1, asked.size); assertTrue(waits.isEmpty())
+        reply = { Reply(503, "", "Retry-After" to "20") }
+        assertEquals(20L, (runCatching { drive.sizeOf("i") }.exceptionOrNull() as DriveError).wait)
+        assertEquals(listOf(20_000L, 20_000L, 20_000L), waits)
+    }
+
     @Test fun `writing says which version it is written over`() {
         signedIn()
         reply = { Reply(412, """{"error":{"code":"x","message":"changed"}}""") }

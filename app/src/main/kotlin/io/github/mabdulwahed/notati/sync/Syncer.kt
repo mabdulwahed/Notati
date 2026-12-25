@@ -1,7 +1,10 @@
 package io.github.mabdulwahed.notati.sync
 
 import android.content.SharedPreferences
+import android.database.sqlite.SQLiteFullException
 import android.net.Uri
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,14 +29,20 @@ interface Network {
 
 enum class SyncState { SIGNED_OUT, SYNCED, SYNCING, OFFLINE, FAILED }
 
+/** What went wrong, as far as the user can do something about it. */
+enum class Trouble { OFFLINE, FULL, BUSY, NOT_ALLOWED, PHONE_FULL, OTHER }
+
 /** Decides when to sync, and says how it stands. Used on the main thread. */
 class Syncer(
     private val account: Account, private val store: Store, private val prefs: SharedPreferences, private val network: Network, private val scope: CoroutineScope,
-    private val wifiOnly: () -> Boolean, private val keepUnder: () -> Long?, private val engine: () -> Engine,
+    private val wifiOnly: () -> Boolean, private val keepUnder: () -> Long?, private val clock: () -> Long = System::currentTimeMillis, private val engine: () -> Engine,
 ) {
     var state by mutableStateOf(if (!account.signedIn) SyncState.SIGNED_OUT else if (network.online) SyncState.SYNCED else SyncState.OFFLINE)
         private set
-    /** Why it failed, in the words of OneDrive. */
+    /** Why it failed, or null if it did not. */
+    var trouble by mutableStateOf<Trouble?>(null)
+        private set
+    /** The words of what failed, for a trouble that has none of its own. */
     var reason by mutableStateOf("")
         private set
     /** Microsoft wants the user to sign in again. */
@@ -62,7 +71,8 @@ class Syncer(
     private val worker by lazy(engine)
     private var job: Job? = null
     private var more = false
-    private val fetching = HashSet<String>()
+    /** Until when OneDrive asked to be left alone. */
+    private var busyUntil = 0L
 
     init {
         // After each round of edits. What syncing itself changes starts no other round, as it leaves nothing to send.
@@ -70,7 +80,9 @@ class Syncer(
             snapshotFlow { Triple(store.notes, store.folders, store.labels) }.drop(1).collectLatest {
                 if (!account.signedIn || !store.loaded) return@collectLatest
                 delay(if (writing) 15_000 else 2_000)
-                if (state != SyncState.SYNCING && hasNews()) sync()
+                // A round that is under way may be past this note.
+                while (job?.isActive == true) job?.join()
+                if (hasNews()) sync()
             }
         }
     }
@@ -96,12 +108,13 @@ class Syncer(
         job?.cancel()
         account.signOut()
         expired = false; prefs.edit { remove("expired") }
-        state = SyncState.SIGNED_OUT; email = ""; reason = ""; waiting = 0; broken = emptyList(); refused = emptyList(); sending = null
+        state = SyncState.SIGNED_OUT; email = ""; reason = ""; trouble = null; busyUntil = 0; waiting = 0; broken = emptyList(); refused = emptyList(); sending = null
     }
 
     fun sync() {
         if (!account.signedIn) return
         if (job?.isActive == true) { more = true; return }
+        if (clock() < busyUntil) return
         job = scope.launch {
             store.awaitLoaded()
             state = SyncState.SYNCING; email = account.email
@@ -111,12 +124,12 @@ class Syncer(
                 var rounds = 0
                 do {
                     more = false
-                    val result = worker.run(!wifiOnly() || !network.metered) { sending = it }
+                    val result = worker.run({ !wifiOnly() || !network.metered }) { sending = it }
                     waiting = result.waiting; broken = result.broken; refused = result.refused
                 } while ((result.again || more) && ++rounds < 4)
                 last = Instant.now().toString(); prefs.edit { putString("last", last) }
                 keepUnder()?.let { worker.freeOld(it, System.currentTimeMillis() - UNUSED) }
-                state = SyncState.SYNCED; reason = ""
+                state = SyncState.SYNCED; reason = ""; trouble = null
             } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } finally { sending = null }
         }
     }
@@ -142,12 +155,27 @@ class Syncer(
         if (e is SignedOut) {
             if (state == SyncState.SIGNED_OUT) return
             expired = true; prefs.edit { putBoolean("expired", true) }
-            state = SyncState.SIGNED_OUT
-        } else if (!account.signedIn) reason = said(e) // signing in did not work
-        else if (!network.online || e is java.net.UnknownHostException || e is java.net.SocketException || e is java.net.SocketTimeoutException || e is javax.net.ssl.SSLException) state = SyncState.OFFLINE
-        else { state = SyncState.FAILED; reason = said(e) }
+            state = SyncState.SIGNED_OUT; trouble = null
+        } else if (!account.signedIn) say(e) // signing in did not work
+        else if (unconnected(e)) { state = SyncState.OFFLINE; trouble = null }
+        else { state = SyncState.FAILED; say(e) }
+        if (e is DriveError && e.wait > 0) {
+            busyUntil = clock() + e.wait * 1000
+            scope.launch { delay(e.wait * 1000); if (clock() >= busyUntil) sync() }
+        }
     }
-    private fun said(e: Exception) = e.message ?: e.javaClass.simpleName
+    private fun unconnected(e: Exception) = !network.online || e is java.net.UnknownHostException || e is java.net.SocketException || e is java.net.SocketTimeoutException || e is javax.net.ssl.SSLException
+    private fun say(e: Exception) {
+        trouble = when {
+            unconnected(e) -> Trouble.OFFLINE
+            e is DriveError && e.status == 507 -> Trouble.FULL
+            e is DriveError && (e.status == 429 || e.status >= 500) -> Trouble.BUSY
+            e is DriveError && (e.status == 401 || e.status == 403) -> Trouble.NOT_ALLOWED
+            e is SQLiteFullException || generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC } -> Trouble.PHONE_FULL
+            else -> Trouble.OTHER
+        }
+        reason = e.message ?: e.javaClass.simpleName
+    }
 
     /** The network is there again. */
     fun connected() { if (state == SyncState.OFFLINE || waiting > 0) sync() }
@@ -177,9 +205,8 @@ class Syncer(
 
     /** Brings a file that is wanted now. `done` hears whether it is here. */
     fun bring(att: Attachment, done: (Boolean) -> Unit) {
-        if (!fetching.add(att.id)) return
         scope.launch {
-            val here = try { worker.fetch(att); true } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "not brought", e); false } finally { fetching -= att.id }
+            val here = try { worker.fetch(att); true } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "not brought", e); false }
             done(here)
         }
     }

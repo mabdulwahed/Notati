@@ -50,14 +50,18 @@ fun Context.uriFor(file: File): Uri = FileProvider.getUriForFile(this, "$package
 fun Context.toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 fun Context.start(intent: Intent) = try { startActivity(intent) } catch (e: ActivityNotFoundException) { toast(R.string.no_app) }
 
+/** The files that a tap waits for. Another tap meanwhile opens nothing twice. */
+private val wanted = HashSet<String>()
+
 /** Does `work` with the file, which may have to come from OneDrive first. */
 fun Context.withFile(store: Store, att: Attachment, work: (File) -> Unit) {
     val file = store.fileOf(att)
     if (file.exists()) { store.used(att); return work(file) }
     val sync = (applicationContext as App).sync
     if (!sync.has(att)) return toast(R.string.file_missing)
+    if (!wanted.add(att.id)) return
     toast(R.string.file_coming)
-    sync.bring(att) { here -> if (!here) toast(R.string.file_not_brought) else if ((this as? Activity)?.isDestroyed != true) work(file) }
+    sync.bring(att) { here -> wanted -= att.id; if (!here) toast(R.string.file_not_brought) else if ((this as? Activity)?.isDestroyed != true) work(file) }
 }
 
 fun Context.shareFile(store: Store, att: Attachment) = withFile(store, att) { file ->

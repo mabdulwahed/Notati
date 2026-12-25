@@ -340,6 +340,12 @@
     <string name="syncing">تجري المزامنة…</string>
     <string name="sync_offline">لا يوجد اتصال. ستُزامن ملاحظاتك عند عودته.</string>
     <string name="sync_failed">تعذرت المزامنة</string>
+    <string name="trouble_offline">لا يوجد اتصال بالإنترنت. حاول مرة أخرى عند عودته.</string>
+    <string name="trouble_full">امتلأت مساحة OneDrive. احذف منها ما لا تحتاجه ثم زامن من جديد. ملاحظاتك محفوظة على الهاتف.</string>
+    <string name="trouble_busy">خدمة OneDrive مشغولة الآن. ستُعاد المحاولة تلقائيًا، وملاحظاتك محفوظة على الهاتف.</string>
+    <string name="trouble_not_allowed">لم يسمح OneDrive بالوصول. سجّل الخروج ثم الدخول من جديد. ملاحظاتك محفوظة على الهاتف.</string>
+    <string name="trouble_phone_full">امتلأت مساحة الهاتف. وفّر مساحة ثم زامن من جديد.</string>
+    <string name="trouble_other">حدث خطأ غير متوقع. ستُعاد المحاولة تلقائيًا.\nالتفاصيل: %1$s</string>
     <string name="sync_sending">يُرفع %1$s</string>
     <string name="sync_last">آخر مزامنة: %1$s</string>
     <string name="wifi_only">الملفات الكبيرة عبر Wi-Fi فقط</string>

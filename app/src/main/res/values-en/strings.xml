@@ -324,6 +324,12 @@
     <string name="syncing">Syncing…</string>
     <string name="sync_offline">No connection. Your notes will sync when it is back.</string>
     <string name="sync_failed">Could not sync</string>
+    <string name="trouble_offline">No internet connection. Try again when it is back.</string>
+    <string name="trouble_full">OneDrive is full. Delete what you don’t need there, then sync again. Your notes are safe on the phone.</string>
+    <string name="trouble_busy">OneDrive is busy right now. The app will try again by itself, and your notes are safe on the phone.</string>
+    <string name="trouble_not_allowed">OneDrive did not allow access. Sign out, then sign in again. Your notes are safe on the phone.</string>
+    <string name="trouble_phone_full">The phone is full. Free some space, then sync again.</string>
+    <string name="trouble_other">Something unexpected went wrong. The app will try again by itself.\nDetails: %1$s</string>
     <string name="sync_sending">Uploading %1$s</string>
     <string name="sync_last">Last sync: %1$s</string>
     <string name="wifi_only">Large files on Wi-Fi only</string>
