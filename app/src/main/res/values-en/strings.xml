@@ -389,7 +389,6 @@
     <string name="note_in">Note · %1$s</string>
 
     <!-- Reminders -->
-    <string name="attach_note">Note</string>
     <string name="reminder">Reminder</string>
     <string name="reminders">Reminders</string>
     <string name="a_reminder">Reminder</string>

@@ -314,7 +314,8 @@ def run(apk):
     # In a note of its own, a pen on the drawing goes on with it, where Android would write letters in the note.
     key('BACK')
     tap('ملاحظة جديدة')
-    tool('رسم')
+    tool('إرفاق')
+    tap('رسم')
     wait_for('ممحاة')
     for line in ((200, 700, 850, 1000), (850, 700, 200, 1000)):
         adb('shell', 'input', 'swipe', *map(str, line), '400')
@@ -382,7 +383,7 @@ def run(apk):
 
     # A table, written in cell after cell
     tap('ملاحظة جديدة')
-    tool('إرفاق')
+    tool('التنسيق')
     tap('جدول')
     wait_for('الخلية التالية')
     write('alpha')

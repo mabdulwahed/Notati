@@ -3,6 +3,7 @@ package io.github.mabdulwahed.notati.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,29 +37,26 @@ import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.text.*
 
+/** Opens over the paperclip in one row. It lies over the page and leaves the keyboard where it is. */
 @Composable
-internal fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onFile: () -> Unit, onRecord: () -> Unit, onDraw: () -> Unit, onTable: () -> Unit, onNote: () -> Unit) {
+internal fun AttachPanel(modifier: Modifier, onCamera: () -> Unit, onPicture: () -> Unit, onFile: () -> Unit, onScan: () -> Unit, onRecord: () -> Unit, onDraw: () -> Unit) {
     val c = LocalColors.current
-    val all = listOf(
-        Triple(R.drawable.ic_image, R.string.attach_picture, onPicture),
-        Triple(R.drawable.ic_camera, R.string.attach_camera, onCamera),
-        Triple(R.drawable.ic_scan_line, R.string.attach_scan, onScan),
-        Triple(R.drawable.ic_file, R.string.attach_file, onFile),
-        Triple(R.drawable.ic_mic, R.string.attach_record, onRecord),
-        Triple(R.drawable.ic_signature, R.string.draw, onDraw),
-        Triple(R.drawable.ic_table, R.string.table, onTable),
-        Triple(R.drawable.ic_notebook_text, R.string.attach_note, onNote),
-    )
-    Column(Modifier.fillMaxWidth().background(c.page).padding(8.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
-        for (row in all.chunked(4)) Row(Modifier.fillMaxWidth()) {
-            for ((icon, name, onClick) in row) Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(4.dp, 8.dp),
+    Surface(modifier.widthIn(max = 480.dp).fillMaxWidth(), RoundedCornerShape(18.dp), c.card, shadowElevation = 6.dp, border = BorderStroke(1.dp, c.line)) {
+        Row(Modifier.padding(4.dp)) {
+            for ((icon, name, onClick) in listOf(
+                Triple(R.drawable.ic_camera, R.string.attach_camera, onCamera),
+                Triple(R.drawable.ic_image, R.string.attach_picture, onPicture),
+                Triple(R.drawable.ic_file, R.string.attach_file, onFile),
+                Triple(R.drawable.ic_scan_line, R.string.attach_scan, onScan),
+                Triple(R.drawable.ic_mic, R.string.attach_record, onRecord),
+                Triple(R.drawable.ic_signature, R.string.draw, onDraw),
+            )) Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(2.dp, 12.dp),
                 Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(56.dp).background(c.card, RoundedCornerShape(16.dp)), Alignment.Center) { Glyph(icon, null, c.accent) }
-                Text(stringResource(name), color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Glyph(icon, null, c.accent)
+                Text(stringResource(name), color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -125,7 +123,7 @@ internal fun TableSheet(open: OpenNote, onClose: () -> Unit) {
 }
 
 @Composable
-internal fun FormatPanel(open: OpenNote, onLink: () -> Unit, onClose: () -> Unit) {
+internal fun FormatPanel(open: OpenNote, onLink: () -> Unit, onTable: () -> Unit, onNote: () -> Unit, onClose: () -> Unit) {
     val c = LocalColors.current
     val s = open.state
     val body = open.body
@@ -148,12 +146,14 @@ internal fun FormatPanel(open: OpenNote, onLink: () -> Unit, onClose: () -> Unit
             Tool(R.drawable.ic_underline, R.string.underline, Style.UNDERLINE in s.styles, onClick = mark(Style.UNDERLINE))
             Tool(R.drawable.ic_strikethrough, R.string.strike, Style.STRIKE in s.styles, onClick = mark(Style.STRIKE))
             Tool(R.drawable.ic_highlighter, R.string.highlight, Style.HIGHLIGHT in s.styles, onClick = mark(Style.HIGHLIGHT))
+            Tool(R.drawable.ic_remove_formatting, R.string.clear_format, false) { body.change { d, a, b -> d.clearFormat(a, b) } }
         }
         Pieces {
             Tool(R.drawable.ic_list, R.string.bullets, s.list == ListKind.BULLETS, onClick = list(ListKind.BULLETS))
             Tool(R.drawable.ic_list_ordered, R.string.numbers, s.list == ListKind.NUMBERS, onClick = list(ListKind.NUMBERS))
             Tool(R.drawable.ic_list_checks, R.string.tasks, s.list == ListKind.TASKS, onClick = list(ListKind.TASKS))
             Tool(R.drawable.ic_list_collapse, R.string.section, s.section) { body.edit { d, a, b -> if (s.section) Edited(d.unsetSection(d.lineAt(a)), a, b) else d.addSection(a, b) } }
+            Tool(R.drawable.ic_table, R.string.table, false, onClick = onTable)
         }
         Pieces {
             Tool(R.drawable.ic_align_right, R.string.align_right, s.align == "right", onClick = align("right"))
@@ -162,11 +162,7 @@ internal fun FormatPanel(open: OpenNote, onLink: () -> Unit, onClose: () -> Unit
             Tool(R.drawable.ic_quote, R.string.quote, s.quote) { body.change { d, a, b -> d.toggleQuote(a, b) } }
             Tool(R.drawable.ic_code, R.string.code, s.code) { body.change { d, a, b -> d.toggleCode(a, b) } }
             Tool(R.drawable.ic_link, R.string.link, s.link != null, onClick = onLink)
-        }
-        Pieces {
-            Tool(R.drawable.ic_undo_2, R.string.undo, false, s.canUndo) { body.undo() }
-            Tool(R.drawable.ic_redo_2, R.string.redo, false, s.canRedo) { body.redo() }
-            Tool(R.drawable.ic_remove_formatting, R.string.clear_format, false) { body.change { d, a, b -> d.clearFormat(a, b) } }
+            Tool(R.drawable.ic_notebook_text, R.string.link_note, false, onClick = onNote)
         }
     }
 }
@@ -176,16 +172,16 @@ private fun Pieces(content: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(LocalColors.current.line), Arrangement.spacedBy(1.dp), content = content)
 
 @Composable
-private fun RowScope.Piece(on: Boolean, onClick: () -> Unit, enabled: Boolean = true, content: @Composable (Color) -> Unit) {
+private fun RowScope.Piece(on: Boolean, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
     val c = LocalColors.current
-    Box(Modifier.weight(1f).fillMaxHeight().background(c.card).background(if (on) c.soft else Color.Transparent).selectable(on, enabled, Role.Button, onClick = onClick), Alignment.Center) {
-        content(if (!enabled) c.muted.copy(alpha = .4f) else if (on) c.accent else c.text)
+    Box(Modifier.weight(1f).fillMaxHeight().background(c.card).background(if (on) c.soft else Color.Transparent).selectable(on, role = Role.Button, onClick = onClick), Alignment.Center) {
+        content(if (on) c.accent else c.text)
     }
 }
 
 @Composable
-private fun RowScope.Tool(icon: Int, name: Int, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
-    Piece(on, onClick, enabled) { Glyph(icon, stringResource(name), it, 22.dp) }
+private fun RowScope.Tool(icon: Int, name: Int, on: Boolean, onClick: () -> Unit) =
+    Piece(on, onClick) { Glyph(icon, stringResource(name), it, 22.dp) }
 
 @Composable
 internal fun LinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () -> Unit) {

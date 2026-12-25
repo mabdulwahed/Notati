@@ -413,7 +413,6 @@
     <string name="note_in">ملاحظة · %1$s</string>
 
     <!-- Reminders -->
-    <string name="attach_note">ملاحظة</string>
     <string name="reminder">تذكير</string>
     <string name="reminders">التذكيرات</string>
     <string name="a_reminder">تذكير</string>

@@ -176,8 +176,14 @@ class ScreensTest {
         rule.onAllNodesWithContentDescription("عريض").assertCountEquals(0)
         button("إرفاق").performClick(); rule.waitForIdle()
         rule.onNodeWithText("تسجيل").assertDoesNotExist()
+        val place = button("إرفاق").getUnclippedBoundsInRoot()
         button("إظهار شريط الأدوات").assertHeightIsAtLeast(48.dp).performClick(); rule.waitForIdle(); shot("tools")
-        button("إرفاق").assertHeightIsAtLeast(48.dp)
+        val inBar = button("إرفاق").assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        assertTrue("the paperclip stays in its corner: $place, $inBar", kotlin.math.abs((place.left - inBar.left).value) <= 8 && kotlin.math.abs((place.top - inBar.top).value) <= 8)
+        button("إرفاق").performClick(); rule.waitForIdle(); shot("attach-bar")
+        button("التنسيق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("تسجيل").assertDoesNotExist()
+        button("التنسيق").performClick(); rule.waitForIdle()
         button("إخفاء شريط الأدوات").performClick(); rule.waitForIdle()
         button("إظهار شريط الأدوات").performClick(); rule.waitForIdle()
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
@@ -409,6 +415,8 @@ class ScreensTest {
         rule.runOnUiThread { body.requestFocus(); body.setSelection(3); body.text.insert(3, "XX") }
         tool("التنسيق").performClick()
         shot("format")
+        button("إزالة التنسيق").assertHeightIsAtLeast(48.dp)
+        rule.onAllNodesWithContentDescription("إعادة").assertCountEquals(1) // at the top only
         rule.onNodeWithText("عنوان فرعي").performClick()
         button("إغلاق").performClick()
         tool("إرفاق").performClick()
@@ -1175,7 +1183,8 @@ class ScreensTest {
     @Test fun `a drawing goes into the text, and a tap opens it again`() {
         start(); openMeetings(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
         shot("30 toolbar")
-        tool("رسم").performClick(); shot("31 empty drawing")
+        tool("إرفاق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("رسم").performClick(); shot("31 empty drawing")
         val wave = { t: Float -> 40 + 300 * t to 90 + 30 * kotlin.math.sin(t * 25f) }
         sketchLine(*curve(120, wave))
         button("أحمر").performClick(); button("عريض").performClick()
@@ -1240,8 +1249,8 @@ class ScreensTest {
         start(); openMeetings()
         row("أفكار العرض الربعي").performClick(); rule.waitForIdle()
         rule.runOnUiThread { editor()!!.run { requestFocus(); setSelection(doc.text.length) } }
-        tool("إرفاق").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("ملاحظة").performClick(); rule.waitForIdle(); shot("link-picker")
+        tool("التنسيق").performClick(); rule.waitForIdle()
+        button("ربط بملاحظة").performClick(); rule.waitForIdle(); shot("link-picker")
         rule.onAllNodes(hasText("أفكار العرض الربعي") and hasClickAction()).assertCountEquals(0)
         button("بحث في الملاحظات").performTextInput("اسئله"); rule.waitForIdle(); shot("link-picker-search")
         rule.onAllNodes(hasText("أسئلة لاجتماع الأحد") and hasClickAction()).onLast().performClick(); rule.waitForIdle()
@@ -1366,8 +1375,9 @@ class ScreensTest {
         start(); openMeetings()
         row("أفكار العرض الربعي").performClick(); rule.waitForIdle()
         rule.runOnUiThread { editor()!!.requestFocus(); editor()!!.setSelection(editor()!!.doc.text.length) }
-        tool("إرفاق").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("جدول").performClick(); rule.waitForIdle()
+        button("إرفاق").performClick(); rule.waitForIdle(); shot("attach-dark")
+        tool("التنسيق").performClick(); rule.waitForIdle(); shot("format-table")
+        button("جدول").assertHeightIsAtLeast(48.dp).performClick(); rule.waitForIdle()
         val cells = cells()!!
         val body = editor()!!
         fun rows() = body.doc.write().html.let(::parseHtml).lines.firstNotNullOf { it.table }.rows
