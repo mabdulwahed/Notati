@@ -414,9 +414,17 @@ def run(apk):
         wait_for('callback', 60)
         shot('16-reminder-rang')
         adb('shell', 'cmd', 'statusbar', 'collapse')
+        print('the reminder rang')
     else:
         print('the clock of this emulator does not move')
-    launch()
+    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/io.github.mabdulwahed.notati.MainActivity')
+    # It comes back to the note, and the first press may only close the keyboard.
+    for _ in range(4):
+        time.sleep(2)
+        if any('ملاحظة جديدة' in t for t, _ in screen()):
+            break
+        key('BACK')
+    wait_for('التذكيرات')
 
     # The lock, with the code of the phone in place of a finger
     adb('shell', 'locksettings', 'set-pin', '1234')
