@@ -224,6 +224,20 @@ def run(apk):
     adb('shell', 'settings', 'put', 'system', 'user_rotation', '0')
     time.sleep(3)
 
+    # Google's scanner. An emulator may not have it, but the app has to get as far as asking for it.
+    tap('ملاحظة جديدة')
+    tap('إرفاق')
+    tap('مسح مستند')
+    time.sleep(8)
+    shot('14-scan')
+    said = [l for l in adb('logcat', '-d').splitlines() if re.search(r' Scan *:|ComponentDiscovery|documentscan', l, re.I)]
+    print('the scanner:', *said[:25], sep='\n', flush=True)
+    assert not any(re.search('NullPointer|Instantiation|NoSuchMethod|InvalidRegistrar|Could not', l) for l in said), 'the scanner is broken in the release build'
+    for _ in range(4):
+        if any('ملاحظة جديدة' in t for t, _ in screen()):
+            break
+        key('BACK')
+
     # The camera app opens for the note, and its picture comes back to it. Not every emulator has a camera.
     tap('ملاحظة جديدة')
     tap('إرفاق')

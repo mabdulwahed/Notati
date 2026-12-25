@@ -150,7 +150,8 @@
     </plurals>
     <string name="attach_scan">Scan a document</string>
     <string name="scan_name">Document %1$s</string>
-    <string name="scan_failed">Could not open the scanner. It needs Google’s services, and the internet the first time.</string>
+    <string name="scan_failed">Could not open the scanner.</string>
+    <string name="scan_away">The scanner is not ready yet. It needs Google’s services, and the internet the first time. Try again shortly.</string>
     <string name="widget_buttons">Quick buttons</string>
     <string name="widget_buttons_what">A new note, a drawing, a recording or a scan with one tap.</string>
     <string name="widget_notes">Recent notes</string>

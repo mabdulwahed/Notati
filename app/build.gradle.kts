@@ -12,7 +12,7 @@ android {
         minSdk = 35 // Android 15
         targetSdk = 37
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "0.4.0"
+        versionName = "0.4.1"
     }
     buildFeatures { compose = true }
     buildTypes {
@@ -21,7 +21,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     testOptions {
