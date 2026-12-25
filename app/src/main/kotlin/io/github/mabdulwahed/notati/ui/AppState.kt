@@ -15,6 +15,9 @@ import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.data.*
 import io.github.mabdulwahed.notati.draw.Tool
 import io.github.mabdulwahed.notati.sync.Syncer
+import io.github.mabdulwahed.notati.text.parseHtml
+import io.github.mabdulwahed.notati.text.toggleTask
+import io.github.mabdulwahed.notati.text.write
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -306,15 +309,36 @@ class AppState(val context: Context, val store: Store, val prefs: Prefs, val pre
         if (done != null) say(context.getString(done, if (notes.size == 1) "" else "${notes.size}").trim(), icon) {
             // Only what was done is undone, not what was written since.
             store.save(notes.mapNotNull { old ->
-                store.note(old.id)?.copy(folderId = old.folderId, pinned = old.pinned, archived = old.archived, trashed = old.trashed, trashedAt = old.trashedAt)?.let { if (it.body == old.body && it.title == old.title) it.copy(updatedAt = old.updatedAt) else it }
+                store.note(old.id)?.copy(folderId = old.folderId, pinned = old.pinned, archived = old.archived, trashed = old.trashed, trashedAt = old.trashedAt, quick = old.quick)?.let { if (it.body == old.body && it.title == old.title) it.copy(updatedAt = old.updatedAt) else it }
             }, touch = false)
         }
     }
 
     fun pin(notes: List<Note>, on: Boolean) = change(notes, null) { it.copy(pinned = on, archived = if (on) false else it.archived) }
     fun color(notes: List<Note>, color: String) = change(notes, null) { it.copy(color = color) }
+    fun quick(notes: List<Note>, on: Boolean) = change(notes, if (on) R.string.done_quick else R.string.done_not_quick, R.drawable.ic_zap) { it.copy(quick = on) }
     fun move(notes: List<Note>, folderId: String?) = change(notes, R.string.done_move, R.drawable.ic_folder_input) { it.copy(folderId = folderId) }
     fun archive(notes: List<Note>, on: Boolean) = change(notes, if (on) R.string.done_archive else R.string.done_unarchive, if (on) R.drawable.ic_archive else R.drawable.ic_archive_restore) { it.copy(archived = on, pinned = if (on) false else it.pinned) }
     fun trash(notes: List<Note>) = change(notes, R.string.done_trash, R.drawable.ic_trash_2) { it.copy(trashed = true, trashedAt = now(), pinned = false) }
     fun restore(notes: List<Note>) = change(notes, R.string.done_restore, R.drawable.ic_undo_2) { it.copy(trashed = false, trashedAt = null) }
+
+    /** Ticks or clears a task from the list of notes. `note` is as it was shown: if it is another by now, its lines may be too. */
+    fun tick(note: Note, task: Task) {
+        val now = store.note(note.id)?.takeIf { it.body == note.body } ?: return
+        val pictures = now.attachments.filter { it.isPicture }.mapTo(HashSet()) { it.id }
+        val new = parseHtml(now.body) { it in pictures }.toggleTask(task.line).write()
+        store.save(now.copy(body = new.html, text = new.text))
+        // It leaves the page of open tasks with its last one, and could be ticked by mistake.
+        if (!task.done) say(context.getString(R.string.done_task), R.drawable.ic_circle_check) {
+            store.note(note.id)?.takeIf { it.body == new.html }?.let { store.save(it.copy(body = now.body, text = now.text, updatedAt = now.updatedAt), touch = false) }
+        }
+    }
+
+    /** Another note with the same in it, but for its reminder. It takes the place of the first on the screen. */
+    fun duplicate(note: Note) {
+        val copy = note.remind(null).copy(id = newKey(), title = if (note.title.isBlank()) "" else context.getString(R.string.copy_title, note.title), pinned = false, archived = false, createdAt = now())
+        store.save(copy)
+        if (stack.last() == Screen.Editor(note.id)) { stack = stack.dropLast(1) + Screen.Editor(copy.id); prefs.openedNote(copy.id) }
+        say(context.getString(R.string.done_copy), R.drawable.ic_copy)
+    }
 }

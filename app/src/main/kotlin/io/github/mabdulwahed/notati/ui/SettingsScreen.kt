@@ -42,7 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mabdulwahed.notati.App
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.shareCrash
 import kotlin.math.roundToInt
 import java.io.File
 
@@ -183,6 +185,8 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 InfoRow(R.drawable.ic_notebook_text, stringResource(R.string.version), remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() })
                 Line()
                 MenuRow(R.drawable.ic_type, stringResource(R.string.font_licences)) { licences = true }
+                val crashes = (context.applicationContext as App).crashes
+                if (remember { crashes.report } != null) { Line(); MenuRow(R.drawable.ic_share, stringResource(R.string.crash_last)) { context.shareCrash(crashes) } }
             }
         }
     }
@@ -217,6 +221,8 @@ private fun AccountCard(app: AppState) {
         }
     }
     Text(syncText(context, sync, app.prefs.wifiOnly), Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), if (sync.reason.isNotEmpty() || sync.expired) c.red else c.muted, fontSize = 14.sp, lineHeight = 21.sp)
+    // What can be done about them is done at OneDrive, where they are found by their names.
+    if (sync.broken.isNotEmpty()) Text(stringResource(R.string.broken_what) + "\n" + sync.broken.take(5).joinToString("\n") { "\u2066$it\u2069" }, Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), c.muted, fontSize = 14.sp, lineHeight = 21.sp)
     if (leaving) Confirm(stringResource(R.string.sign_out_confirm), stringResource(R.string.sign_out_what), stringResource(R.string.sign_out), { leaving = false }, sync::signOut)
 }
 
@@ -288,7 +294,11 @@ fun syncText(context: Context, sync: Syncer, wifiOnly: Boolean): String {
         SyncState.FAILED -> context.getString(R.string.sync_failed) + "\n" + sync.reason
         SyncState.SYNCED -> if (sync.last == null) "" else context.getString(R.string.sync_last, dateText(context, sync.last!!, false))
     }
-    return if (sync.waiting > 0 && wifiOnly && sync.state != SyncState.SIGNED_OUT) now + "\n" + context.resources.getQuantityString(R.plurals.wait_for_wifi, sync.waiting, "${sync.waiting}") else now
+    if (sync.state == SyncState.SIGNED_OUT) return now
+    return listOfNotNull(
+        now, if (sync.waiting > 0 && wifiOnly) context.resources.getQuantityString(R.plurals.wait_for_wifi, sync.waiting, "${sync.waiting}") else null,
+        if (sync.broken.isEmpty()) null else context.resources.getQuantityString(R.plurals.broken_notes, sync.broken.size, "${sync.broken.size}"),
+    ).filter { it.isNotEmpty() }.joinToString("\n")
 }
 
 @Composable

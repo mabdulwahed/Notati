@@ -14,7 +14,6 @@ import io.github.mabdulwahed.notati.data.Store
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import java.io.IOException
 import java.time.Instant
 
@@ -51,6 +50,9 @@ class Syncer(
     /** How many large files wait for Wi-Fi. */
     var waiting by mutableStateOf(0)
         private set
+    /** The files of notes in OneDrive that can't be read, and are left as they are. */
+    var broken by mutableStateOf<List<String>>(emptyList())
+        private set
     /** Whether a note is being written, which can wait a little longer. */
     var writing = false
 
@@ -65,7 +67,7 @@ class Syncer(
             snapshotFlow { Triple(store.notes, store.folders, store.labels) }.drop(1).collectLatest {
                 if (!account.signedIn || !store.loaded) return@collectLatest
                 delay(if (writing) 15_000 else 2_000)
-                if (state != SyncState.SYNCING && worker.hasNews()) sync()
+                if (state != SyncState.SYNCING && hasNews()) sync()
             }
         }
     }
@@ -82,7 +84,7 @@ class Syncer(
                 expired = false; prefs.edit { remove("expired") }
                 email = account.email
                 sync()
-            } catch (e: IOException) { failed(e) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) }
         }
         return true
     }
@@ -91,14 +93,14 @@ class Syncer(
         job?.cancel()
         account.signOut()
         expired = false; prefs.edit { remove("expired") }
-        state = SyncState.SIGNED_OUT; email = ""; reason = ""; waiting = 0; sending = null
+        state = SyncState.SIGNED_OUT; email = ""; reason = ""; waiting = 0; broken = emptyList(); sending = null
     }
 
     fun sync() {
         if (!account.signedIn) return
         if (job?.isActive == true) { more = true; return }
         job = scope.launch {
-            snapshotFlow { store.loaded }.first { it }
+            store.awaitLoaded()
             state = SyncState.SYNCING; email = account.email
             try {
                 // What was sent to another account says nothing about this one.
@@ -107,25 +109,42 @@ class Syncer(
                 do {
                     more = false
                     val result = worker.run(!wifiOnly() || !network.metered) { sending = it }
-                    waiting = result.waiting
+                    waiting = result.waiting; broken = result.broken
                 } while ((result.again || more) && ++rounds < 4)
                 last = Instant.now().toString(); prefs.edit { putString("last", last) }
                 keepUnder()?.let { worker.freeOld(it, System.currentTimeMillis() - UNUSED) }
                 state = SyncState.SYNCED; reason = ""
-            } catch (e: IOException) { failed(e) } finally { sending = null }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } finally { sending = null }
         }
     }
 
-    private fun failed(e: IOException) {
+    /** If it can't be told, syncing will say what is wrong. */
+    private suspend fun hasNews() = try { worker.hasNews() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "news", e); true }
+
+    /**
+     * Brings what is under way to its end, or starts if something here was not sent yet. For when the app is out of view.
+     * With `largeToo` also for files that waited for Wi-Fi. Returns whether there is nothing left to try again.
+     */
+    suspend fun finish(largeToo: Boolean = false): Boolean {
+        if (!account.signedIn) return true
+        store.awaitLoaded()
+        if (job?.isActive != true && (largeToo || state != SyncState.SYNCED || hasNews())) sync()
+        job?.join()
+        return state == SyncState.SYNCED || state == SyncState.SIGNED_OUT
+    }
+
+    /** Not only the network can fail, and nothing that does may close the app. */
+    private fun failed(e: Exception) {
         Log.w("Syncer", "not synced", e)
         if (e is SignedOut) {
             if (state == SyncState.SIGNED_OUT) return
             expired = true; prefs.edit { putBoolean("expired", true) }
             state = SyncState.SIGNED_OUT
-        } else if (!account.signedIn) reason = e.message.orEmpty() // signing in did not work
+        } else if (!account.signedIn) reason = said(e) // signing in did not work
         else if (!network.online || e is java.net.UnknownHostException || e is java.net.SocketException || e is java.net.SocketTimeoutException || e is javax.net.ssl.SSLException) state = SyncState.OFFLINE
-        else { state = SyncState.FAILED; reason = e.message.orEmpty() }
+        else { state = SyncState.FAILED; reason = said(e) }
     }
+    private fun said(e: Exception) = e.message ?: e.javaClass.simpleName
 
     /** The network is there again. */
     fun connected() { if (state == SyncState.OFFLINE || waiting > 0) sync() }
@@ -145,7 +164,7 @@ class Syncer(
                 job?.join()
                 val notes = store.notes
                 worker.free(withContext(Dispatchers.IO) { worker.removable(notes) })
-            } catch (e: IOException) { Log.w("Syncer", "not freed", e); null } finally { freeing = false }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "not freed", e); null } finally { freeing = false }
             done(bytes)
         }
     }
@@ -157,7 +176,7 @@ class Syncer(
     fun bring(att: Attachment, done: (Boolean) -> Unit) {
         if (!fetching.add(att.id)) return
         scope.launch {
-            val here = try { worker.fetch(att); true } catch (e: IOException) { Log.w("Syncer", "not brought", e); false } finally { fetching -= att.id }
+            val here = try { worker.fetch(att); true } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "not brought", e); false } finally { fetching -= att.id }
             done(here)
         }
     }

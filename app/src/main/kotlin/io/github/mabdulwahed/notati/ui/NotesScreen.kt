@@ -8,7 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -91,7 +94,7 @@ fun NotesScreen(app: AppState, place: Place) {
                 }
             }
             val card: @Composable (Note, Shape, Boolean, Modifier) -> Unit = { note, shape, small, modifier ->
-                NoteCard(app, note, note.id in selected, shape, small, modifier, onLong = { selected = selected.toggled(note.id) }) {
+                NoteCard(app, note, note.id in selected, shape, small, modifier, onTask = if (chosen.isEmpty() && !note.trashed) ({ app.tick(note, it) }) else null, onLong = { selected = selected.toggled(note.id) }) {
                     if (chosen.isEmpty()) app.open(Screen.Editor(note.id)) else selected = selected.toggled(note.id)
                 }
             }
@@ -223,6 +226,10 @@ private fun SelectionBar(app: AppState, notes: List<Note>, inTrash: Boolean, onC
             val pinned = notes.all { it.pinned }
             val archived = notes.all { it.archived }
             GlyphButton(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, stringResource(if (pinned) R.string.unpin else R.string.pin)) { app.pin(notes, !pinned); onClose() }
+            // On a narrower phone it is only in the menu of the note.
+            if (LocalConfiguration.current.screenWidthDp >= 380) notes.all { it.quick }.let { on ->
+                GlyphButton(R.drawable.ic_zap, stringResource(if (on) R.string.quick_remove else R.string.quick_add), on = on) { app.quick(notes, !on); onClose() }
+            }
             GlyphButton(R.drawable.ic_palette, stringResource(R.string.note_color)) { color = true }
             GlyphButton(R.drawable.ic_folder_input, stringResource(R.string.move)) { move = true }
             GlyphButton(if (archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, stringResource(if (archived) R.string.do_unarchive else R.string.do_archive)) { app.archive(notes, !archived); onClose() }
@@ -252,7 +259,7 @@ private const val TASKS_SHOWN = 3
 
 /** What a list shows of a note. `words` are those searched for. */
 @Composable
-fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, below: (@Composable () -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, below: (@Composable () -> Unit)? = null, onTask: ((Task) -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -292,8 +299,12 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
             // A text far into a long note is not laid out for one line.
             Text(marked(contents.text.take(300).ifEmpty { if (contents.tasks.isEmpty()) "" else stringResource(R.string.tasks_done, "$done", "${contents.tasks.size}") }, words), Modifier.weight(1f), c.muted, fontSize = sizeOf(contents.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
         }
-        for (task in contents.tasks.take(TASKS_SHOWN)) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(18.dp).then(if (task.done) Modifier.background(c.fill, CircleShape) else Modifier.border(1.5.dp, c.muted, CircleShape)), Alignment.Center) { if (task.done) Glyph(R.drawable.ic_check, null, c.onFill, 12.dp) }
+        for (task in contents.tasks.take(TASKS_SHOWN)) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A finger's touch counts around it too, up to 48dp.
+            val press = if (onTask == null) Modifier else Modifier.toggleable(task.done, remember { MutableInteractionSource() }, null, role = Role.Checkbox) { haptic.performHapticFeedback(HapticFeedbackType.ContextClick); onTask(task) }.semantics { contentDescription = task.text }
+            Box(press.size(26.dp, 34.dp), Alignment.CenterStart) {
+                Box(Modifier.size(18.dp).then(if (task.done) Modifier.background(c.fill, CircleShape) else Modifier.border(1.5.dp, c.muted, CircleShape)), Alignment.Center) { if (task.done) Glyph(R.drawable.ic_check, null, c.onFill, 12.dp) }
+            }
             Text(marked(task.text, words), color = if (task.done) c.muted else c.text, fontSize = sizeOf(task.text, 15), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, textDecoration = if (task.done) TextDecoration.LineThrough else null)
         }
         if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)

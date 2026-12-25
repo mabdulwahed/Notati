@@ -104,6 +104,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     else -> app.reminders.plan()
                 }
                 withTimeoutOrNull(5000) { app.store.written() }
+                if (id != null) app.syncAway()
             }
             pending?.finish()
         }

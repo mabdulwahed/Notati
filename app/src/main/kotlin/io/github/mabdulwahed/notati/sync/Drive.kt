@@ -15,6 +15,10 @@ class EmptyFolder(val id: String, val name: String, val changed: Instant)
 
 class DriveError(val status: Int, message: String) : IOException(message)
 
+/** A file there is not one that this app writes, as when it was cut off or changed by hand. */
+class Unreadable(cause: Exception? = null) : IOException("not readable", cause)
+internal fun jsonOf(text: String): JsonObject = try { Json.parseToJsonElement(text).jsonObject } catch (e: IllegalArgumentException) { throw Unreadable(e) }
+
 /** The app's folder in OneDrive. Every call waits for the network, so none is for the main thread. */
 interface Drive {
     /** What changed since `link` was given, and the link for the next time. Everything without one. */
@@ -52,7 +56,7 @@ class OneDrive(private val account: Account, private val base: String = "https:/
         }
         error("not reached")
     }
-    private fun json(answer: Answer) = Json.parseToJsonElement(answer.text()).jsonObject
+    private fun json(answer: Answer) = jsonOf(answer.text())
     private fun at(path: String) = "/me/drive/special/approot:/" + path.split('/').joinToString("/") { Uri.encode(it) }
     private fun item(json: JsonObject) = Item(json.text("id")!!, json.text("name").orEmpty(), json.text("eTag").orEmpty(), "file" in json, "deleted" in json)
 

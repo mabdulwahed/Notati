@@ -137,7 +137,7 @@ private fun CloudButton(app: AppState) {
     }
     val (icon, name) = when (sync.state) {
         SyncState.SIGNED_OUT -> if (sync.expired) R.drawable.ic_cloud_alert to R.string.sign_in_again else R.drawable.ic_cloud to R.string.sync_is_off
-        SyncState.SYNCED -> R.drawable.ic_cloud_check to R.string.synced
+        SyncState.SYNCED -> if (sync.broken.isEmpty()) R.drawable.ic_cloud_check to R.string.synced else R.drawable.ic_cloud_alert to R.string.synced_but
         SyncState.SYNCING -> R.drawable.ic_cloud_sync to R.string.syncing
         SyncState.OFFLINE -> R.drawable.ic_cloud_off to R.string.sync_offline
         SyncState.FAILED -> R.drawable.ic_cloud_alert to R.string.sync_failed

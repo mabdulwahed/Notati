@@ -12,7 +12,7 @@ android {
         minSdk = 35 // Android 15
         targetSdk = 37
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "0.5.0"
+        versionName = "0.6.0"
     }
     buildFeatures { compose = true }
     buildTypes {

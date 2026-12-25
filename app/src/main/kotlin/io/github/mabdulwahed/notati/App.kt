@@ -33,6 +33,17 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 class App : Application() {
+    val crashes by lazy { Crashes(this) }
+    override fun onCreate() { super.onCreate(); crashes.watch() }
+
+    /** Syncs now, and goes on when the app is out of view. */
+    fun syncAway() {
+        if (sync.state == SyncState.SIGNED_OUT) return
+        sync.sync()
+        SyncJob.schedule(this)
+        if (sync.waiting > 0) SyncJob.schedule(this, large = true)
+    }
+
     private val settings by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     val prefs by lazy { Prefs(settings) }
     /** Reads a page on the web. Tests put another in its place. */

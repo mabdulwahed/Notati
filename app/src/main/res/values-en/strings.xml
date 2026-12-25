@@ -199,7 +199,7 @@
     <string name="empty_folder">No notes in this folder</string>
     <string name="empty_inbox">Notes without a folder appear here</string>
     <string name="empty_all">No notes yet</string>
-    <string name="empty_quick">No notes in quick access</string>
+    <string name="empty_quick">No notes in quick access. Add them from a note’s options</string>
     <string name="empty_todo">No unfinished tasks</string>
     <string name="empty_archive">No archived notes</string>
     <string name="empty_trash">No deleted notes</string>
@@ -221,6 +221,15 @@
     <string name="done_trash">Deleted %1$s</string>
     <string name="done_restore">Restored %1$s</string>
     <string name="done_move">Moved %1$s</string>
+    <string name="quick_add">Add to quick access</string>
+    <string name="quick_remove">Remove from quick access</string>
+    <string name="done_quick">Added %1$s</string>
+    <string name="done_not_quick">Removed %1$s</string>
+    <string name="done_task">Done</string>
+    <string name="note_menu">Note options</string>
+    <string name="copy_note">Make a copy</string>
+    <string name="copy_title">%1$s (copy)</string>
+    <string name="done_copy">This is the copy</string>
     <string name="note_color">Note color</string>
     <string name="color_default">No color</string>
     <string name="color_red">Red</string>
@@ -318,6 +327,17 @@
     <plurals name="wait_for_wifi">
         <item quantity="one">1 large file is waiting for Wi-Fi</item>
         <item quantity="other">%1$s large files are waiting for Wi-Fi</item>
+    </plurals>
+    <string name="synced_but">Synced, except files that can’t be read</string>
+    <string name="broken_what">On the OneDrive website you can restore an earlier version of the file or delete it, in the notes folder of the app’s folder:</string>
+    <string name="crash_title">Notati stopped by an error last time</string>
+    <string name="crash_what">You can share a report that helps to fix it. It has the version, the kind of phone and the place of the error in the code, and nothing from your notes.</string>
+    <string name="crash_share">Share the report</string>
+    <string name="crash_not_now">No, thanks</string>
+    <string name="crash_last">Share the last error report</string>
+    <plurals name="broken_notes">
+        <item quantity="one">One note file in OneDrive can’t be read, and was left as it is.</item>
+        <item quantity="other">%1$s note files in OneDrive can’t be read, and were left as they are.</item>
     </plurals>
 
     <!-- Drawing -->

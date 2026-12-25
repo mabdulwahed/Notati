@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) (application as App).lock.left()
         // After the open note is stored
-        window.decorView.post { (application as App).run { sync.sync(); refreshWidgets() } }
+        window.decorView.post { (application as App).run { syncAway(); refreshWidgets() } }
     }
 
     override fun onStart() { super.onStart(); (application as App).lock.returned() }
@@ -132,6 +132,8 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
         if (note == null) Wish.of(wish)?.let(app::grant) else if (store.note(note) != null) { app.home(); app.open(Screen.Editor(note)) }
         onGranted()
     }
+    var crashed by remember { mutableStateOf(application.crashes.isNew) }
+    if (crashed) CrashQuestion({ application.crashes.tell(); crashed = false }) { context.shareCrash(application.crashes) }
     BackHandler(app.stack.size > 1) { app.back() }
     val pages = rememberSaveableStateHolder()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -181,6 +183,12 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
 }
 
 private fun pageKey(stack: List<Screen>) = "${stack.size}:${stack.last().key}"
+
+@Composable
+private fun CrashQuestion(onClose: () -> Unit, onShare: () -> Unit) = AlertDialog(
+    onClose, { TextButton({ onClose(); onShare() }) { AsOnPage { Text(stringResource(R.string.crash_share)) } } }, dismissButton = { TextButton(onClose) { AsOnPage { Text(stringResource(R.string.crash_not_now)) } } },
+    title = { AsOnPage { Text(stringResource(R.string.crash_title)) } }, text = { AsOnPage { Text(stringResource(R.string.crash_what)) } },
+)
 
 private class Backup(val save: () -> Unit, val open: () -> Unit)
 

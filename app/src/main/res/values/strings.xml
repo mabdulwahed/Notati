@@ -209,7 +209,7 @@
     <string name="empty_folder">لا توجد ملاحظات في هذا المجلد</string>
     <string name="empty_inbox">الملاحظات التي ليس لها مجلد تظهر هنا</string>
     <string name="empty_all">لا توجد ملاحظات بعد</string>
-    <string name="empty_quick">لا توجد ملاحظات في الوصول السريع</string>
+    <string name="empty_quick">لا توجد ملاحظات في الوصول السريع. أضفها من خيارات الملاحظة</string>
     <string name="empty_todo">لا توجد مهام غير مكتملة</string>
     <string name="empty_archive">لا توجد ملاحظات مؤرشفة</string>
     <string name="empty_trash">لا توجد ملاحظات محذوفة</string>
@@ -231,6 +231,15 @@
     <string name="done_trash">حُذفت %1$s</string>
     <string name="done_restore">استُعيدت %1$s</string>
     <string name="done_move">نُقلت %1$s</string>
+    <string name="quick_add">إضافة إلى الوصول السريع</string>
+    <string name="quick_remove">إزالة من الوصول السريع</string>
+    <string name="done_quick">أُضيفت %1$s</string>
+    <string name="done_not_quick">أُزيلت %1$s</string>
+    <string name="done_task">أُنجزت</string>
+    <string name="note_menu">خيارات الملاحظة</string>
+    <string name="copy_note">إنشاء نسخة</string>
+    <string name="copy_title">%1$s (نسخة)</string>
+    <string name="done_copy">هذه هي النسخة</string>
     <string name="note_color">لون الملاحظة</string>
     <string name="color_default">بلا لون</string>
     <string name="color_red">أحمر</string>
@@ -338,6 +347,21 @@
         <item quantity="few">%1$s ملفات كبيرة تنتظر Wi-Fi</item>
         <item quantity="many">%1$s ملفًا كبيرًا ينتظر Wi-Fi</item>
         <item quantity="other">%1$s ملف كبير ينتظر Wi-Fi</item>
+    </plurals>
+    <string name="synced_but">تمت المزامنة إلا ملفات لا يمكن قراءتها</string>
+    <string name="broken_what">يمكنك من موقع OneDrive استعادة إصدار سابق من الملف أو حذفه، في مجلد notes داخل مجلد التطبيق:</string>
+    <string name="crash_title">توقف نوتاتي فجأة في المرة السابقة</string>
+    <string name="crash_what">يمكنك مشاركة تقرير يساعد على إصلاح الخطأ. فيه رقم النسخة ونوع الهاتف وموضع الخطأ في الكود، وليس فيه شيء من ملاحظاتك.</string>
+    <string name="crash_share">مشاركة التقرير</string>
+    <string name="crash_not_now">لا، شكراً</string>
+    <string name="crash_last">مشاركة تقرير آخر توقف</string>
+    <plurals name="broken_notes">
+        <item quantity="zero">تعذّرت قراءة %1$s ملف ملاحظات في OneDrive، فبقيت كما هي.</item>
+        <item quantity="one">تعذّرت قراءة ملف ملاحظة واحد في OneDrive، فبقي كما هو.</item>
+        <item quantity="two">تعذّرت قراءة ملفي ملاحظتين في OneDrive، فبقيا كما هما.</item>
+        <item quantity="few">تعذّرت قراءة %1$s ملفات ملاحظات في OneDrive، فبقيت كما هي.</item>
+        <item quantity="many">تعذّرت قراءة %1$s ملف ملاحظات في OneDrive، فبقيت كما هي.</item>
+        <item quantity="other">تعذّرت قراءة %1$s ملف ملاحظات في OneDrive، فبقيت كما هي.</item>
     </plurals>
 
     <!-- Drawing -->

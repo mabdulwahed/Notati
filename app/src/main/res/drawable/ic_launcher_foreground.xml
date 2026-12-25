@@ -3,13 +3,13 @@
     android:viewportWidth="768" android:viewportHeight="768">
     <!-- The launcher shows the middle 512 of 768 -->
     <group android:translateX="128" android:translateY="128">
-        <path android:strokeColor="#FFC62B" android:strokeWidth="62" android:strokeLineCap="round"
-            android:pathData="M122,260V276C122,358 180,410 256,410S390,358 390,276V244" />
-        <group android:translateX="236" android:translateY="316" android:rotation="24"
-            android:scaleX="1.05" android:scaleY="1.05">
-            <path android:fillColor="#FFFFFF" android:pathData="M0,0L-31,-58V-190Q-31,-212 -9,-212H9Q31,-212 31,-190V-58Z" />
-            <path android:fillColor="#FF8A65" android:pathData="M0,0L-12,-23H12Z" />
-            <path android:fillColor="#FF8A65" android:pathData="M-31,-164V-190Q-31,-212 -9,-212H9Q31,-212 31,-190V-164Z" />
-        </group>
+        <path android:strokeColor="#FFC62B" android:strokeWidth="78"
+            android:pathData="M112,214V262C112,352 174,408 256,408S400,352 400,262V214" />
+        <path android:fillColor="#FF8A65" android:pathData="M73,210V176Q73,150 99,150H125Q151,150 151,176V210Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M73,210H151V232H73Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M361,216L400,126L439,216Z" />
+        <path android:fillColor="#FF8A65" android:pathData="M384,163L400,126L416,163Z"
+            android:strokeColor="#FF8A65" android:strokeWidth="4" android:strokeLineJoin="round" />
+        <path android:fillColor="#FFFFFF" android:pathData="M208,214A48,48 0 1,1 304,214A48,48 0 1,1 208,214Z" />
     </group>
 </vector>

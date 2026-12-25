@@ -8,7 +8,8 @@ import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.withoutAddresses
 import io.github.mabdulwahed.notati.text.wordsOf
 
-data class Task(val done: Boolean, val text: String)
+/** `line` is where it is in the note. */
+data class Task(val done: Boolean, val text: String, val line: Int)
 
 /**
  * What a list says about a note: a title, the text under it, and its tasks. A note with no title shows its first line in that place.
@@ -24,7 +25,7 @@ fun contentsOf(note: Note, words: List<String> = emptyList()): Contents {
     if ("data-type=\"taskItem\"" in note.body) {
         val doc = parseHtml(note.body)
         tasks = doc.lines.indices.filter { doc.startsItem(it) && doc.lines[it].listKind() == ListKind.TASKS }
-            .map { Task(doc.lines[it].item!!.checked == true, doc.textOf(it).trim()) }.filter { it.text.isNotEmpty() }
+            .map { Task(doc.lines[it].item!!.checked == true, doc.textOf(it).trim(), it) }.filter { it.text.isNotEmpty() }
         text = doc.lines.indices.filter { i -> doc.lines[i].path.none { it is Tasks } }.joinToString("\n") { doc.wordsOf(it) }
     }
     val lines = text.replace(ATOM, ' ').replace("\t", " · ").lines().map { it.trim() }.map { if (words.isEmpty()) withoutAddresses(it) else it }.filter { it.isNotEmpty() }

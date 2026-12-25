@@ -3,6 +3,10 @@ package io.github.mabdulwahed.notati.sync
 import android.util.Log
 import io.github.mabdulwahed.notati.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.io.IOException
@@ -21,8 +25,8 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     private val marks get() = database.marks()
     private suspend fun <T> io(work: () -> T): T = withContext(Dispatchers.IO) { work() }
 
-    /** `waiting` files are left for Wi-Fi. `again` asks for another round, as something changed on both sides meanwhile. */
-    class Result(val waiting: Int, val again: Boolean)
+    /** `waiting` files are left for Wi-Fi. `again` asks for another round, as something changed on both sides meanwhile. `broken` are the names of notes there that can't be read. */
+    class Result(val waiting: Int, val again: Boolean, val broken: List<String> = emptyList())
 
     private val hashes = HashMap<String, Pair<Note, String>>()
     private suspend fun hashAll(notes: List<Note>): Map<String, String> {
@@ -57,14 +61,23 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         val listed = items.filter { !it.deleted }.mapTo(HashSet()) { it.id }
         val gone = items.filter { it.deleted }.mapTo(HashSet()) { it.id }
         for (mark in io { marks.notes() }) if (mark.itemId in gone || (whole && mark.itemId !in listed)) lost(mark)
-        for (item in items) {
-            val id = NOTE.matchEntire(item.name)?.groupValues?.get(1)
-            if (id == null || !item.isFile || item.deleted) continue
-            val mark = io { marks.notes() }.find { it.id == id }
-            if (mark != null && (mark.eTag == item.eTag || store.note(id) == null)) continue // sent from here, or deleted here
-            val note = io { try { drive.read(item.id) } catch (e: DriveError) { if (e.status == 404) null else throw e } }?.let(::noteOf) ?: continue
-            if (note.id == id) take(item, note)
+        val broken = brokenBefore().apply { keys -= items.map { it.id }.toSet(); if (whole) keys.retainAll(listed) }
+        val before = io { marks.notes() }.associateBy { it.id }
+        val new = items.mapNotNull { item ->
+            val id = NOTE.matchEntire(item.name)?.groupValues?.get(1)?.takeIf { item.isFile && !item.deleted } ?: return@mapNotNull null
+            val mark = before[id]
+            if (mark != null && (mark.eTag == item.eTag || store.note(id) == null)) null else id to item // else sent from here, or deleted here
         }
+        // Read a few at a time, as each waits for its answer, and a new phone reads them all.
+        for (some in new.chunked(AT_ONCE)) for ((id, item, there) in coroutineScope { some.map { (id, item) -> async { Triple(id, item, read(item)) } }.awaitAll() }) {
+            val note = there.getOrElse {
+                // One that is here as well is sent again in its place. Any other is left as it is.
+                if (store.note(id) != null) io { marks.put(NoteMark(id, item.id, item.eTag, "")) } else broken[item.id] = item.name
+                null
+            }
+            if (note?.id == id) take(item, note)
+        }
+        io { marks.put(Meta("broken", JsonObject(broken.mapValues { JsonPrimitive(it.value) }).toString())) }
         // After the notes, as most of these files went because their note let go of them.
         for (mark in io { marks.files() }) if (mark.itemId in gone || (whole && mark.itemId !in listed)) lost(mark)
 
@@ -93,14 +106,24 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
                 if (e.status != 412 && e.status != 404) throw e
                 // Changed or deleted there since step 1
                 again = true
-                val there = io { drive.readAt(path) }
-                if (there == null) io { marks.dropNote(note.id) } else noteOf(there.second)?.let { take(there.first, it) }
+                try {
+                    val there = io { drive.readAt(path) }
+                    if (there == null) io { marks.dropNote(note.id) } else take(there.first, noteOf(there.second))
+                } catch (e: Unreadable) { Log.w("Engine", "left for the next round", e) }
             }
         }
         io { marks.put(Meta("link", next)) }
 
         fetchMissing(largeToo)
-        return Result(waiting, again)
+        return Result(waiting, again, broken.values.toList())
+    }
+
+    /** The notes there that could not be read when they last changed, by the ids of their files. */
+    private suspend fun brokenBefore(): MutableMap<String, String> = io { marks.meta("broken") }?.let { jsonOf(it) }.orEmpty().mapValuesTo(HashMap()) { it.value.jsonPrimitive.content }
+
+    /** A failure is that the file is no note. It is null if it is gone. */
+    private suspend fun read(item: Item): kotlin.Result<Note?> = io {
+        try { kotlin.Result.success(noteOf(drive.read(item.id))) } catch (e: DriveError) { if (e.status == 404) kotlin.Result.success(null) else throw e } catch (e: Unreadable) { Log.w("Engine", "not a note: ${item.name}", e); kotlin.Result.failure(e) }
     }
 
     /**
@@ -142,7 +165,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     /** Puts a note from OneDrive in the place of the one here, or beside it if both were changed. */
     private suspend fun take(item: Item, there: Note) {
         beforeChange(there.id)
-        val mark = io { marks.notes() }.find { it.id == there.id }
+        val mark = io { marks.note(there.id) }
         // From here to the marks nothing is waited for, so no edit comes in between.
         val here = store.note(there.id)
         if (here == null && mark != null) return // deleted here meanwhile
@@ -206,9 +229,10 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
 
     /** Files other phones added, or those of before this app was installed. Large ones are read when they are opened. */
     private suspend fun fetchMissing(largeToo: Boolean) {
-        for (att in store.notes.filter { !it.trashed }.flatMap { it.attachments }.distinctBy { it.id }) {
-            if (att.driveItemId == null || att.isLarge || (!largeToo && !att.isPicture) || att.driveItemId in notThere) continue
-            if (!io { store.fileOf(att).exists() || store.isFreed(att) }) try { fetch(att) } catch (e: DriveError) { if (e.status == 404) notThere += att.driveItemId!!; Log.w("Engine", "not fetched", e) }
+        val wanted = store.notes.filter { !it.trashed }.flatMap { it.attachments }.distinctBy { it.id }.filter { att -> att.driveItemId != null && !att.isLarge && (largeToo || att.isPicture) && att.driveItemId !in notThere }
+        val missing = io { wanted.filter { !store.fileOf(it).exists() && !store.isFreed(it) } }
+        for (some in missing.chunked(AT_ONCE)) coroutineScope {
+            for (att in some) launch { try { fetch(att) } catch (e: DriveError) { if (e.status == 404) notThere += att.driveItemId!!; Log.w("Engine", "not fetched", e) } }
         }
     }
 
@@ -245,7 +269,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
         io { database.clearAllTables() }
     }
 
-    private fun noteOf(json: JsonObject) = runCatching { Note.of(json) }.onFailure { Log.w("Engine", "not a note", it) }.getOrNull()
+    private fun noteOf(json: JsonObject) = try { Note.of(json) } catch (e: IllegalArgumentException) { throw Unreadable(e) } catch (e: NoSuchElementException) { throw Unreadable(e) }
     private fun timeOf(note: Note) = runCatching { Instant.parse(note.updatedAt) }.getOrDefault(Instant.EPOCH)
 
     // ---- Folders and labels ----
@@ -278,7 +302,8 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
             if (!changedThere && sent == hash()) return
             val base = io { marks.meta("$name.base") }?.split(' ')?.filterTo(HashSet()) { it.isNotEmpty() }.orEmpty()
             val before = io { marks.meta("$name.deleted") }?.let { deletedOf(buildJsonObject { put("deleted", Json.parseToJsonElement(it)) }) }.orEmpty()
-            val there = io { drive.readAt("$name.json") }
+            // One that can't be read is written anew from what is here.
+            val there = io { try { drive.readAt("$name.json") } catch (e: Unreadable) { Log.w("Engine", name, e); null } }
             val now = now()
             val theirs = deletedOf(there?.second)
             fun joined(a: Map<String, String>, b: Map<String, String>) = (a.keys + b.keys).associateWith { maxOf(a[it].orEmpty(), b[it].orEmpty()) }
@@ -309,6 +334,7 @@ class Engine(private val store: Store, private val database: MarksDatabase, priv
     }
 
     private companion object {
+        const val AT_ONCE = 6
         val DAY: Duration = Duration.ofDays(1)
         val NOTE = Regex("([0-9a-fA-F-]{36})\\.json")
         fun hashOf(note: Note) = hashOf(note.toJson().toString())
