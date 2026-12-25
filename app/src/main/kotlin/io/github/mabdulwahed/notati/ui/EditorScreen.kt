@@ -84,6 +84,8 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     val begin = remember { app.begins(id) }
     if (fresh && note.isEmpty && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
     var menu by remember { mutableStateOf(false) }
+    // While writing, undo and redo are in the place of the share button. Opening the menu ends the writing, so it is seen before.
+    var shareInMenu by remember { mutableStateOf(false) }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
     /** The tools above the keyboard are away until they are asked for in a note, as they take from the page. */
@@ -233,7 +235,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
                     }
                     GlyphButton(R.drawable.ic_share, stringResource(R.string.share)) { open.share() }
                 }
-                GlyphButton(R.drawable.ic_circle_ellipsis, stringResource(R.string.note_menu)) { panel = Panel.NONE; open.save(); open.keyboard(false); menu = true }
+                GlyphButton(R.drawable.ic_circle_ellipsis, stringResource(R.string.note_menu)) { shareInMenu = open.writing; panel = Panel.NONE; open.save(); open.keyboard(false); menu = true }
             }
         }
         HorizontalDivider(color = c.line)
@@ -297,6 +299,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         onMove = { move = true },
         // There is nothing to copy or put away in an empty note, which may not be stored yet.
         onCopy = if (note.isEmpty) null else ({ open.endRecording(); open.save(); app.store.note(id)?.let(app::duplicate) }),
+        onShare = if (note.isEmpty || !shareInMenu) null else open::share,
         onArchive = if (note.isEmpty) null else ({ open.endRecording(); open.save(); app.store.note(id)?.let { app.archive(listOf(it), !it.archived) }; leave() }),
         onDelete = {
             open.endRecording()

@@ -870,6 +870,7 @@ class ScreensTest {
         start(); openMeetings()
         rule.onNodeWithText(note.title).performClick(); rule.waitForIdle(); Thread.sleep(300); shot("bar-reading")
         button("خيارات الملاحظة").performClick(); shot("note-menu")
+        rule.onNodeWithText("مشاركة").assertDoesNotExist() // it has its button above
         button("أخضر").performClick(); shot("note-menu-green")
         assertEquals("green", app.store.note(note.id)!!.color)
         rule.onNodeWithText("إضافة إلى الوصول السريع").performClick(); rule.waitForIdle()
@@ -890,6 +891,14 @@ class ScreensTest {
         menu("أرشفة")
         assertTrue(app.store.note(copy.id)!!.archived)
         button("الترتيب").assertExists() // back in the folder
+    }
+
+    @Test fun `a note is shared from its menu while it is written`() {
+        val note = pictured(); start(); openMeetings(); rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
+        rule.runOnUiThread { editor()!!.requestFocus() }; shadowOf(Looper.getMainLooper()).idle(); rule.waitForIdle()
+        button("تراجع").assertExists()
+        button("خيارات الملاحظة").performClick(); rule.waitForIdle(); shot("note-menu-writing")
+        row("مشاركة").assertExists() // the PDF itself is made in smoke-test.py: Robolectric has none
     }
 
     @Test fun `an empty note is deleted from its page like any other`() {

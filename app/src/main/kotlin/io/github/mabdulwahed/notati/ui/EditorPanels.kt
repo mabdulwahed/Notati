@@ -259,7 +259,7 @@ internal fun LinkSheet(now: String?, onClose: () -> Unit, onSet: (String?) -> Un
 
 /** What is done to the note as a whole. Without `onCopy` and `onArchive` it is still empty. */
 @Composable
-internal fun NoteMenu(note: Note, onClose: () -> Unit, onColor: (String) -> Unit, onQuick: () -> Unit, onMove: () -> Unit, onCopy: (() -> Unit)?, onArchive: (() -> Unit)?, onDelete: () -> Unit) {
+internal fun NoteMenu(note: Note, onClose: () -> Unit, onColor: (String) -> Unit, onQuick: () -> Unit, onMove: () -> Unit, onCopy: (() -> Unit)?, onShare: (() -> Unit)?, onArchive: (() -> Unit)?, onDelete: () -> Unit) {
     val c = LocalColors.current
     val context = LocalContext.current
     fun then(work: () -> Unit): () -> Unit = { onClose(); work() }
@@ -276,6 +276,7 @@ internal fun NoteMenu(note: Note, onClose: () -> Unit, onColor: (String) -> Unit
                 divider()
                 MenuRow(R.drawable.ic_folder_input, stringResource(R.string.move), onClick = then(onMove))
                 if (onCopy != null) { divider(); MenuRow(R.drawable.ic_copy, stringResource(R.string.copy_note), onClick = then(onCopy)) }
+                if (onShare != null) { divider(); MenuRow(R.drawable.ic_share, stringResource(R.string.share), onClick = then(onShare)) }
                 if (onArchive != null) {
                     divider()
                     MenuRow(if (note.archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, stringResource(if (note.archived) R.string.do_unarchive else R.string.do_archive), onClick = then(onArchive))
