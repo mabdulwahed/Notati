@@ -35,6 +35,20 @@ class StoreTest {
         ZipOutputStream(f.outputStream()).use { z -> for ((name, text) in files) { z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray()); z.closeEntry() } }
     }
 
+    @Test fun `the database of an earlier version is opened with its notes`() {
+        val home = folder.newFolder()
+        val old = store(home); old.save(Note("n", "note")); old.settle()
+        val path = File(home, "db").path
+        android.database.sqlite.SQLiteDatabase.openDatabase(path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
+            val schema = Json.parseToJsonElement(File("schemas/io.github.mabdulwahed.notati.data.NotesDatabase/1.json").readText()).jsonObject.getValue("database").jsonObject
+            db.execSQL("DROP TABLE gone"); db.execSQL("UPDATE room_master_table SET identity_hash = '${schema.getValue("identityHash").jsonPrimitive.content}'"); db.version = 1
+        }
+        val new = store(home)
+        assertEquals("note", new.note("n")?.title)
+        new.deleteForever(new.notes); new.settle()
+        assertEquals(setOf("n"), store(home).gone)
+    }
+
     private val backup = """{"app":"notati","format":1,"notes":[
         {"id":"a","title":"أولى","body":"<p dir=\"auto\">نص</p>","text":"نص","folderId":"f","pinned":true,"quick":true,"later":[1],"labels":["l"],"attachments":[{"id":"f1","name":"a/b.pdf","type":"file","mime":"application/pdf","size":3,"driveItemId":"x"}],"createdAt":"2026-12-23T10:00:00.000Z","updatedAt":"2026-12-24T10:00:00.000Z"},
         {"id":"b","title":"","body":"","text":"","attachments":[]}],

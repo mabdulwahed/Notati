@@ -13,6 +13,9 @@ class Converters {
     @TypeConverter fun toJson(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
 }
 
+/** A note, folder or label that was deleted here for good. Without this, one that is not here is only missing, and OneDrive keeps it. */
+@Entity(tableName = "gone") data class Gone(@PrimaryKey val id: String)
+
 /** Called on the store's own thread, one after another. */
 @Dao
 interface Records {
@@ -34,8 +37,12 @@ interface Records {
     @Insert fun add(version: Version)
     @Query("DELETE FROM versions WHERE id IN (:ids)") fun deleteVersions(ids: List<String>)
     @Query("DELETE FROM versions WHERE noteId IN (:noteIds)") fun deleteVersionsOf(noteIds: List<String>)
+
+    @Query("SELECT id FROM gone") fun gone(): List<String>
+    @Upsert fun putGone(ids: List<Gone>)
+    @Query("DELETE FROM gone WHERE id IN (:ids)") fun dropGone(ids: List<String>)
 }
 
-@Database(entities = [Note::class, Folder::class, Label::class, Version::class], version = 1)
+@Database(entities = [Note::class, Folder::class, Label::class, Version::class, Gone::class], version = 2, autoMigrations = [AutoMigration(1, 2)])
 @TypeConverters(Converters::class)
 abstract class NotesDatabase : RoomDatabase() { abstract fun records(): Records }

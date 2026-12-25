@@ -33,7 +33,8 @@ interface Drive {
     fun download(id: String, to: File)
     /** How many bytes a file has there, or null if it is not there. */
     fun sizeOf(id: String): Long?
-    fun remove(id: String)
+    /** With `eTag` it fails with 412 if the file is no longer as it was then. */
+    fun remove(id: String, eTag: String? = null)
     /** The empty ones of the folders in the folder at this path. */
     fun emptyFolders(path: String): List<EmptyFolder>
     interface Session { var url: String? }
@@ -118,7 +119,7 @@ class OneDrive(private val account: Account, private val base: String = "https:/
 
     override fun sizeOf(id: String) = try { call("GET", "/me/drive/items/$id") { json(it) }.takeIf { "deleted" !in it }?.get("size")?.jsonPrimitive?.longOrNull } catch (e: DriveError) { if (e.status == 404) null else throw e }
 
-    override fun remove(id: String) { try { call("DELETE", "/me/drive/items/$id") {} } catch (e: DriveError) { if (e.status != 404) throw e } }
+    override fun remove(id: String, eTag: String?) { try { call("DELETE", "/me/drive/items/$id", eTag?.let { mapOf("If-Match" to it) }.orEmpty()) {} } catch (e: DriveError) { if (e.status != 404) throw e } }
 
     override fun emptyFolders(path: String): List<EmptyFolder> {
         val out = ArrayList<EmptyFolder>()

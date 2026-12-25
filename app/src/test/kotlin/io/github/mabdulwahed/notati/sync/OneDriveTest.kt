@@ -94,6 +94,9 @@ class OneDriveTest {
         reply = { Reply(404, "") }
         assertNull(drive.readAt("labels.json"))
         drive.remove("x") // is gone already
+        reply = { Reply(412, "{}") }
+        assertEquals(412, (runCatching { drive.remove("x", "tag") }.exceptionOrNull() as DriveError).status)
+        assertEquals("DELETE" to "tag", asked.last().let { it.method to it.headers["if-match"] })
     }
 
     @Test fun `a large file goes in pieces, and on from where it stopped`() {
