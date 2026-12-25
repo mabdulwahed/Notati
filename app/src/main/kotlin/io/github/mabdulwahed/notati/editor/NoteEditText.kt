@@ -66,6 +66,10 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     var onHoldLink: (Mark) -> Unit = {}
     /** What is known about the page at an address. Call `refresh` when there is more. */
     var previewOf: (String) -> LinkPreview? = { null }
+    /** What there is to say of another note, by its id. Call `refresh` when that changes. */
+    var noteOf: (String) -> LinkedNote = { LinkedNote(LinkedNote.State.GONE) }
+    /** The button on the card of a deleted note. */
+    var onRestoreNote: (String) -> Unit = {}
     /** The link whose menu is open. If it is a card, it has a frame. */
     var heldLink: Mark? = null
         set(value) { field = value; invalidate() }
@@ -84,7 +88,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
 
     private class Snapshot(val doc: Doc, val start: Int, val end: Int)
     /** `sites` are the addresses that are shown short. Their spans come after those of the marks in `letters`. */
-    private class Shown(val look: Look, val spans: List<Any>, val marks: List<Mark>, val letters: List<Any>, val sites: List<Mark>, val preview: LinkPreview?)
+    private class Shown(val look: Look, val spans: List<Any>, val marks: List<Mark>, val letters: List<Any>, val sites: List<Mark>, val preview: LinkPreview?, val notes: List<LinkedNote>)
 
     private val dp = resources.displayMetrics.density
     private val shown = ArrayList<Shown?>()
@@ -152,6 +156,20 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
     }
 
     fun refresh() = render()
+
+    /** Gives the links to notes the names they have now, which is no edit. */
+    fun nameLinks(name: (String) -> String?) {
+        val new = doc.nameLinks(name)
+        if (new != doc) {
+            val a = selection().first
+            commitTyping()
+            // The cursor stays between the same letters.
+            val longer = doc.noteLinks.zip(new.noteLinks).filter { (old, _) -> old.end <= a }.sumOf { (old, now) -> (now.end - now.start) - (old.end - old.start) }
+            show(new)
+            setSelection((a + longer).coerceIn(0, new.text.length))
+        }
+        render()
+    }
 
     // ---- Edits ----
 
@@ -236,7 +254,10 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             // The keyboard often puts a whole word again to add a letter. Only what differs is an edit.
             while (a < b && new.isNotEmpty() && old[a] == new[0]) { a++; new = new.drop(1) }
             while (b > a && new.isNotEmpty() && old[b - 1] == new.last()) { b--; new = new.dropLast(1) }
-            if (a == b && new.isEmpty()) { own = true; put(s, doc.text); render(); own = false; return }
+            // The name of a note is taken out whole, and the keyboard can't change letters in it.
+            val within = doc.noteLinks.any { it.start <= a && it.end >= b && a < b && (it.start < a || it.end > b) }
+            if (a < b) for (m in doc.noteLinks) if (m.start < b && m.end > a) { a = minOf(a, m.start); b = maxOf(b, m.end) }
+            if (a == b && new.isEmpty() || within && new.isNotEmpty()) { own = true; put(s, doc.text); render(); own = false; return }
             val styles = typing
             val ended = new.length == 1 && a == b && new[0].isWhitespace()
             val linked = if (ended) doc.linkBefore(a) else doc
@@ -307,6 +328,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         if (text.length != n + 1) return // in the middle of an edit
         fun allowed(p: Int): Int {
             if (p > n) return n
+            doc.noteLinks.find { it.start < p && it.end > p }?.let { return if (start == end) (if (p - it.start < it.end - p) it.start else it.end) else if (p == minOf(start, end)) it.start else it.end }
             var line = doc.lineAt(p)
             if (!doc.isFolded(line)) return p
             // In a closed section: the end of its title.
@@ -348,7 +370,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             styles = if (a == b) typing ?: doc.stylesAt(a) else Style.entries.filter { doc.hasStyle(it, a, b) }.toSet(),
             list = line.listKind(), heading = if (line.kind == Kind.HEADING) line.level else 0,
             quote = line.path.any { it is Quote }, code = line.kind == Kind.CODE, section = line.path.any { it is Section },
-            align = line.align, link = doc.linkAt(a)?.href, canUndo = undo.isNotEmpty(), canRedo = redo.isNotEmpty(),
+            align = line.align, link = doc.linkAt(a)?.takeIf { it.noteId == null }?.href, canUndo = undo.isNotEmpty(), canRedo = redo.isNotEmpty(),
         )
         if (now != state) { state = now; onState(now) }
     }
@@ -419,29 +441,31 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             val before = rtl
             for (p in from..<to) { rtl = isRtl(doc.text[p]) ?: continue; break }
             val look = lookOf(i, rtl)
-            val wanted = marks[i].orEmpty()
+            // A card stands for all of its line. Where another span ended in the line, Android would draw it once more.
+            val wanted = if (look.card) emptyList() else marks[i].orEmpty()
             val short = sites[i].orEmpty()
             val card = if (look.card) doc.cardOf(i) else null
-            val preview = card?.let { previewOf(it.href!!) }
+            val preview = card?.let { m -> m.noteId?.let { LinkPreview(doc.text.substring(m.start, m.end), null, noteOf(it).about) } ?: previewOf(m.href!!) }
+            val notes = marks[i].orEmpty().mapNotNull { m -> m.noteId?.let(noteOf) }
             val old = shown[i]
             // A letter typed beside one like it can leave the spans of the lines there a letter off.
             val inPlace = old != null && s.getSpanStart(old.spans[0]) == from && s.getSpanEnd(old.spans[0]) == to + 1 &&
                 old.letters.withIndex().all { (k, span) -> (if (k < old.marks.size) old.marks[k] else old.sites[k - old.marks.size]).let { s.getSpanStart(span) == from + it.start && s.getSpanEnd(span) == from + it.end } }
-            if (inPlace && old.look == look && old.marks == wanted && old.sites == short && old.preview == preview) continue
+            if (inPlace && old.look == look && old.marks == wanted && old.sites == short && old.preview == preview && old.notes == notes) continue
             direction.last = before
             old?.let { for (span in it.letters) s.removeSpan(span) }
-            val spans = if (inPlace && old.look == look && old.preview == preview) old.spans else {
+            val spans = if (inPlace && old.look == look && old.preview == preview && old.notes == notes) old.spans else {
                 old?.let { for (span in it.spans) s.removeSpan(span) }
                 buildList {
                     add(LineSpan(look, colors, dp, textLook.latin) to (to + 1))
                     if (look.align != null) add(AlignmentSpan.Standard(look.align) to (to + 1))
                     if (doc.lines[i].isAtom) add(AtomSpan(look, look.picture?.let(pictureOf), maxOf(1, layoutWidth() - (look.indent * dp).toInt()), colors, dp) to to)
-                    if (card != null) add(cardSpan(siteOf(card.href!!), preview, layoutWidth() - (look.indent * dp).toInt()) to to)
+                    if (card != null) add(cardSpan(siteOf(card.href!!), preview, layoutWidth() - (look.indent * dp).toInt(), card.noteId?.let(noteOf)) to to)
                 }.map { (span, end) -> s.setSpan(span, from, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); span }
             }
-            val letters = wanted.map { m -> m to LetterSpan(m.style, m.href, colors) } + short.map { m -> m to SiteSpan(siteOf(m.href!!), layoutWidth() - (look.indent * dp).toInt()) }
+            val letters = wanted.map { m -> m to m.noteId?.let(noteOf).let { note -> if (note?.state == LinkedNote.State.LOCKED && card == null) LockedSpan(icon(R.drawable.ic_lock, colors.accent), resources.getBoolean(R.bool.rtl), colors.accent) else LetterSpan(m.style, m.href, colors, note) } } + short.map { m -> m to SiteSpan(siteOf(m.href!!), layoutWidth() - (look.indent * dp).toInt()) }
             for ((m, span) in letters) s.setSpan(span, from + m.start, from + m.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            shown[i] = Shown(look, spans, wanted, letters.map { it.second }, short, preview)
+            shown[i] = Shown(look, spans, wanted, letters.map { it.second }, short, preview, notes)
         }
         settle(s)
     }
@@ -494,19 +518,28 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             },
             picture = line.attachment, pictureVersion = pictureVersions[line.attachment] ?: 0,
             firstOfCode = line.kind == Kind.CODE && !line.joined, lastOfCode = line.kind == Kind.CODE && doc.lines.getOrNull(i + 1)?.joined != true,
-            card = !plain && doc.cardOf(i).let { it != null && it != whole },
+            card = !plain && doc.cardOf(i).let { it != null && it != whole && it.noteId?.let(noteOf)?.state != LinkedNote.State.GONE },
         )
     }
 
-    private fun cardSpan(site: String, preview: LinkPreview?, width: Int): CardSpan {
+    private fun icon(id: Int, color: Int) = context.getDrawable(id)!!.mutate().apply { setTint(color) }
+
+    private fun cardSpan(site: String, preview: LinkPreview?, width: Int, note: LinkedNote?): CardSpan {
         fun paint(size: Float, color: Int, weight: Int, rtl: Boolean) = TextPaint(paint).apply {
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size * textLook.arabic / 100, resources.displayMetrics) * if (rtl) 1f else textLook.latin
             this.color = color
             typeface = if (textLook.paired) pairedTypeface(context, weight) else Typeface.create(this@NoteEditText.typeface, weight, false)
         }
-        val globe = context.getDrawable(R.drawable.ic_globe)!!.mutate().apply { setTint(colors.faint) }
         val titleRtl = preview?.title?.firstNotNullOfOrNull(::isRtl) ?: false
-        return CardSpan(site, preview, globe, maxOf(1, width), resources.getBoolean(R.bool.rtl), paint(15f, colors.text, 500, titleRtl), paint(13f, colors.faint, 400, false), colors, dp)
+        val (rtl, small) = resources.getBoolean(R.bool.rtl) to paint(13f, colors.faint, 400, note != null)
+        if (note == null) return CardSpan(site, preview, icon(R.drawable.ic_globe, colors.faint), maxOf(1, width), rtl, paint(15f, colors.text, 500, titleRtl), small, colors, dp)
+        val gone = note.state == LinkedNote.State.TRASHED
+        val soft = (colors.fill and 0xffffff) or 0x2a000000
+        val picture = when (note.state) { LinkedNote.State.TRASHED -> R.drawable.ic_trash_2; LinkedNote.State.LOCKED -> R.drawable.ic_lock; else -> R.drawable.ic_notebook_text }
+        return CardSpan(
+            site, preview, icon(picture, if (gone) colors.faint else colors.accent), maxOf(1, width), rtl, paint(16f, if (gone) colors.faint else colors.text, 600, titleRtl), small, colors, dp, low = true,
+            tile = if (gone) colors.code else soft, action = if (gone && !readOnly) CardAction(context.getString(R.string.restore), paint(14f, colors.accent, 500, rtl), soft) else null,
+        )
     }
 
     private fun layoutWidth() = (if (width > 0) width else resources.displayMetrics.widthPixels - (36 * dp).toInt()) - totalPaddingLeft - totalPaddingRight
@@ -571,7 +604,11 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         }
         if (along < layout.getLineLeft(row) || along > layout.getLineRight(row)) return null
         if (look.picture != null) { pressedPicture = look.picture; return { onOpenPicture(look.picture) } }
-        if (look.card) { val card = doc.cardOf(i) ?: return null; pressedLink = card; return { onOpenLink(card.href!!) } }
+        if (look.card) { val card = doc.cardOf(i) ?: return null; pressedLink = card
+            val button = text.getSpans(card.start, card.end, CardSpan::class.java).firstOrNull()?.actionWidth ?: 0f
+            val (left, right) = layout.getLineLeft(row) to layout.getLineRight(row)
+            if (button > 0 && if (resources.getBoolean(R.bool.rtl)) along < left + button else along > right - button) return { onRestoreNote(card.noteId!!) }
+            return { onOpenLink(card.href!!) } }
         // All of a name stands for one address, so where in it the finger is says nothing.
         val area = android.graphics.RectF()
         val selected = android.graphics.Path()
@@ -582,6 +619,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         }
         val offset = layout.getOffsetForHorizontal(row, along)
         val link = (doc.marks + doc.addresses).firstOrNull { it.style == Style.LINK && it.start <= offset && it.end > offset } ?: return null
+        if (link.noteId?.let(noteOf)?.state == LinkedNote.State.GONE) return null
         // Where the cursor is in a link, a long press selects a word of it as anywhere else.
         val (a, b) = selection()
         if (!isFocused || link.start > b || link.end < a) pressedLink = link

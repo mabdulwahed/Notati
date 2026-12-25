@@ -90,6 +90,7 @@ import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.editor.EditorState
 import io.github.mabdulwahed.notati.editor.LinkPreview
+import io.github.mabdulwahed.notati.editor.LinkedNote
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +104,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
 private enum class Panel { NONE, ATTACH, FORMAT }
+
+private data class Picking(val instead: Mark?)
 
 /** An open note: its fields, and the views its text is written in. */
 @SuppressLint("ViewConstructor", "SetTextI18n")
@@ -167,13 +170,15 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             pictureOf = ::picture
             onEdit = { this@OpenNote.doc = it; bodyChanged = true; bringBack(); changes++ }
             onState = { this@OpenNote.state = it }
-            onOpenLink = { context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(it)))) }
+            noteOf = app::linked
+            onRestoreNote = { app.store.note(it)?.let { n -> app.restore(listOf(n)) } }
+            onOpenLink = { href -> noteIdOf(href)?.let(this@OpenNote.onOpenNote) ?: context.start(Intent(Intent.ACTION_VIEW, Uri.parse(toUrl(href)))) }
             onOpenPicture = { id -> attachments.find { it.id == id }?.let { att -> if (att.isDrawing && !this@OpenNote.readOnly) onDraw(att) else context.openFile(store, att) } }
             drawable = { id -> !this@OpenNote.readOnly && attachments.any { it.id == id && it.isDrawing } }
             onHoldLink = { this@OpenNote.onHoldLink(it) }
             previewOf = { href -> linkOf(href)?.let { this@OpenNote.previews[it.key] } }
             onHoldPicture = { id -> attachments.find { it.id == id }?.let(::hold) }
-            load(parseHtml(note.body, ::inText))
+            load(parseHtml(note.body, ::inText).nameLinks(::linkedName))
             if (!note.trashed) emptyHint = context.getString(R.string.write_here)
             readOnly = note.trashed
         }
@@ -192,7 +197,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Labels() } } }, MATCH_PARENT, WRAP_CONTENT)
             addView(body, MATCH_PARENT, WRAP_CONTENT)
-            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Pages(); Files() } } } }, MATCH_PARENT, WRAP_CONTENT)
+            addView(ComposeView(context).apply { setContent { NotatiTheme(colors.dark, look) { Column { Pages(); Notes(); Files(); if (!readOnly) Mentions(app, this@OpenNote.id) { onOpenNote(it) } } } } }, MATCH_PARENT, WRAP_CONTENT)
         }
         view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
@@ -251,6 +256,31 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         val picture = page.picture?.let { withContext(Dispatchers.IO) { readPicture(it, 480) } }
         previews[link.key] = LinkPreview(nameOfPage(context, link, page), picture, siteOfPage(link, page))
         body.refresh()
+    }
+
+    /** Asks to open another note. */
+    var onOpenNote: (String) -> Unit = {}
+    private fun linkedName(note: String) = context.nameOfLinked(store, note, app.hidden)
+
+    /** Keeps the links to other notes as those are: one can be renamed by OneDrive, brought back, or locked while this page is open. */
+    @Composable
+    private fun Notes() {
+        val linked = doc.noteLinks.map { it.noteId!! }.distinct()
+        if (linked.isEmpty()) return
+        val now = linked.map { linkedName(it) to app.linked(it) }
+        val first = remember { arrayOf(true) }
+        LaunchedEffect(now) {
+            if (first[0]) { first[0] = false; return@LaunchedEffect }
+            save()
+            body.nameLinks(::linkedName)
+            doc = body.doc; stored = body.doc
+        }
+    }
+
+    /** Puts a link to a note in the text, or leads one that is there to it. */
+    fun linkTo(note: Note, instead: Mark?) {
+        val name = context.nameOf(note)
+        body.edit { d, a, b -> if (instead != null && instead in d.marks) Edited(d.relink(instead, note.id, name), minOf(a, instead.start)) else d.insertNoteLink(note.id, name, b) }
     }
 
     /** Asks for the menu of a link. */
@@ -484,7 +514,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     LaunchedEffect(gone) { if (gone) app.back(me) }
     if (open == null || note == null) return Box(Modifier.fillMaxSize().background(c.card))
     val begin = remember { app.begins(id) }
-    if (fresh && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
+    if (fresh && note.isEmpty && (begin == null || begin == Wish.WRITE)) LaunchedEffect(Unit) { open.start() }
     var move by remember { mutableStateOf(false) }
     var forever by remember { mutableStateOf(false) }
     /** The tools above the keyboard are away until they are asked for in a note, as they take from the page. */
@@ -499,6 +529,21 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var heldLink by remember(open) { mutableStateOf<Mark?>(null) }
     SideEffect { open.onHoldLink = { heldLink = it }; open.body.heldLink = heldLink }
     var link by remember { mutableStateOf(false) }
+    /** The note to link to is being chosen, in place of the link if there is one. */
+    var picking by remember { mutableStateOf<Picking?>(null) }
+    var inTrash by remember { mutableStateOf<Note?>(null) }
+    var at by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(open) { if (at > 0) open.view.post { open.view.scrollTo(0, at) } }
+    /** Opens another note over this one. The one that is under this already is gone back to. */
+    fun go(to: String, trashed: Boolean = false) {
+        val note = app.current(to) ?: return
+        if (note.trashed && !trashed && app.linked(to).state == LinkedNote.State.TRASHED) { inTrash = note; return }
+        panel = Panel.NONE
+        open.endRecording(); open.save(); open.keyboard(false)
+        at = open.view.scrollY
+        if (behind == Screen.Editor(to)) app.back(me) else app.open(Screen.Editor(to))
+    }
+    SideEffect { open.onOpenNote = { go(it) } }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { open.attach(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { open.attach(it) }
     var taken by rememberSaveable { mutableStateOf("") }
@@ -597,7 +642,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     else Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place
-            BackButton(place?.let { app.nameOf(it) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
+            BackButton(place?.let { app.nameOf(it) } ?: (behind as? Screen.Editor)?.let { context.nameOfLinked(app.store, it.id, app.hidden) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
             if (note.trashed) {
                 GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(listOf(note)); leave() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }
@@ -636,6 +681,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
             if (panel == Panel.ATTACH) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ::takePicture,
+                { panel = Panel.NONE; picking = Picking(null) },
                 { panel = Panel.NONE; open.storeEmpty(); scan() },
                 { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
@@ -672,12 +718,23 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
     held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
-    heldLink?.let { LinkMenu(open, it, note.trashed) { heldLink = null } }
+    heldLink?.let { held ->
+        if (held.noteId == null) LinkMenu(open, held, note.trashed) { heldLink = null }
+        else NoteLinkMenu(open, held, note.trashed, { heldLink = null }, { go(held.noteId!!) }) { picking = Picking(held) }
+    }
+    picking?.let { (instead) -> NotePicker(app, id, { picking = null }) { open.linkTo(it, instead) } }
+    inTrash?.let { gone -> Sheet(context.nameOf(gone), { inTrash = null }) {
+        Text(stringResource(R.string.in_trash_hint), Modifier.padding(start = 4.dp, bottom = 14.dp), c.muted, fontSize = 16.sp)
+        CardColumn {
+            MenuRow(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { inTrash = null; app.restore(listOf(gone)) }
+            MenuRow(R.drawable.ic_notebook_text, stringResource(R.string.open_to_read)) { inTrash = null; go(gone.id, trashed = true) }
+        }
+    } }
     if (forever) Confirm(stringResource(R.string.delete_forever_confirm), null, stringResource(R.string.delete_forever), { forever = false }) { app.back(me); app.store.deleteForever(listOf(note)) }
     if (link) LinkSheet(open.state.link, { link = false }) { href ->
         link = false
         open.body.edit { d, a, b ->
-            val old = d.linkAt(a)
+            val old = d.linkAt(a)?.takeIf { it.noteId == null }
             when {
                 href == null -> Edited(if (old == null) d else d.setStyle(Style.LINK, old.start, old.end, false), a, b)
                 a != b -> Edited(d.setStyle(Style.LINK, a, b, true, toUrl(href)), a, b)
@@ -714,13 +771,14 @@ private object Camera : TakePicture() {
 }
 
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onNote: () -> Unit, onScan: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
     val c = LocalColors.current
     Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
             for ((row, onClick) in listOf(
                 listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
                 listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
+                listOf(R.drawable.ic_notebook_text, R.string.link_note, R.string.note_place) to onNote,
                 listOf(R.drawable.ic_scan_line, R.string.attach_scan, R.string.file_place) to onScan,
                 listOf(R.drawable.ic_mic, R.string.attach_record, R.string.file_place) to onRecord,
                 listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
@@ -824,6 +882,29 @@ private fun LinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () 
                 divider()
             }
             MenuRow(R.drawable.ic_trash_2, stringResource(if (bare) R.string.link_delete else R.string.link_remove), c.red) { onClose(); open.body.edit { d, a, b -> d.withoutLink(link, a, b) } }
+        }
+    }
+}
+
+@Composable
+private fun NoteLinkMenu(open: OpenNote, link: Mark, readOnly: Boolean, onClose: () -> Unit, onOpen: () -> Unit, onOther: () -> Unit) {
+    val c = LocalColors.current
+    val doc = open.doc
+    val line = if (link.end <= doc.text.length) doc.lineAt(link.start) else return
+    val divider = @Composable { HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line) }
+    Sheet(doc.text.substring(link.start, link.end), onClose) {
+        CardColumn {
+            MenuRow(R.drawable.ic_notebook_text, stringResource(R.string.note_open)) { onClose(); onOpen() }
+            if (readOnly) return@CardColumn
+            divider()
+            MenuRow(R.drawable.ic_repeat, stringResource(R.string.link_other)) { onClose(); onOther() }
+            divider()
+            if (doc.loneLink(line) == link) {
+                val card = doc.cardOf(line) == link
+                MenuRow(if (card) R.drawable.ic_type else R.drawable.ic_image, stringResource(if (card) R.string.link_as_text else R.string.link_as_card)) { onClose(); open.body.change { d, _, _ -> d.showLinkAsText(line, card) } }
+                divider()
+            }
+            MenuRow(R.drawable.ic_unlink, stringResource(R.string.note_unlink), c.red) { onClose(); open.body.edit { d, a, b -> d.withoutLink(link, a, b) } }
         }
     }
 }

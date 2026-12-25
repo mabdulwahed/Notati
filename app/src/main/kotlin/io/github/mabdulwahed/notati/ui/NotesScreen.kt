@@ -256,7 +256,8 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val contents = remember(note, words) { contentsOf(note, words) }
+    val said = app.shown(note)
+    val contents = remember(said, words) { contentsOf(said, words) }
     val links = remember(note.title, note.body) { linksOf(note) }
     val page = links.firstOrNull()
     LaunchedEffect(page) { app.previews.want(listOfNotNull(page)) }

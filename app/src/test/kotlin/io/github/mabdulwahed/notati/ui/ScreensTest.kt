@@ -25,6 +25,9 @@ import io.github.mabdulwahed.notati.data.*
 import io.github.mabdulwahed.notati.draw.DrawView
 import io.github.mabdulwahed.notati.draw.readDrawing
 import io.github.mabdulwahed.notati.editor.NoteEditText
+import io.github.mabdulwahed.notati.text.enter
+import io.github.mabdulwahed.notati.text.insertNoteLink
+import io.github.mabdulwahed.notati.text.noteHref
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.sameHtml
 import io.github.mabdulwahed.notati.text.setSectionOpen
@@ -1083,5 +1086,52 @@ class ScreensTest {
         rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
         button("الإعدادات").performClick(); rule.waitForIdle()
         rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").assertIsDisplayed()
+    }
+
+    @Test fun `a note links to another, which says so`() {
+        start(); openMeetings()
+        row("أفكار العرض الربعي").performClick(); rule.waitForIdle()
+        rule.runOnUiThread { editor()!!.run { requestFocus(); setSelection(doc.text.length) } }
+        tool("إرفاق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("ربط بملاحظة").performClick(); rule.waitForIdle(); shot("link-picker")
+        rule.onAllNodes(hasText("أفكار العرض الربعي") and hasClickAction()).assertCountEquals(0)
+        button("بحث في الملاحظات").performTextInput("اسئله"); rule.waitForIdle(); shot("link-picker-search")
+        rule.onAllNodes(hasText("أسئلة لاجتماع الأحد") and hasClickAction()).onLast().performClick(); rule.waitForIdle()
+        rule.runOnUiThread { editor()!!.edit { d, _, _ -> d.enter(d.text.length) } }
+        rule.runOnUiThread { editor()!!.edit { d, _, b -> d.insertNoteLink("en", "Design review notes", b) } }
+        rule.runOnUiThread { editor()!!.edit { d, _, _ -> d.enter(d.text.length) } }; Thread.sleep(700); rule.waitForIdle()
+        shot("linked-note")
+        assertTrue(app.store.note("show")!!.body, noteHref("ask") in app.store.note("show")!!.body)
+
+        rule.runOnUiThread { editor()!!.onOpenLink(noteHref("ask")) }; rule.waitForIdle(); Thread.sleep(300); shot("mentioned")
+        rule.onNodeWithText("مذكورة في").assertExists()
+        assertTrue("a button names the note one came from", rule.onAllNodes(hasContentDescription("أفكار العرض الربعي", substring = true) or hasText("أفكار العرض الربعي")).fetchSemanticsNodes().any { it.boundsInRoot.top < 200 })
+        // Its name follows, and what was deleted can be brought back from the link.
+        rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed(); app.store.save(app.store.note("ask")!!.copy(title = "أسئلة الاثنين")) }; rule.waitForIdle(); Thread.sleep(300)
+        assertTrue(editor()!!.doc.text, "أسئلة الاثنين" in editor()!!.doc.text)
+        rule.runOnUiThread { app.store.save(listOf("ask", "en").map { app.store.note(it)!!.copy(trashed = true, trashedAt = now()) }) }; rule.waitForIdle(); shot("linked-trashed")
+        rule.runOnUiThread { editor()!!.onOpenLink(noteHref("ask")) }; rule.waitForIdle(); shot("linked-trashed-sheet")
+        row("استعادة").performClick(); rule.waitForIdle()
+        assertTrue(!app.store.note("ask")!!.trashed)
+        rule.runOnUiThread { editor()!!.onRestoreNote("en") }; rule.waitForIdle()
+        assertTrue(!app.store.note("en")!!.trashed)
+        rule.runOnUiThread { editor()!!.onHoldLink(editor()!!.doc.noteLinks[0]) }; rule.waitForIdle(); shot("note-link-menu")
+        row("إزالة الربط وإبقاء الاسم").performClick(); rule.waitForIdle()
+        assertEquals(1, editor()!!.doc.noteLinks.size)
+    }
+
+    @Test fun `the name of a locked note is nowhere to be seen`() {
+        app.store.save(Note("from", "تقرير", """<p>انظر <a href="${noteHref("ask")}">أسئلة لاجتماع الأحد</a> قبل البدء</p><p><a href="${noteHref("en")}">Design review notes</a></p>""", "انظر أسئلة لاجتماع الأحد قبل البدء\nDesign review notes"))
+        app.store.save(app.store.note("ask")!!.copy(body = """<p><a href="${noteHref("from")}">تقرير</a></p>""", text = "تقرير"))
+        app.askPhone = { _, _, done -> done(true) }
+        app.prefs.toggleLocked("meet")
+        start(); row("كل الملاحظات").performClick(); rule.waitForIdle(); shot("locked-in-list")
+        rule.onAllNodes(hasText("أسئلة لاجتماع الأحد", substring = true)).assertCountEquals(0)
+        row("تقرير").performClick(); rule.waitForIdle(); Thread.sleep(300); shot("linked-locked")
+        assertEquals("انظر ملاحظة مقفلة قبل البدء\nملاحظة مقفلة", editor()!!.doc.text)
+        rule.onAllNodes(hasText("مذكورة في")).assertCountEquals(0)
+        rule.runOnUiThread { app.lock.openFolders(activity) }; rule.waitForIdle(); Thread.sleep(300); rule.waitForIdle()
+        assertEquals("انظر أسئلة لاجتماع الأحد قبل البدء\nDesign review notes", editor()!!.doc.text)
+        rule.onNodeWithText("مذكورة في").assertExists()
     }
 }

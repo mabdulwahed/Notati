@@ -137,7 +137,7 @@ fun FilesScreen(app: AppState) {
 private fun FileRow(app: AppState, file: Placed) {
     val c = LocalColors.current
     val (note, att) = file.note to file.att
-    val title = remember(note) { contentsOf(note).title }.ifEmpty { stringResource(R.string.untitled) }
+    val title = contentsOf(app.shown(note)).title.ifEmpty { stringResource(R.string.untitled) }
     val bySide = fromSide()
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(14.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), Alignment.Center) {

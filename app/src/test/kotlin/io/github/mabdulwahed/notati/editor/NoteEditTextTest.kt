@@ -307,4 +307,26 @@ class NoteEditTextTest {
         val at = "${v.text.getSpanStart(it)}-${v.text.getSpanEnd(it)}"
         when (it) { is LineSpan -> "$at ${it.look}"; is LetterSpan -> "$at ${it.style} ${it.href}"; is AtomSpan -> "$at atom"; else -> null }
     }.sorted().joinToString("\n")
+
+    @Test fun `the name of a note is taken out whole`() {
+        val link = """<a href="${noteHref("a")}">عرض السعر</a>"""
+        view.noteOf = { LinkedNote(LinkedNote.State.HERE, "ملاحظة") }
+        load("<p>راجع $link اليوم</p>")
+        view.setSelection(7)
+        assertEquals("the cursor stays out of the name", 5, view.selectionStart)
+        view.setSelection(14)
+        keys.setComposingRegion(9, 14); keys.setComposingText("السفر", 1); check()
+        same("<p>راجع $link اليوم</p>")
+        keys.finishComposingText(); view.setSelection(14)
+        keys.deleteSurroundingText(1, 0); check()
+        same("<p>راجع  اليوم</p>")
+        assertEquals(5, view.selectionStart)
+        view.undo(); check()
+        same("<p>راجع $link اليوم</p>")
+        view.setSelection(14); type(" الآن")
+        same("<p>راجع $link الآن اليوم</p>")
+        view.nameLinks { "العرض" }; check()
+        same("<p>راجع ${link.replace("عرض السعر", "العرض")} الآن اليوم</p>")
+        assertEquals(15, view.selectionStart)
+    }
 }

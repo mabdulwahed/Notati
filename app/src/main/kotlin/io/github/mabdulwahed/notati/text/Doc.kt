@@ -62,16 +62,19 @@ data class Doc(
 
     val addresses: List<Mark> by lazy { findAddresses() }
     /** Links whose text is the address itself. */
-    val bareLinks: List<Mark> by lazy { addresses + marks.filter { it.style == Style.LINK && isAddress(text.substring(it.start, it.end)) } }
+    val bareLinks: List<Mark> by lazy { addresses + marks.filter { it.style == Style.LINK && it.noteId == null && isAddress(text.substring(it.start, it.end)) } }
 
-    /** The web address that is all there is on a line of a paragraph. */
+    /** Links to other notes. */
+    val noteLinks: List<Mark> by lazy { marks.filter { it.noteId != null } }
+
+    /** The web address or the name of a note that is all there is on a line of a paragraph. */
     fun loneLink(line: Int): Mark? {
         if (lines[line].kind != Kind.PARAGRAPH) return null
         val (from, to) = startOf(line) to endOf(line)
-        return bareLinks.find { it.start >= from && it.end <= to && text.substring(from, it.start).isBlank() && text.substring(it.end, to).isBlank() }
+        return (bareLinks + noteLinks).find { it.start >= from && it.end <= to && text.substring(from, it.start).isBlank() && text.substring(it.end, to).isBlank() }
     }
 
-    /** The web address that is shown as a card in the place of a line. */
+    /** The link that is shown as a card in the place of a line. */
     fun cardOf(line: Int): Mark? = if (lines[blockOf(line).first].linkAsText || isFolded(line)) null else loneLink(line)
 
     init { check(text.count { it == '\n' } + 1 == lines.size) { "${lines.size} lines do not fit the text" } }

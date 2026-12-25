@@ -354,4 +354,20 @@
     <string name="video_from">Video from %1$s</string>
     <string name="audio_from">Audio from %1$s</string>
     <string name="file_from">File from %1$s</string>
+
+    <!-- Links between notes -->
+    <string name="link_note">Link to a note</string>
+    <string name="link_note_none">No note has these words</string>
+    <string name="last_notes">Last notes</string>
+    <string name="note_place">In the text</string>
+    <string name="note_open">Open the note</string>
+    <string name="link_other">Link to another note</string>
+    <string name="note_unlink">Remove the link, keep the name</string>
+    <string name="mentioned_in">Mentioned in</string>
+    <string name="locked_note">Locked note</string>
+    <string name="locked_note_open">Tap to unlock it</string>
+    <string name="in_trash">Recently deleted</string>
+    <string name="in_trash_hint">This note is among the recently deleted.</string>
+    <string name="open_to_read">Open to read</string>
+    <string name="note_in">Note · %1$s</string>
 </resources>

@@ -25,6 +25,8 @@ import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Version
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.editor.isRtl
+import io.github.mabdulwahed.notati.text.NOTE_LINK
+import io.github.mabdulwahed.notati.text.nameLinks
 import io.github.mabdulwahed.notati.text.parseHtml
 
 /** What was written in a note before. One can be read whole, and brought back. */
@@ -47,7 +49,7 @@ fun VersionsSheet(app: AppState, note: Note, pictureOf: (String) -> Bitmap?, onC
                                 plain = true
                                 startRtl = version.title.firstNotNullOfOrNull(::isRtl) ?: resources.getBoolean(R.bool.rtl)
                                 this.pictureOf = pictureOf
-                                load(parseHtml(version.body) { id -> note.attachments.any { it.id == id && it.isPicture } })
+                                load(parseHtml(version.body) { id -> note.attachments.any { it.id == id && it.isPicture } }.nameLinks { context.nameOfLinked(app.store, it, app.hidden) })
                                 readOnly = true
                             }
                         }, Modifier.fillMaxWidth())
@@ -65,7 +67,7 @@ fun VersionsSheet(app: AppState, note: Note, pictureOf: (String) -> Bitmap?, onC
                         Row(Modifier.fillMaxWidth().clickable { chosen = v }.heightIn(min = 60.dp).padding(16.dp, 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                                 Text(dateText(context, v.at, false), color = c.text, fontSize = 17.sp)
-                                val text = v.text.replace('\n', ' ').trim().take(200).ifEmpty { v.title }
+                                val text = (if (NOTE_LINK in v.body) parseHtml(v.body).nameLinks { context.nameOfLinked(app.store, it, app.hidden) }.text else v.text).replace('\n', ' ').trim().take(200).ifEmpty { v.title }
                                 Text(text, Modifier.fillMaxWidth(), c.muted, fontSize = sizeOf(text, 15), maxLines = 2, overflow = TextOverflow.Ellipsis, style = fromSide())
                             }
                             Glyph(onwards(), null, c.muted.copy(alpha = .7f), 18.dp)

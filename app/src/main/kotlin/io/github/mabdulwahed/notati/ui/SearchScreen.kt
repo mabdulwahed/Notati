@@ -42,6 +42,7 @@ import io.github.mabdulwahed.notati.data.PdfHit
 import io.github.mabdulwahed.notati.data.normalize
 import io.github.mabdulwahed.notati.data.pdfHit
 import io.github.mabdulwahed.notati.data.searchWords
+import io.github.mabdulwahed.notati.text.NOTE_LINK
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -49,12 +50,12 @@ private enum class Filter { FOLDER, LABEL, ATTACHMENT }
 private const val INBOX = "" // a folder's id is never empty
 
 /** Normalising a long note takes time, so the result is kept for as long as the note stays the same. */
-private class Normalized {
+private class Normalized(private val shown: (Note) -> Note) {
     private val kept = HashMap<String, Pair<Note, String>>()
-    @Synchronized fun of(note: Note) = kept[note.id]?.takeIf { it.first === note }?.second
-        ?: normalize("${note.title}\n${note.text}\n${note.attachments.joinToString("\n") { it.name }}").also { kept[note.id] = note to it }
+    /** One that names other notes changes with them. */
+    @Synchronized fun of(note: Note) = kept[note.id]?.takeIf { it.first === note && NOTE_LINK !in note.body }?.second
+        ?: normalize("${note.title}\n${shown(note).text}\n${note.attachments.joinToString("\n") { it.name }}").also { kept[note.id] = note to it }
 }
-private val normalized = Normalized()
 
 /** `hit` is where a PDF of the note has the words. */
 private class Found(val note: Note, val hit: PdfHit?)
@@ -71,6 +72,7 @@ fun SearchScreen(app: AppState) {
     var sheet by remember { mutableStateOf<Filter?>(null) }
     val words = remember(query) { searchWords(query) }
     val searching = words.isNotEmpty() || folder != null || label != null || type != null
+    val normalized = remember { Normalized(app::named) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalFocusManager.current
     val context = LocalContext.current

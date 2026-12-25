@@ -374,4 +374,20 @@
     <string name="video_from">فيديو من %1$s</string>
     <string name="audio_from">صوت من %1$s</string>
     <string name="file_from">ملف من %1$s</string>
+
+    <!-- Links between notes -->
+    <string name="link_note">ربط بملاحظة</string>
+    <string name="link_note_none">لا توجد ملاحظة بهذه الكلمات</string>
+    <string name="last_notes">آخر الملاحظات</string>
+    <string name="note_place">يظهر داخل النص</string>
+    <string name="note_open">فتح الملاحظة</string>
+    <string name="link_other">ربط بملاحظة أخرى</string>
+    <string name="note_unlink">إزالة الربط وإبقاء الاسم</string>
+    <string name="mentioned_in">مذكورة في</string>
+    <string name="locked_note">ملاحظة مقفلة</string>
+    <string name="locked_note_open">اضغط لفتحها بالبصمة</string>
+    <string name="in_trash">في المحذوفات</string>
+    <string name="in_trash_hint">هذه الملاحظة في المحذوفات.</string>
+    <string name="open_to_read">فتح للقراءة</string>
+    <string name="note_in">ملاحظة · %1$s</string>
 </resources>

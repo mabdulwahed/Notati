@@ -171,7 +171,10 @@ class LineSpan(val look: Look, private val colors: EditorColors, private val dp:
     }
 }
 
-class LetterSpan(val style: Style, val href: String?, private val colors: EditorColors) : MetricAffectingSpan() {
+/** What there is to say of a note that a link leads to, beside its name. */
+data class LinkedNote(val state: State, val about: String = "") { enum class State { HERE, TRASHED, LOCKED, GONE } }
+
+class LetterSpan(val style: Style, val href: String?, private val colors: EditorColors, private val note: LinkedNote? = null) : MetricAffectingSpan() {
     override fun updateMeasureState(p: TextPaint) = when (style) {
         Style.BOLD -> p.typeface = Typeface.create(p.typeface, if (p.typeface?.isItalic == true) Typeface.BOLD_ITALIC else Typeface.BOLD)
         Style.ITALIC -> p.textSkewX = -.22f // Arabic fonts have no italic letters of their own
@@ -183,7 +186,12 @@ class LetterSpan(val style: Style, val href: String?, private val colors: Editor
         updateMeasureState(p)
         if (p.color == 0) return // in a closed section
         when (style) {
-            Style.LINK -> { p.color = colors.accent; p.isUnderlineText = true }
+            Style.LINK -> when (note?.state) {
+                null -> { p.color = colors.accent; p.isUnderlineText = true }
+                LinkedNote.State.GONE -> Unit // its name is a word like any other
+                LinkedNote.State.TRASHED -> { p.color = colors.faint; p.isStrikeThruText = true }
+                else -> p.color = colors.accent
+            }
             Style.UNDERLINE -> p.isUnderlineText = true
             Style.STRIKE -> p.isStrikeThruText = true
             Style.HIGHLIGHT -> p.bgColor = colors.highlight
@@ -207,22 +215,47 @@ class SiteSpan(val site: String, private val room: Int) : ReplacementSpan() {
     }
 }
 
+/** The name that stands for a locked note, with a lock before it, on one row. */
+class LockedSpan(private val icon: Drawable, private val rtl: Boolean, private val color: Int) : ReplacementSpan() {
+    private fun side(p: Paint) = p.textSize * .95f
+    override fun getSize(p: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        if (fm != null) p.getFontMetricsInt(fm)
+        return ceil(p.measureText(text, start, end) + side(p) * 1.25f).toInt()
+    }
+    override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
+        if (p.color == 0) return
+        p.color = color
+        val (side, wide) = side(p) to p.measureText(text, start, end)
+        val at = if (rtl) x + wide + side * .25f else x
+        icon.setBounds(at.toInt(), (y - side * .85f).toInt(), (at + side).toInt(), (y + side * .15f).toInt())
+        icon.draw(c)
+        c.drawText(text, start, end, if (rtl) x else x + side * 1.25f, y.toFloat(), p)
+    }
+}
+
 /** What the page a link leads to says about itself. */
 data class LinkPreview(val title: String, val picture: Bitmap?, val site: String? = null)
+
+/** A button at the end of a card. */
+class CardAction(val name: String, val paint: TextPaint, val back: Int)
 
 /** The card of a page in place of its address: the picture at the side where the interface starts, then the title and the site. */
 class CardSpan(
     private val site: String, val preview: LinkPreview?, private val globe: Drawable, val width: Int, private val rtl: Boolean,
     private val titlePaint: TextPaint, private val sitePaint: TextPaint, private val colors: EditorColors, private val dp: Float,
+    /** That of a note is lower, as it has no picture. */
+    private val low: Boolean = false, private val tile: Int = colors.code, private val action: CardAction? = null,
 ) : ReplacementSpan() {
-    private val side = minOf(92 * dp, width * .3f)
-    private val room = maxOf(1, (width - side - 28 * dp).toInt())
+    private val side = minOf((if (low) 64 else 92) * dp, width * .3f)
+    /** How much of the end of the card its button takes. */
+    val actionWidth = action?.let { it.paint.measureText(it.name) + 40 * dp } ?: 0f
+    private val room = maxOf(1, (width - side - 28 * dp - actionWidth).toInt())
     private val title = preview?.title?.takeIf { it.isNotEmpty() }?.let {
-        StaticLayout.Builder.obtain(it, 0, it.length, titlePaint, room).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END)
+        StaticLayout.Builder.obtain(it, 0, it.length, titlePaint, room).setMaxLines(if (low) 1 else 2).setEllipsize(TextUtils.TruncateAt.END)
             .setTextDirection(if (rtl) TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR).setIncludePad(false).build()
     }
     /** The same with and without a title, so that the text below does not move when the title arrives. */
-    val height = maxOf(92 * dp, 2 * titlePaint.fontSpacing + sitePaint.fontSpacing + 24 * dp).toInt()
+    val height = maxOf((if (low) 72 else 92) * dp, (if (low) 1 else 2) * titlePaint.fontSpacing + sitePaint.fontSpacing + 24 * dp).toInt()
     private val gap = (6 * dp).toInt()
 
     override fun getSize(p: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
@@ -247,13 +280,21 @@ class CardSpan(
             c.drawBitmap(bitmap, Rect(l.toInt(), t.toInt(), (l + w).toInt(), (t + h).toInt()), pictureBox, paint)
         } else {
             c.drawRect(pictureBox, paint)
+            paint.color = tile
+            c.drawRect(pictureBox, paint)
             val half = (13 * dp).toInt()
             val (cx, cy) = pictureBox.centerX().toInt() to pictureBox.centerY().toInt()
             globe.setBounds(cx - half, cy - half, cx + half, cy + half)
             globe.draw(c)
         }
         c.restore()
-        val left = if (rtl) box.left + 14 * dp else pictureBox.right + 14 * dp
+        if (action != null) {
+            val pill = RectF(0f, box.centerY() - 18 * dp, actionWidth - 12 * dp, box.centerY() + 18 * dp).apply { offset(if (rtl) box.left + 12 * dp else box.right - actionWidth, 0f) }
+            paint.color = action.back
+            c.drawRoundRect(pill, 18 * dp, 18 * dp, paint)
+            c.drawText(action.name, pill.centerX() - action.paint.measureText(action.name) / 2, pill.centerY() - (action.paint.fontMetrics.ascent + action.paint.fontMetrics.descent) / 2, action.paint)
+        }
+        val left = if (rtl) box.left + 14 * dp + actionWidth else pictureBox.right + 14 * dp
         val siteHeight = sitePaint.fontSpacing
         val space = if (title == null) 0f else 4 * dp
         var at = box.centerY() - ((title?.height ?: 0) + space + siteHeight) / 2
