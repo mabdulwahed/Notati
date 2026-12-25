@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mabdulwahed.notati.data.NotABackup
+import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.data.restoreBackup
 import io.github.mabdulwahed.notati.data.saveBackup
 import io.github.mabdulwahed.notati.ui.*
@@ -114,6 +115,9 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     LaunchedEffect(store.notes, store.fetched) { delay(3000); app.pdfs.look() }
     LaunchedEffect(store.loaded) { if (store.loaded) application.titles.look() }
 
+    val reminders = remember(store.notes) { app.store.notes.mapNotNull { n -> if (n.trashed) null else n.reminder?.let { n.id to it } } }
+    LaunchedEffect(store.loaded, reminders) { application.reminders.plan() }
+
     val lock = app.lock
     val activity = LocalActivity.current!!
     // The list of recent apps shows no picture of a locked one.
@@ -149,6 +153,7 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
                     Screen.Search -> SearchScreen(app)
                     Screen.Settings -> SettingsScreen(app, { app.whenOpen { backup.save() } }, backup.open)
                     Screen.Files -> FilesScreen(app)
+                    Screen.Reminders -> RemindersScreen(app)
                     is Screen.Notes -> NotesScreen(app, screen.place)
                     is Screen.Editor -> EditorScreen(app, screen.id, stack.getOrNull(stack.size - 2))
                 }
@@ -170,7 +175,7 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
             }
         }
         // Beside the round button where there is one, and over the tools of a note.
-        val besides = when (app.stack.last()) { Screen.Home, is Screen.Notes -> 92.dp; is Screen.Editor -> 72.dp; else -> 18.dp }
+        val besides = when (app.stack.last()) { Screen.Home, Screen.Reminders, is Screen.Notes -> 92.dp; is Screen.Editor -> 72.dp; else -> 18.dp }
         SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().imePadding().padding(start = 18.dp, end = besides, bottom = if (app.stack.last() is Screen.Editor) 64.dp else 22.dp)) { Said(it, app.sayIcon) }
     }
 }

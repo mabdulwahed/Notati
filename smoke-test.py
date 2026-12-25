@@ -248,7 +248,7 @@ def run(apk):
     # Google's scanner. An emulator may not have it, but the app has to get as far as asking for it.
     tap('ملاحظة جديدة')
     tool('إرفاق')
-    tap('مسح مستند')
+    tap('مسح')
     time.sleep(8)
     shot('14-scan')
     said = [l for l in adb('logcat', '-d').splitlines() if re.search(r' Scan *:|ComponentDiscovery|documentscan', l, re.I)]
@@ -262,7 +262,7 @@ def run(apk):
     # The camera app opens for the note, and its picture comes back to it. Not every emulator has a camera.
     tap('ملاحظة جديدة')
     tool('إرفاق')
-    tap('التقاط صورة')
+    tap('كاميرا')
     time.sleep(5)
     shot('14-camera')
     try:
@@ -280,7 +280,7 @@ def run(apk):
 
     # A voice recording, made and played. The emulator's microphone hears nothing, which makes a file all the same.
     tool('إرفاق')
-    tap('تسجيل صوتي')
+    tap('تسجيل')
     tap('While using the app')
     wait_for('يجري التسجيل')
     key('KEYCODE_POWER')  # it goes on while the screen is off
@@ -374,6 +374,28 @@ def run(apk):
     wait_for('ممحاة')
     tap('تم')
     key('BACK')
+
+    # A reminder for tomorrow morning, heard once the clock is moved there, if the emulator allows that
+    tap('ملاحظة جديدة')
+    write('callback')
+    tap('تذكير')
+    tap('غداً صباحاً')
+    tap('Allow')
+    wait_for('غداً 9:00')
+    shot('16-reminder')
+    key('BACK')
+    assert APP in ''.join(re.findall(r'RTC_WAKEUP.*', adb('shell', 'dumpsys', 'alarm'))), 'no alarm is set'
+    key('HOME')
+    now = int(adb('shell', 'date', '+%s'))
+    adb('shell', 'cmd', 'alarm', 'set-time', str((now + 24 * 3600) * 1000), check=False)
+    if int(adb('shell', 'date', '+%s')) - now > 3600:
+        adb('shell', 'cmd', 'statusbar', 'expand-notifications')
+        wait_for('callback', 60)
+        shot('16-reminder-rang')
+        adb('shell', 'cmd', 'statusbar', 'collapse')
+    else:
+        print('the clock of this emulator does not move')
+    launch()
 
     # The lock, with the code of the phone in place of a finger
     adb('shell', 'locksettings', 'set-pin', '1234')

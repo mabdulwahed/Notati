@@ -545,7 +545,7 @@ class ScreensTest {
         rule.mainClock.autoAdvance = false // the time on the bar never rests
         fun go() = repeat(5) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(200) }
         tool("إرفاق").performClick(); go(); picture("attach-record")
-        rule.onNodeWithText("تسجيل صوتي").performClick(); go()
+        rule.onNodeWithText("تسجيل").performClick(); go()
         assertEquals("ask", app.recorder.noteId)
         assertEquals("io.github.mabdulwahed.notati.RecordingService", shadowOf(app).nextStartedService.component!!.className)
         rule.onNodeWithText("يجري التسجيل").assertExists()
@@ -574,7 +574,7 @@ class ScreensTest {
         assertTrue(!app.player.playing)
 
         // Leaving the note keeps what is being recorded, and a recording without its page goes to its note too.
-        tool("إرفاق").performClick(); go(); rule.onNodeWithText("تسجيل صوتي").performClick(); go()
+        tool("إرفاق").performClick(); go(); rule.onNodeWithText("تسجيل").performClick(); go()
         rule.onNodeWithText("اجتماعات").performClick(); go(); go()
         assertEquals(2, app.store.note("ask")!!.attachments.size)
         rule.runOnUiThread { assertTrue(app.recorder.start("en", "a.m4a")); assertTrue(!app.recorder.start("ask", "b.m4a")); assertTrue(app.recorder.finish()) }
@@ -592,7 +592,7 @@ class ScreensTest {
         fun capture(): Pair<Intent, File> {
             tool("إرفاق").performClick(); rule.waitForIdle()
             shot("attach")
-            rule.onNodeWithText("التقاط صورة").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("كاميرا").performClick(); rule.waitForIdle()
             val asked = shadowOf(activity).nextStartedActivityForResult.intent
             assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, asked.action)
             assertTrue(asked.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
@@ -1093,7 +1093,7 @@ class ScreensTest {
         row("أفكار العرض الربعي").performClick(); rule.waitForIdle()
         rule.runOnUiThread { editor()!!.run { requestFocus(); setSelection(doc.text.length) } }
         tool("إرفاق").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("ربط بملاحظة").performClick(); rule.waitForIdle(); shot("link-picker")
+        rule.onNodeWithText("ملاحظة").performClick(); rule.waitForIdle(); shot("link-picker")
         rule.onAllNodes(hasText("أفكار العرض الربعي") and hasClickAction()).assertCountEquals(0)
         button("بحث في الملاحظات").performTextInput("اسئله"); rule.waitForIdle(); shot("link-picker-search")
         rule.onAllNodes(hasText("أسئلة لاجتماع الأحد") and hasClickAction()).onLast().performClick(); rule.waitForIdle()
@@ -1133,5 +1133,76 @@ class ScreensTest {
         rule.runOnUiThread { app.lock.openFolders(activity) }; rule.waitForIdle(); Thread.sleep(300); rule.waitForIdle()
         assertEquals("انظر أسئلة لاجتماع الأحد قبل البدء\nDesign review notes", editor()!!.doc.text)
         rule.onNodeWithText("مذكورة في").assertExists()
+    }
+
+    private val notifications get() = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+    private val alarms get() = shadowOf(app.getSystemService(android.app.AlarmManager::class.java))
+
+    @Test fun `a reminder rings once at its time, and its buttons end it or put it off`() {
+        var now = java.time.LocalDateTime.of(2026, 12, 25, 14, 0)
+        val reminders = Reminders(app) { now }
+        fun of(id: String) = app.store.note(id)!!.reminder
+        fun shown() = notifications.allNotifications.map { it.extras.getString("android.title") to it.extras.getString("android.text") }
+        rule.runOnUiThread {
+            app.prefs.toggleLocked("me")
+            app.store.save(Note("secret", "كلمة السر", "<p>1234</p>", "1234", "me"))
+            app.store.save(app.store.note("ask")!!.remind(Reminder(now.plusHours(2))))
+            app.store.save(app.store.note("show")!!.remind(Reminder(now.plusHours(3), Repeat.DAILY)))
+            app.store.save(app.store.note("secret")!!.remind(Reminder(now.plusHours(3))))
+            app.store.save(app.store.note("gone")!!.remind(Reminder(now.plusHours(1))))
+            reminders.plan()
+            val zone = java.time.ZoneId.systemDefault()
+            fun next() = Instant.ofEpochMilli(alarms.peekNextScheduledAlarm()!!.triggerAtMs).atZone(zone).toLocalDateTime()
+            assertEquals(now.plusHours(2), next())
+            assertEquals(0, shown().size)
+            now = now.plusHours(2); reminders.plan()
+            assertEquals(listOf("أسئلة لاجتماع الأحد" to "متى نبدأ التجربة؟ ومن يراجع النتائج؟"), shown())
+            // It is not said again, and the others are rung though the phone was off at their time.
+            now = now.plusHours(5); reminders.plan()
+            assertEquals(3, shown().size)
+            assertTrue(shown().toString(), "تذكير من ملاحظة مقفلة" to "اضغط لفتحها بالبصمة" in shown())
+            assertTrue(shown().none { "السر" in it.first!! || "1234" in it.second!! })
+            assertEquals(java.time.LocalDateTime.of(2026, 12, 26, 17, 0), next())
+            reminders.done("ask"); reminders.later("secret"); reminders.done("show")
+            assertEquals(0, shown().size)
+            assertNull(of("ask"))
+            assertEquals(java.time.LocalDateTime.of(2026, 12, 26, 17, 0), of("show")!!.at)
+            assertEquals(now.plusHours(1), next())
+            // Taken away in the app, it goes from the notifications too.
+            now = now.plusHours(1); reminders.plan()
+            assertEquals(1, shown().size)
+            app.store.save(app.store.note("secret")!!.remind(null)); reminders.plan()
+            assertEquals(0, shown().size)
+        }
+    }
+
+    @Test fun `a note is given a reminder, which the page of reminders ends`() {
+        val day = java.time.LocalDate.now()
+        rule.runOnUiThread {
+            app.store.save(app.store.note("tasks")!!.remind(Reminder(day.minusDays(1).atTime(16, 0))), touch = false)
+            app.store.save(app.store.note("en")!!.remind(Reminder(day.plusDays(9).atTime(9, 0), Repeat.WEEKLY)), touch = false)
+        }
+        start(); openMeetings(); shot("remind-list")
+        row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("تذكير").performClick(); shot("remind-sheet")
+        rule.onNodeWithText("تاريخ ووقت آخر").performClick(); shot("remind-day")
+        rule.onNodeWithText("الوقت").performClick(); shot("remind-time")
+        rule.onNodeWithText("اختيار").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("التكرار").performClick(); shot("remind-repeat")
+        rule.onNodeWithText("كل يوم").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("حفظ").performClick(); rule.waitForIdle()
+        assertEquals(Reminder(day.plusDays(1).atTime(9, 0), Repeat.DAILY), app.store.note("ask")!!.reminder)
+        shot("remind-set")
+        repeat(2) { rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }; shot("remind-home")
+        row("التذكيرات").performClick(); shot("remind-page")
+        rule.onAllNodesWithContentDescription("إنهاء التذكير").onFirst().performClick(); shot("remind-done")
+        assertNull(app.store.note("tasks")!!.reminder)
+        rule.onNodeWithText("تراجع").performClick(); rule.waitForIdle()
+        assertEquals(day.minusDays(1).atTime(16, 0), app.store.note("tasks")!!.reminder!!.at)
+        row("مهام قبل الإطلاق").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("أمس 4:00 م").performClick(); shot("remind-missed")
+        rule.onNodeWithText("حذف التذكير").performClick(); rule.waitForIdle()
+        assertNull(app.store.note("tasks")!!.reminder)
+        tool("إرفاق").performClick(); shot("attach-grid")
     }
 }

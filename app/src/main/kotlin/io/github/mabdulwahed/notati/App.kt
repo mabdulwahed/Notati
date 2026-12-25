@@ -51,6 +51,7 @@ class App : Application() {
     val pdfs by lazy { PdfTexts(store, MainScope()) { readPdf(it) } }
     internal var askPhone: (Activity, String, (Boolean) -> Unit) -> Unit = ::askPhone
     val lock by lazy { Lock(prefs) { activity, title, done -> askPhone(activity, title, done) } }
+    val reminders by lazy { Reminders(this) }
     private val network by lazy { PhoneNetwork(this) }
     /** Lets the page of an open note store what was just written in it. */
     var beforeNoteChanges: (String) -> Unit = {}

@@ -85,6 +85,7 @@ import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Preview
 import io.github.mabdulwahed.notati.data.linkOf
 import io.github.mabdulwahed.notati.data.onlyLink
+import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.Wish
 import io.github.mabdulwahed.notati.draw.*
@@ -226,21 +227,31 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
     /** Asks for the sheet where the note's labels are chosen. */
     var onLabels: () -> Unit = {}
 
-    /** The note's labels, and a button to add one, under its title. */
+    /** Asks for the sheet where its reminder is set. */
+    var onReminder: () -> Unit = {}
+
+    /** The note's labels and its reminder, and buttons to add them, under its title. */
     @Composable
     private fun Labels() {
         val c = LocalColors.current
-        val mine = app.current(id)?.labels.orEmpty()
-        val labels = store.labels.filter { it.id in mine }
+        val now = app.current(id)
+        val labels = store.labels.filter { it.id in now?.labels.orEmpty() }
         if (labels.isEmpty() && readOnly) return
         val add = stringResource(R.string.add_label)
-        // The row takes the touch, as the labels are smaller than a finger.
-        FlowRow(
-            Modifier.clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.then(if (readOnly) Modifier else Modifier.semantics { contentDescription = add }).heightIn(min = 48.dp),
-            Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterVertically,
-        ) {
-            for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f))
-            if (!readOnly) Chip(R.drawable.ic_plus, stringResource(R.string.a_label), c.text, c.muted.copy(alpha = .14f))
+        val back = c.muted.copy(alpha = .14f)
+        // The rows take the touch, as what is in them is smaller than a finger.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable(!readOnly, role = Role.Button) { onLabels() }.then(if (readOnly) Modifier else Modifier.semantics { contentDescription = add }).heightIn(min = 48.dp),
+                Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterVertically,
+            ) {
+                for (l in labels) Chip(R.drawable.ic_tag, l.name, c.labelText(l.color), labelColor(l.color).copy(alpha = .16f))
+                if (!readOnly) Chip(R.drawable.ic_plus, stringResource(R.string.a_label), c.text, back)
+            }
+            if (!readOnly) Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { onReminder() }.heightIn(min = 48.dp), Alignment.Center) {
+                val reminder = now?.reminder
+                if (reminder != null) ReminderChip(reminder) else Chip(R.drawable.ic_plus, stringResource(R.string.a_reminder), c.text, back)
+            }
         }
     }
 
@@ -522,6 +533,9 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     var panel by remember { mutableStateOf(Panel.NONE) }
     var labels by remember { mutableStateOf(false) }
     SideEffect { open.onLabels = { panel = Panel.NONE; open.save(); open.keyboard(false); labels = true } }
+    var reminding by remember { mutableStateOf(false) }
+    val reminderHelp = rememberReminderHelp(app)
+    SideEffect { open.onReminder = { panel = Panel.NONE; open.save(); open.keyboard(false); reminding = true } }
     var versions by remember { mutableStateOf(false) }
     SideEffect { open.onVersions = { panel = Panel.NONE; open.save(); open.keyboard(false); versions = true } }
     var held by remember { mutableStateOf<Attachment?>(null) }
@@ -642,7 +656,7 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
     else Column(Modifier.fillMaxSize().background(c.note(note.color, page = true)).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val place = (behind as? Screen.Notes)?.place
-            BackButton(place?.let { app.nameOf(it) } ?: (behind as? Screen.Editor)?.let { context.nameOfLinked(app.store, it.id, app.hidden) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
+            BackButton(place?.let { app.nameOf(it) } ?: (behind as? Screen.Editor)?.let { context.nameOfLinked(app.store, it.id, app.hidden) } ?: stringResource(when (behind) { Screen.Search -> R.string.search_results; Screen.Files -> R.string.attachment; Screen.Reminders -> R.string.reminders; else -> R.string.app_title }), Modifier.weight(1f), ::leave)
             if (note.trashed) {
                 GlyphButton(R.drawable.ic_rotate_ccw, stringResource(R.string.restore)) { app.restore(listOf(note)); leave() }
                 GlyphButton(R.drawable.ic_trash_2, stringResource(R.string.delete_forever), tint = c.red) { forever = true }
@@ -681,10 +695,11 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
             if (panel == Panel.ATTACH) AttachPanel(
                 { panel = Panel.NONE; pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ::takePicture,
-                { panel = Panel.NONE; picking = Picking(null) },
                 { panel = Panel.NONE; open.storeEmpty(); scan() },
-                { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
                 { panel = Panel.NONE; files.launch(arrayOf("*/*")) },
+                { panel = Panel.NONE; if (recorder.noteId == null) microphone.launch(Manifest.permission.RECORD_AUDIO) },
+                { draw(null) },
+                { panel = Panel.NONE; picking = Picking(null) },
             )
             if (recorder.noteId == id) { HorizontalDivider(color = c.line); RecordingBar(recorder, open::endRecording) }
             if (toolsAway) Spacer(Modifier.navigationBarsPadding())
@@ -717,6 +732,10 @@ fun EditorScreen(app: AppState, id: String, behind: Screen?) {
         context.toast(R.string.version_restored)
     }
     if (labels) NoteLabelsSheet(app, note.labels, { labels = false }) { label -> app.current(id)?.let { if (label !in it.labels) app.prefs.usedLabel(label); app.keep(it.copy(labels = it.labels.toggled(label))) } }
+    if (reminding) ReminderSheet(note.reminder, { reminding = false }, { app.current(id)?.let(app::finish) }) { to ->
+        app.remind(id, to)
+        if (to != null) reminderHelp()
+    }
     held?.let { att -> FileMenu(app, att, { held = null }) { open.remove(att) } }
     heldLink?.let { held ->
         if (held.noteId == null) LinkMenu(open, held, note.trashed) { heldLink = null }
@@ -771,25 +790,27 @@ private object Camera : TakePicture() {
 }
 
 @Composable
-private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onNote: () -> Unit, onScan: () -> Unit, onRecord: () -> Unit, onFile: () -> Unit) {
+private fun AttachPanel(onPicture: () -> Unit, onCamera: () -> Unit, onScan: () -> Unit, onFile: () -> Unit, onRecord: () -> Unit, onDraw: () -> Unit, onNote: () -> Unit) {
     val c = LocalColors.current
-    Column(Modifier.fillMaxWidth().background(c.page).padding(16.dp)) {
-        Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.card)) {
-            for ((row, onClick) in listOf(
-                listOf(R.drawable.ic_image, R.string.attach_picture, R.string.picture_place) to onPicture,
-                listOf(R.drawable.ic_camera, R.string.attach_camera, R.string.picture_place) to onCamera,
-                listOf(R.drawable.ic_notebook_text, R.string.link_note, R.string.note_place) to onNote,
-                listOf(R.drawable.ic_scan_line, R.string.attach_scan, R.string.file_place) to onScan,
-                listOf(R.drawable.ic_mic, R.string.attach_record, R.string.file_place) to onRecord,
-                listOf(R.drawable.ic_file, R.string.attach_file, R.string.file_place) to onFile,
-            )) {
-                if (onClick !== onPicture) HorizontalDivider(Modifier.padding(start = 52.dp), color = c.line)
-                Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Glyph(row[0], null, c.accent)
-                    Text(stringResource(row[1]), Modifier.weight(1f), c.text, fontSize = 17.sp)
-                    Text(stringResource(row[2]), color = c.muted, fontSize = 14.sp)
-                }
+    val all = listOf(
+        Triple(R.drawable.ic_image, R.string.attach_picture, onPicture),
+        Triple(R.drawable.ic_camera, R.string.attach_camera, onCamera),
+        Triple(R.drawable.ic_scan_line, R.string.attach_scan, onScan),
+        Triple(R.drawable.ic_file, R.string.attach_file, onFile),
+        Triple(R.drawable.ic_mic, R.string.attach_record, onRecord),
+        Triple(R.drawable.ic_signature, R.string.draw, onDraw),
+        Triple(R.drawable.ic_notebook_text, R.string.attach_note, onNote),
+    )
+    Column(Modifier.fillMaxWidth().background(c.page).padding(8.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
+        for (row in all.chunked(4)) Row(Modifier.fillMaxWidth()) {
+            for ((icon, name, onClick) in row) Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(4.dp, 8.dp),
+                Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(56.dp).background(c.card, RoundedCornerShape(16.dp)), Alignment.Center) { Glyph(icon, null, c.accent) }
+                Text(stringResource(name), color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

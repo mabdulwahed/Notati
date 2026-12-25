@@ -64,6 +64,11 @@ class Prefs(private val store: SharedPreferences) {
     var inboxIcon by mutableStateOf(store.getString("inboxIcon", null))
         private set
 
+    /** Whether it was said that Samsung silences apps that are not opened. */
+    var toldOfSleep = store.getBoolean("toldOfSleep", false)
+        private set
+    fun tellOfSleep() { toldOfSleep = true; store.edit { putBoolean("toldOfSleep", true) } }
+
     /** Large files wait for Wi-Fi. */
     var wifiOnly by mutableStateOf(store.getBoolean("wifiOnly", true))
         private set
@@ -168,6 +173,7 @@ sealed interface Screen {
     data object Search : Screen { override val key = "search" }
     data object Settings : Screen { override val key = "settings" }
     data object Files : Screen { override val key = "files" }
+    data object Reminders : Screen { override val key = "reminders" }
     data class Notes(val place: Place) : Screen { override val key = "notes/${place.key}" }
     data class Editor(val id: String) : Screen { override val key = "note/$id" }
 
@@ -177,6 +183,7 @@ sealed interface Screen {
             key == "search" -> Search
             key == "settings" -> Settings
             key == "files" -> Files
+            key == "reminders" -> Reminders
             key.startsWith("notes/") -> Notes(Place.of(key.removePrefix("notes/")))
             else -> Editor(key.removePrefix("note/"))
         }
