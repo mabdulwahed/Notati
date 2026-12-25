@@ -106,13 +106,13 @@ $copied = [System.Windows.Forms.Clipboard]::GetText('Html')
 if ($copied.Contains('<strong>') -and [System.Windows.Forms.Clipboard]::GetText().Contains('غامق')) { Write-Host 'ok     copy' } else { Write-Host "WRONG  copy: $copied"; $script:wrong += 'copy' }
 
 # A paragraph and a list as Word and browsers put them: HTML in UTF-8 with places counted in bytes.
-$start = "<html><body>`r`n<!--StartFragment-->"
+$opening = "<html><body>`r`n<!--StartFragment-->"
 $part = '<p class=MsoNormal dir=RTL>من <b>Word</b> و<u>تحته خط</u></p><ul><li>بند ملصق</li></ul>'
-$end = "<!--EndFragment-->`r`n</body></html>"
+$closing = "<!--EndFragment-->`r`n</body></html>"
 $head = "Version:1.0`r`nStartHTML:{0:D8}`r`nEndHTML:{1:D8}`r`nStartFragment:{2:D8}`r`nEndFragment:{3:D8}`r`n"
 $count = { param($t) [Text.Encoding]::UTF8.GetByteCount($t) }
-$h = & $count ($head -f 0, 0, 0, 0); $a = $h + (& $count $start); $b = $a + (& $count $part); $e = $b + (& $count $end)
-$html = ($head -f $h, $e, $a, $b) + $start + $part + $end
+$h = & $count ($head -f 0, 0, 0, 0); $a = $h + (& $count $opening); $b = $a + (& $count $part); $e = $b + (& $count $closing)
+$html = ($head -f $h, $e, $a, $b) + $opening + $part + $closing
 $data = New-Object System.Windows.Forms.DataObject
 $data.SetData('HTML Format', (New-Object IO.MemoryStream (, [Text.Encoding]::UTF8.GetBytes($html))))
 $data.SetText('من Word وتحته خط')
