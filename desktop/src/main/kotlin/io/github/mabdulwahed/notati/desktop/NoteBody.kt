@@ -3,7 +3,6 @@ package io.github.mabdulwahed.notati.desktop
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
@@ -14,6 +13,7 @@ import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -85,7 +85,8 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
         val at = now.cursorAt(editing.cursor)
         val room = 28 * density.density
         val (from, to) = top + at.top - room to top + at.bottom + room
-        if (from < scroll.value) scroll.scrollTo(from.roundToInt().coerceAtLeast(0))
+        if (at.top <= now.cursorAt(0).top) scroll.scrollTo(0) // with the title
+        else if (from < scroll.value) scroll.scrollTo(from.roundToInt().coerceAtLeast(0))
         else if (to > scroll.value + viewport) scroll.scrollTo((to - viewport).roundToInt())
     }
 
@@ -99,7 +100,7 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent(keys::onKey)
             .then(Typing(editing) { p -> now.cursorAt(p).translate(Offset(margin.toFloat(), 0f) + (placed[0]?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero)) })
-            .focusable()
+            .focusTarget() // not focusable(), which scrolls the title away to show the text
             .pointerHoverIcon(over)
             .pointerInput(editing, margin) {
                 var clicks = 0

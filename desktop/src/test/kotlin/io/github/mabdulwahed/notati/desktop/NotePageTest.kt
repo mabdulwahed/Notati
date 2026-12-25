@@ -179,6 +179,13 @@ class NotePageTest {
         key(Key.Enter); type("م"); assertEquals("منص", e.doc.text)
     }
 
+    @Test fun `the title is there when the note opens, and with the first line`() {
+        show(null, height = 420)
+        val top = body.top
+        assertTrue("$top", top > 57)
+        key(Key.MoveEnd, ctrl = true); assertTrue(body.top < top); key(Key.MoveHome, ctrl = true); assertEquals(top, body.top)
+    }
+
     @Test fun `a long note stays quick, and follows the cursor`() {
         show("<p>سطر فيه كلمات بالعربية وEnglish أيضا</p>".repeat(1500))
         key(Key.MoveEnd, ctrl = true); picture("long")

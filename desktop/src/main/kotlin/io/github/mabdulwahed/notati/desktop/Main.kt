@@ -253,9 +253,12 @@ private fun choosePictures(window: java.awt.Frame): List<File> = FileDialog(wind
 
 fun main() {
     val open = Open(Trial(Trial.folder()), SystemClip)
+    // Whole on a small screen too, above the taskbar.
+    val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+    val size = DpSize(minOf(1080, screen.width).dp, minOf(800, screen.height).dp)
     application(exitProcessOnExit = true) {
         val picture = remember { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(Open::class.java.getResourceAsStream("/notati.png")!!.use { it.readBytes() }).toComposeImageBitmap()) }
-        Window({ runCatching { open.save() }; exitApplication() }, rememberWindowState(size = DpSize(1080.dp, 800.dp), position = WindowPosition(Alignment.Center)), title = "نوتاتي", icon = picture) {
+        Window({ runCatching { open.save() }; exitApplication() }, rememberWindowState(size = size, position = WindowPosition((screen.x + (screen.width - size.width.value) / 2).dp, (screen.y + (screen.height - size.height.value) / 2).dp)), title = "نوتاتي", icon = picture) {
             window.minimumSize = java.awt.Dimension(620, 420)
             NotePage(open, { choosePictures(window) })
         }
