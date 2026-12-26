@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What is said otherwise on a computer than on a phone, and what only the computer says. The other words are the Android app's. -->
+<resources>
+    <string name="open_failed_what">لم تُحذف ملاحظاتك. تأكد من وجود مساحة على الحاسوب ثم أعد المحاولة. لا تحذف مجلد «Notati Data».</string>
+    <string name="save_failed">لم يُحفظ آخر تعديل. تأكد من وجود مساحة على الحاسوب.</string>
+    <string name="some_unread">تعذرت قراءة بعض الملاحظات على الحاسوب. بقيت كما هي ولم تُحذف.</string>
+    <string name="search_hint">ابحث في العناوين والنصوص والوسوم والمجلدات.</string>
+
+    <string name="add_picture">إضافة صورة</string>
+    <string name="add_picture_failed">تعذرت إضافة الصورة</string>
+    <string name="note_text">نص الملاحظة</string>
+    <string name="cut">قص</string>
+    <string name="copy">نسخ</string>
+    <string name="paste">لصق</string>
+    <string name="paste_text">لصق النص فقط</string>
+    <string name="select_all">تحديد الكل</string>
+    <string name="link_edit">تعديل الرابط</string>
+    <string name="more_formats">تنسيقات أخرى</string>
+    <string name="close_note">إغلاق الملاحظة</string>
+    <string name="pick_note">اختر ملاحظة لتقرأها هنا</string>
+    <string name="font_and_size">الخط وحجم النص</string>
+    <string name="data_folder">مجلد الملاحظات على الحاسوب</string>
+    <string name="picture_name">صورة %1$s</string>
+    <string name="sample_title">جرّب نوتاتي من هنا</string>
+    <string name="chosen">المحدد: %1$s</string>
+    <string name="open_window">فتح في نافذة مستقلة</string>
+    <string name="double_click">نقرتان</string>
+    <string name="in_window">هذه الملاحظة مفتوحة في نافذتها</string>
+    <string name="show_window">إظهار النافذة</string>
+    <string name="back_here">إعادتها إلى هنا</string>
+    <string name="resize_side">عرض عمود المجلدات</string>
+    <string name="resize_list">عرض عمود الملاحظات</string>
+    <string name="sync_what">تُحفظ ملاحظاتك ومرفقاتها في مجلد خاص بنوتاتي في OneDrive، فتجد ملاحظات هاتفك هنا وملاحظات الحاسوب على هاتفك. ولا يصل التطبيق إلى بقية ملفاتك هناك.</string>
+    <string name="sign_in_how">تُفتح صفحة Microsoft في المتصفح. بعد تسجيل الدخول يسألك المتصفح عن فتح Notati، فاضغط «فتح». استعمل الحساب نفسه الذي في هاتفك.</string>
+    <string name="sign_in_refused">تعذر تسجيل الدخول. حاول مرة أخرى.\nالتفاصيل: %1$s</string>
+    <string name="no_browser">تعذر فتح المتصفح</string>
+    <string name="sync_expired">انتهت صلاحية الدخول. سجّل الدخول من جديد لتستمر المزامنة، وملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="sign_out_what">تتوقف المزامنة، وتبقى ملاحظاتك على الحاسوب وفي OneDrive.</string>
+    <string name="trouble_busy">خدمة OneDrive مشغولة الآن. ستُعاد المحاولة تلقائيًا، وملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="trouble_full">امتلأت مساحة OneDrive. احذف منها ما لا تحتاجه ثم زامن من جديد. ملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="trouble_not_allowed">لم يسمح OneDrive بالوصول. سجّل الخروج ثم الدخول من جديد. ملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="trouble_phone_full">امتلأ قرص الحاسوب. وفّر مساحة ثم زامن من جديد.</string>
+    <string name="refused_what">بقيت هذه الملفات على الحاسوب ولم تُرفع. تأكد من المساحة في OneDrive، أو أرفق الملف باسم آخر:</string>
+    <string name="other_account_what">ملفات في الحساب السابق وليست على هذا الحاسوب: %1$s. لن تُفتح من الحساب الجديد.\n\nللاحتفاظ بها، اضغط إلغاء ثم ادخل بالحساب السابق وافتحها.</string>
+    <string name="attachments_size">المرفقات على الحاسوب</string>
+    <string name="large_files">الملفات التي تزيد على 10 م.ب تبقى في OneDrive، وتُنزّل إلى الحاسوب عند فتحها أول مرة.</string>
+    <string name="show_more">عرض المزيد</string>
+
+    <string name="attach_file">إرفاق ملف</string>
+    <string name="attach_files">إرفاق ملفات</string>
+    <string name="add_file_failed">تعذرت إضافة بعض الملفات</string>
+    <string name="drop_here">أفلت الملفات هنا لإضافتها إلى الملاحظة</string>
+    <string name="open_picture">فتح الصورة</string>
+    <string name="save_as">حفظ باسم…</string>
+    <string name="file_saved">حُفظ الملف: %1$s</string>
+    <string name="file_not_saved">تعذر حفظ الملف</string>
+    <string name="file_failed">تعذر فتح الملف</string>
+    <string name="file_missing">ملف هذا المرفق غير موجود على الحاسوب</string>
+    <string name="no_app">لم يُفتح الملف. قد لا يوجد برنامج يفتحه على الحاسوب.</string>
+    <string name="file_updated">حُفظ تعديلك على %1$s في الملاحظة</string>
+
+    <string name="row_below">إضافة صف تحته</string>
+    <string name="column_after">إضافة عمود بعده</string>
+
+    <string name="ctrl_click">Ctrl مع نقرة</string>
+    <string name="locked_note_open">اضغط لفتحها عبر Windows Hello</string>
+    <string name="linked_in_trash">الملاحظة التي يؤدي إليها هذا الرابط في المحذوفات.</string>
+
+    <string name="versions_what">استعادة نسخة لا تضيّع النص الحالي، فهو يُحفظ مع النسخ. النسخ على هذا الحاسوب فقط.</string>
+
+    <string name="save_pdf">حفظ بصيغة PDF</string>
+    <string name="pdf_making">جارٍ إنشاء ملف PDF…</string>
+    <string name="pdf_no_browser">يحتاج حفظ PDF إلى متصفح Microsoft Edge أو Chrome، ولم يوجد أحدهما على الحاسوب.</string>
+
+    <string name="backup_what">ملف واحد فيه كل ملاحظاتك ومجلداتها ووسومها ومرفقاتها، يُفتح في الهاتف أيضاً. فتح نسخة لا يحذف شيئاً ولا يغيّر نص ملاحظة موجودة. الملف غير مقفل، ومن يصل إليه يقرأ ما فيه.</string>
+    <string name="backup_not_saved">تعذر حفظ النسخة: %1$s</string>
+    <string name="backup_in_history">موجودة بنص مختلف: %1$s. بقي نص الحاسوب كما هو، وأُضيف نص النسخة إلى «النسخ السابقة».</string>
+
+    <string name="lock_app_what">بالوجه أو البصمة أو رمز PIN عبر Windows Hello</string>
+    <string name="lock_what">ملاحظات المجلد المقفل لا تظهر في «كل الملاحظات» ولا في البحث حتى تفتحه. ينتقل قفل المجلد مع المزامنة إلى أجهزتك الأخرى، ويفتحه كل جهاز بطريقته. أما قفل التطبيق فعلى هذا الحاسوب فقط.\n\nالقفل يمنع من يجلس إلى حاسوبك من قراءة ملاحظاتك في نوتاتي، لكنه لا يشفّر ملفاتها على القرص ولا في OneDrive.</string>
+    <string name="no_screen_lock">اضبط أولاً Windows Hello من إعدادات Windows، ثم الحسابات، ثم خيارات تسجيل الدخول.</string>
+    <string name="hello_failed">لم يستجب Windows Hello. حاول مرة أخرى.</string>
+    <string name="cell">خلية</string>
+
+    <string name="keys">اختصارات لوحة المفاتيح</string>
+    <string name="keys_app">التطبيق</string>
+    <string name="keys_note">الملاحظة المفتوحة أو المحددة</string>
+    <string name="keys_text">الكتابة</string>
+    <string name="keys_grid">شبكة أو قائمة</string>
+    <string name="keys_sides">الانتقال بين القائمة والنص</string>
+    <string name="keys_leave">إغلاق نافذة الملاحظة المستقلة</string>
+    <string name="keys_pin">تثبيت أو إلغاء التثبيت</string>
+    <string name="keys_tick">إنجاز المهمة أو إعادتها</string>
+    <string name="keys_in_list">من القائمة</string>
+    <string name="keys_hint">تظهر الاختصارات أيضًا عند الوقوف بالمؤشر على الأزرار، وتعمل ولوحة المفاتيح بالعربية أو الإنجليزية.</string>
+    <string name="lock_now">القفل الآن</string>
+    <string name="version_new">الإصدار %1$s متاح</string>
+    <string name="version_new_what">لديك الإصدار %1$s. يُنزّل المتصفح ملف التثبيت، ثم أغلق نوتاتي وافتح الملف. تبقى ملاحظاتك وإعداداتك كما هي.</string>
+    <string name="version_get">تنزيل</string>
+    <string name="version_later">ليس الآن</string>
+    <string name="version_page">ما الجديد فيه</string>
+    <string name="version_look">البحث عن إصدار جديد</string>
+    <string name="version_looking">يبحث الآن…</string>
+    <string name="version_newest">لديك أحدث إصدار</string>
+    <string name="version_failed">تعذر البحث. تأكد من الاتصال ثم أعد المحاولة.</string>
+    <string name="version_tell">التنبيه إلى الإصدارات الجديدة</string>
+    <string name="version_tell_what">يسأل موقع GitHub مرة في اليوم، ولا يرسل شيئًا من ملاحظاتك.</string>
+    <string name="insert">إدراج</string>
+    <string name="plain">نص عادي</string>
+</resources>

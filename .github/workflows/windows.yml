@@ -1,0 +1,48 @@
+name: Windows app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: windows-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: windows-
+      - run: ./gradlew :desktop:test :desktop:packageExe --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notati-windows
+          path: desktop/build/compose/binaries/main/exe/*.exe
+      # Install it, write in it with the Arabic keyboard, paste from the clipboard, and open it again.
+      - run: ./desktop/smoke-test.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screens
+          path: |
+            smoke-test
+            desktop/build/screens
+            desktop/build/reports/tests
+          if-no-files-found: ignore

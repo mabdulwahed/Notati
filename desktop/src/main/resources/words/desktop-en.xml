@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_failed_what">Your notes were not deleted. Make sure that the computer has free space, then try again. Do not delete the “Notati Data” folder.</string>
+    <string name="save_failed">The last change was not saved. Make sure that the computer has free space.</string>
+    <string name="some_unread">Some notes on this computer could not be read. They were left as they are.</string>
+    <string name="search_hint">Search in titles, text, labels and folders.</string>
+
+    <string name="add_picture">Add a picture</string>
+    <string name="add_picture_failed">The picture could not be added</string>
+    <string name="note_text">Text of the note</string>
+    <string name="cut">Cut</string>
+    <string name="copy">Copy</string>
+    <string name="paste">Paste</string>
+    <string name="paste_text">Paste the text only</string>
+    <string name="select_all">Select all</string>
+    <string name="link_edit">Edit the link</string>
+    <string name="more_formats">More formats</string>
+    <string name="close_note">Close the note</string>
+    <string name="pick_note">Choose a note to read it here</string>
+    <string name="font_and_size">Font and text size</string>
+    <string name="data_folder">Folder of the notes on this computer</string>
+    <string name="picture_name">Picture %1$s</string>
+    <string name="sample_title">Try Notati from here</string>
+    <string name="chosen">Selected: %1$s</string>
+    <string name="open_window">Open in its own window</string>
+    <string name="double_click">Double click</string>
+    <string name="in_window">This note is open in its own window</string>
+    <string name="show_window">Show the window</string>
+    <string name="back_here">Bring it back here</string>
+    <string name="resize_side">Width of the folders column</string>
+    <string name="resize_list">Width of the notes column</string>
+    <string name="sync_what">Your notes and their files are kept in Notati’s own folder in OneDrive, so the notes of your phone are here and those of the computer on your phone. The app can’t reach your other files there.</string>
+    <string name="sign_in_how">Microsoft’s page opens in the browser. Once you have signed in, the browser asks to open Notati: press “Open”. Use the same account as on your phone.</string>
+    <string name="sign_in_refused">Could not sign in. Try again.\nDetails: %1$s</string>
+    <string name="no_browser">The browser could not be opened</string>
+    <string name="sync_expired">Your sign-in has expired. Sign in again to go on syncing. Your notes are safe on the computer.</string>
+    <string name="sign_out_what">Syncing stops. Your notes stay on the computer and in OneDrive.</string>
+    <string name="trouble_busy">OneDrive is busy right now. The app will try again by itself, and your notes are safe on the computer.</string>
+    <string name="trouble_full">OneDrive is full. Delete what you don’t need there, then sync again. Your notes are safe on the computer.</string>
+    <string name="trouble_not_allowed">OneDrive did not allow access. Sign out, then sign in again. Your notes are safe on the computer.</string>
+    <string name="trouble_phone_full">The computer’s disk is full. Free some space, then sync again.</string>
+    <string name="refused_what">These files are still on the computer and were not uploaded. Check the space in OneDrive, or attach the file under another name:</string>
+    <string name="other_account_what">Files that are in the account you used before but not on this computer: %1$s. They won’t open from the new account.\n\nTo keep them, press Cancel, sign in to the account you used before, and open them.</string>
+    <string name="attachments_size">Attachments on the computer</string>
+    <string name="large_files">Files over 10 MB stay in OneDrive and are downloaded the first time you open them.</string>
+    <string name="show_more">Show more</string>
+
+    <string name="attach_file">Attach a file</string>
+    <string name="attach_files">Attach files</string>
+    <string name="add_file_failed">Some files could not be added</string>
+    <string name="drop_here">Drop files here to add them to the note</string>
+    <string name="open_picture">Open the picture</string>
+    <string name="save_as">Save as…</string>
+    <string name="file_saved">Saved: %1$s</string>
+    <string name="file_not_saved">The file could not be saved</string>
+    <string name="file_failed">The file could not be opened</string>
+    <string name="file_missing">The file of this attachment is not on the computer</string>
+    <string name="no_app">The file did not open. There may be no program for it on this computer.</string>
+    <string name="file_updated">Your changes to %1$s are in the note</string>
+
+    <string name="row_below">Add a row below</string>
+    <string name="column_after">Add a column after it</string>
+
+    <string name="ctrl_click">Ctrl+click</string>
+    <string name="locked_note_open">Press to unlock it with Windows Hello</string>
+    <string name="linked_in_trash">The note that this link leads to is in Recently deleted.</string>
+
+    <string name="versions_what">Restoring a version does not lose the present text, which is kept as a version too. Versions are on this computer only.</string>
+
+    <string name="save_pdf">Save as PDF</string>
+    <string name="pdf_making">Making the PDF…</string>
+    <string name="pdf_no_browser">Saving a PDF needs Microsoft Edge or Chrome, and neither was found on this computer.</string>
+
+    <string name="backup_what">One file with all your notes, their folders, labels and attachments, which the phone can open too. Opening a backup deletes nothing and does not change the text of a note that is here. The file is not locked: whoever has it can read it.</string>
+    <string name="backup_not_saved">The backup could not be saved: %1$s</string>
+    <string name="backup_in_history">Here with a different text: %1$s. The text on the computer was kept, and that of the backup is among the earlier versions.</string>
+
+    <string name="lock_app_what">With the face, a finger or the PIN, through Windows Hello</string>
+    <string name="lock_what">Notes in a locked folder do not show in All notes or in search until you open it. The lock of a folder syncs to your other devices, and each opens it in its own way. The lock of the app is on this computer only.\n\nIt keeps someone at your computer from reading your notes in Notati, but does not encrypt their files on the disk or in OneDrive.</string>
+    <string name="no_screen_lock">First set up Windows Hello in Windows Settings, under Accounts, Sign-in options.</string>
+    <string name="hello_failed">Windows Hello did not answer. Try again.</string>
+    <string name="cell">Cell</string>
+
+    <string name="keys">Keyboard shortcuts</string>
+    <string name="keys_app">The app</string>
+    <string name="keys_note">The open or selected note</string>
+    <string name="keys_text">Writing</string>
+    <string name="keys_grid">Grid or list</string>
+    <string name="keys_sides">Go between the list and the text</string>
+    <string name="keys_leave">Close the note's own window</string>
+    <string name="keys_pin">Pin or unpin</string>
+    <string name="keys_tick">Tick or untick a task</string>
+    <string name="keys_in_list">in the list</string>
+    <string name="keys_hint">Buttons show their shortcuts when the mouse rests on them. They work with an Arabic or English keyboard.</string>
+    <string name="lock_now">Lock now</string>
+    <string name="version_new">Version %1$s is available</string>
+    <string name="version_new_what">You have version %1$s. Your browser downloads the installer. Then close Notati and open that file. Your notes and settings stay as they are.</string>
+    <string name="version_get">Download</string>
+    <string name="version_later">Not now</string>
+    <string name="version_page">What is new in it</string>
+    <string name="version_look">Check for a new version</string>
+    <string name="version_looking">Checking…</string>
+    <string name="version_newest">You have the newest version</string>
+    <string name="version_failed">Could not check. Check your connection and try again.</string>
+    <string name="version_tell">Tell me about new versions</string>
+    <string name="version_tell_what">Asks GitHub once a day, and sends nothing of your notes.</string>
+    <string name="insert">Insert</string>
+    <string name="plain">Plain text</string>
+</resources>

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.App
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.data.add
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Note
@@ -50,7 +51,7 @@ import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.draw.*
 import io.github.mabdulwahed.notati.editor.Cell
 import io.github.mabdulwahed.notati.editor.CellEditor
-import io.github.mabdulwahed.notati.editor.EditorState
+import io.github.mabdulwahed.notati.text.EditorState
 import io.github.mabdulwahed.notati.editor.LinkPreview
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.*
@@ -173,7 +174,7 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         view.apply { isFillViewport = true; layoutDirection = if (pageRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; addView(column, MATCH_PARENT, WRAP_CONTENT) }
     }
 
-    private fun rtlOf(s: CharSequence) = s.firstNotNullOfOrNull { io.github.mabdulwahed.notati.editor.isRtl(it) } ?: pageRtl
+    private fun rtlOf(s: CharSequence) = s.firstNotNullOfOrNull { io.github.mabdulwahed.notati.text.isRtl(it) } ?: pageRtl
     private fun sizeTitle(s: CharSequence) = title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * (if (rtlOf(s)) look.arabic else look.english) / 100)
     private fun inText(id: String) = attachments.any { it.id == id && it.isPicture }
 

@@ -16,61 +16,6 @@ import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.io.IOException
 
-/** OneDrive in memory: every change has a number, and a link is the number it was given at. */
-class FakeDrive : Drive {
-    class Held(val path: String, val bytes: ByteArray, val eTag: String, val at: Int)
-    val files = LinkedHashMap<String, Held>()
-    private val gone = LinkedHashMap<String, Int>()
-    private var count = 0
-    private var ids = 0
-    var expired = false
-    var offline = false
-    /** How long an answer takes. */
-    var slow = 0L
-    fun spoil(path: String, text: String) { put(path, text.toByteArray()) }
-    var beforeWrite: (String) -> Unit = {}
-    val calls = ArrayList<String>()
-
-    private fun item(id: String, h: Held) = Item(id, h.path.substringAfterLast('/'), h.eTag)
-    private fun check() { if (offline) throw IOException("offline") }
-    private fun put(path: String, bytes: ByteArray): Item {
-        val id = files.entries.find { it.value.path == path }?.key ?: "item${++ids}"
-        files[id] = Held(path, bytes, "tag${++count}", count)
-        return item(id, files.getValue(id))
-    }
-    override fun changes(link: String?): Pair<List<Item>, String> {
-        check()
-        if (link != null && expired) { expired = false; throw DriveError(410, "too old") }
-        val from = link?.toInt() ?: 0
-        return (files.filter { it.value.at > from }.map { item(it.key, it.value) } + (if (link == null) emptyList() else gone.filter { it.value > from }.map { Item(it.key, deleted = true) })) to "$count"
-    }
-    override fun read(id: String): JsonObject { check(); Thread.sleep(slow); return jsonOf((files[id] ?: throw DriveError(404, "")).bytes.decodeToString()) }
-    override fun readAt(path: String) = files.entries.find { it.value.path == path }?.let { item(it.key, it.value) to read(it.key) }
-    override fun write(path: String, json: JsonObject, eTag: String?): Item {
-        check(); beforeWrite(path); calls += "write $path"
-        val old = files.values.find { it.path == path }
-        if (eTag != null && old?.eTag != eTag) throw DriveError(412, "changed")
-        return put(path, json.toString().toByteArray()).also { if (lost) throw java.net.SocketTimeoutException("no answer") }
-    }
-    /** Whether what is written arrives, but its answer does not. */
-    var lost = false
-    /** What happens after the first piece of a file. */
-    var afterPiece: () -> Unit = {}
-    /** The answer for a file that is not taken. */
-    var refuse: (String) -> Int? = { null }
-    override fun upload(path: String, file: File, mime: String, session: Drive.Session, onProgress: (Float) -> Unit): Item { check(); refuse(path)?.let { calls += "refused $path"; throw DriveError(it, "no") }; onProgress(0f); afterPiece(); onProgress(.5f); folders[path.split('/')[1]] = java.time.Instant.now(); calls += "upload $path"; return put(path, file.readBytes()) }
-    override fun download(id: String, to: File) { calls += "download $id"; Thread.sleep(slow); to.parentFile!!.mkdirs(); to.writeBytes((files[id] ?: throw DriveError(404, "")).bytes) }
-    override fun sizeOf(id: String): Long? { check(); return files[id]?.bytes?.size?.toLong() }
-    override var time: java.time.Instant? = null
-    override fun duplicate(path: String, to: String) { check(); put(to, files.values.single { it.path == path }.bytes) }
-    var beforeRemove: () -> Unit = {}
-    override fun remove(id: String, eTag: String?) { check(); beforeRemove(); if (eTag != null && files[id].let { it != null && it.eTag != eTag }) throw DriveError(412, "changed"); if (id.startsWith("folder/")) { folders -= id.substringAfter('/'); return }; if (files.remove(id) != null) gone[id] = ++count }
-    /** Folders that were made, with their time. A real drive keeps them when their files go. */
-    val folders = LinkedHashMap<String, java.time.Instant>()
-    override fun emptyFolders(path: String) = folders.filter { (name) -> files.values.none { it.path.startsWith("$path/$name/") } }.map { EmptyFolder("folder/${it.key}", it.key, it.value) }
-    fun wipe() { files.keys.toList().forEach(::remove) }
-}
-
 @RunWith(RobolectricTestRunner::class)
 class EngineTest {
     @get:Rule val folder = TemporaryFolder()
@@ -264,12 +209,55 @@ class EngineTest {
         one.write(a, "first"); one.store.save(Folder("f", "folder")); one.sync(); two.sync()
         drive.spoil("notes/$a.json", "{"); drive.spoil("folders.json", "")
         assertEquals(emptyList<String>(), one.sync().broken)
-        assertEquals("first", jsonOf(drive.files.values.single { a in it.path }.bytes.decodeToString()).text("title"))
+        assertEquals("first", jsonOf(drive.files.values.single { a in it.path }.bytes.decodeToString()).string("title"))
         two.sync(); assertEquals(listOf("first"), two.titles()); assertEquals(listOf("folder"), two.store.folders.map { it.name })
         // Broken between reading and writing
         one.write(a, "second"); drive.beforeWrite = { drive.beforeWrite = {}; drive.spoil(it, "{") }
         assertTrue(one.sync().again); one.sync(); two.sync()
         assertEquals(listOf("second"), two.titles())
+    }
+
+    private fun Phone.locked() = store.folders.filter { it.isLocked }.map { it.id }
+    private fun Phone.edit(id: String, how: (Folder) -> Folder) { Thread.sleep(3); store.save(how(store.folders.single { it.id == id })) }
+
+    @Test fun `the lock of a folder goes along, and so does taking it off`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.store.save(Folder("f", "folder")); one.store.save(Folder("g", "other")); one.sync(); two.sync()
+        one.store.lock("f", true); assertTrue("the lock alone is news", one.news()); one.sync(); two.sync(); assertEquals(listOf("f"), two.locked())
+        assertFalse(two.news()); val calls = drive.files.values.single { it.path == "folders.json" }.eTag; one.sync(); two.sync(); assertEquals("nothing is sent back and forth", calls, drive.files.values.single { it.path == "folders.json" }.eTag)
+        two.store.lock("f", false); two.sync(); one.sync(); assertEquals(emptyList<String>(), one.locked())
+    }
+
+    @Test fun `a folder edited elsewhere keeps its lock, and one that is locked its new name`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.store.save(Folder("f", "folder")); one.sync(); two.sync()
+        // Renamed later, by one who had not heard of the lock
+        one.store.lock("f", true); two.edit("f") { it.copy(name = "new") }; one.sync(); two.sync(); one.sync()
+        for (p in listOf(one, two)) assertEquals("new" to listOf("f"), p.store.folders.single().name to p.locked())
+        // Renamed first, and locked later under the old name
+        two.edit("f") { it.copy(name = "newer") }; Thread.sleep(3); one.store.lock("f", false); one.store.lock("f", true); two.sync(); one.sync(); two.sync()
+        for (p in listOf(one, two)) assertEquals("newer" to listOf("f"), p.store.folders.single().name to p.locked())
+        // By a page that was open since before the lock
+        val old = Folder("f", "newest"); two.store.save(old); two.sync(); one.sync()
+        for (p in listOf(one, two)) assertEquals("newest" to listOf("f"), p.store.folders.single().name to p.locked())
+    }
+
+    @Test fun `a version that knows no locks does not open a folder`() {
+        val one = Phone("one")
+        one.store.save(Folder("f", "folder")); one.store.lock("f", true); one.sync()
+        drive.spoil("folders.json", """{"items":[{"id":"f","name":"by an old one","parentId":null,"updatedAt":"2099-01-01T00:00:00Z"}],"deleted":{}}""")
+        one.sync(); assertEquals("by an old one" to listOf("f"), one.store.folders.single().name to one.locked())
+        val two = Phone("two"); two.sync(); assertEquals(listOf("f"), two.locked())
+    }
+
+    @Test fun `what was locked on either device before ends locked on both`() {
+        val one = Phone("one"); val two = Phone("two")
+        for (id in listOf("a", "b", "c")) one.store.save(Folder(id, id)); one.sync(); two.sync()
+        assertEquals(setOf("a"), wait { one.store.takeLocks(setOf("a", "gone")) }); one.sync()
+        // The other one is updated later: what it hears first must not open what it has locked itself.
+        one.store.lock("b", true); one.store.lock("b", false); one.sync(); two.sync()
+        assertEquals(setOf("b"), wait { two.store.takeLocks(setOf("b")) }); two.sync(); one.sync()
+        for (p in listOf(one, two)) assertEquals(listOf("a", "b"), p.locked().sorted())
     }
 
     @Test fun `a new phone reads several notes at a time`() {

@@ -31,20 +31,6 @@ import io.github.mabdulwahed.notati.ui.pairedTypeface
 import io.github.mabdulwahed.notati.text.*
 import kotlin.math.abs
 
-/** What the toolbar shows about the place of the cursor. */
-data class EditorState(
-    val styles: Set<Style> = emptySet(),
-    val list: ListKind? = null,
-    val heading: Int = 0,
-    val quote: Boolean = false,
-    val code: Boolean = false,
-    val section: Boolean = false,
-    val align: String? = null,
-    val link: String? = null,
-    val canUndo: Boolean = false,
-    val canRedo: Boolean = false,
-)
-
 /**
  * The editor of a note's text. `doc` says what the note is; this view shows it, and turns what is typed into edits of it.
  * One line break more than the note has stands at the end of the shown text, because Android does not draw a bullet in an empty last line.
@@ -497,6 +483,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
             old?.let { for (span in it.letters) s.removeSpan(span) }
             val spans = if (inPlace && old.look == look && old.preview == preview && old.notes == notes) old.spans else {
                 old?.let { for (span in it.spans) s.removeSpan(span) }
+                respanned = true
                 buildList {
                     add(LineSpan(look, colors, dp, textLook.latin) to (to + 1))
                     if (look.align != null) add(AlignmentSpan.Standard(look.align) to (to + 1))
@@ -588,7 +575,24 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
 
     private fun layoutWidth() = (if (width > 0) width else resources.displayMetrics.widthPixels - (36 * dp).toInt()) - totalPaddingLeft - totalPaddingRight
 
+    /** The height and the number of rows at the last drawing. */
+    private var drawn = 0 to 0
+    /** Whether something other than letters changed since then, such as a table that got its place. */
+    private var respanned = false
+
+    /**
+     * Android keeps the drawn text in blocks, and moves those below a change only when the number of rows changed. When a row got higher,
+     * as with a table or a picture, they would stay where they were, under it. All blocks are drawn anew then.
+     */
+    private fun redrawMoved() {
+        val now = (layout ?: return).let { it.height to it.lineCount }
+        // Setting the shadow, which stays none, is the public way to have Android forget the blocks.
+        if (respanned || now.first != drawn.first && now.second == drawn.second) setShadowLayer(0f, 0f, 0f, 0)
+        drawn = now; respanned = false
+    }
+
     override fun onDraw(canvas: Canvas) {
+        redrawMoved()
         if (doc.text.isEmpty() && doc.lines.single() == Line() && layout != null) {
             paint.color = colors.faint
             val x = totalPaddingLeft + if (startRtl) layoutWidth() - paint.measureText(emptyHint) else 0f
@@ -690,6 +694,7 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         fun wide(i: Int) = doc.lines[i].isAtom || shown[i]?.look?.card == true
         if (w == oldw || shown.indices.none(::wide)) return
         for (i in shown.indices) if (wide(i)) { shown[i]?.let { for (span in it.spans + it.letters) text.removeSpan(span) }; shown[i] = null }
+        respanned = true
         post { render() }
     }
 
@@ -825,11 +830,4 @@ class NoteEditText(context: Context, private val colors: EditorColors, private v
         }
         return super.onTouchEvent(event)
     }
-}
-
-/** Which way a letter runs, or null for one that has no direction of its own. */
-fun isRtl(c: Char): Boolean? = when (Character.getDirectionality(c)) {
-    Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> true
-    Character.DIRECTIONALITY_LEFT_TO_RIGHT -> if (Character.isLetter(c)) false else null
-    else -> null
 }

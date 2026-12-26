@@ -31,7 +31,7 @@ class SyncerTest {
         auth.edit().putString("refresh", "r").putString("access", "a").putLong("until", Long.MAX_VALUE).putString("id", "me").commit()
         val network = object : Network { override val online = true; override val metered = false }
         val engine = Engine(store, Room.inMemoryDatabaseBuilder(context, MarksDatabase::class.java).build(), cloud) { "$it (copy)" }
-        Syncer(Account(auth), store, context.getSharedPreferences("sync", Context.MODE_PRIVATE), network, scope, { false }, { null }, { time }) { engine }
+        Syncer(Account(PhoneKept(auth)), store, PhoneKept(context.getSharedPreferences("sync", Context.MODE_PRIVATE)), network, scope, { false }, { null }, { time }, ::isPhoneFull) { engine }
     }
     @Before fun open() { store.load { emptyList() }; until("loading") { store.loaded }; sync.sync(); until("the first round") { sync.last != null && sync.state == SyncState.SYNCED } }
     @After fun close() = scope.cancel()
@@ -108,5 +108,13 @@ class SyncerTest {
         val full = io.github.mabdulwahed.notati.ui.syncText(context, sync, false)
         assertTrue(full, context.getString(io.github.mabdulwahed.notati.R.string.trouble_other, "\u2068odd\u2069") in full)
         assertNull(after(java.net.SocketTimeoutException())); assertEquals(SyncState.OFFLINE, sync.state)
+    }
+
+    @Test fun `a sign-in that an earlier version kept is still good`() {
+        val prefs = context.getSharedPreferences("old", Context.MODE_PRIVATE)
+        prefs.edit().putString("refresh", "r").putString("access", "a").putLong("until", System.currentTimeMillis() + 3_600_000).putString("id", "me").putBoolean("expired", true).commit()
+        val kept = PhoneKept(prefs)
+        assertEquals("a", Account(kept).token()); assertEquals("true", kept["expired"])
+        kept.put("until" to "5", "expired" to null); assertEquals("5", kept["until"]); assertNull(kept["expired"])
     }
 }

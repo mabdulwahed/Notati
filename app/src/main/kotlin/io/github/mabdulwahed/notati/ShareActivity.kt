@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
+import io.github.mabdulwahed.notati.data.add
+import io.github.mabdulwahed.notati.data.Place
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Refused

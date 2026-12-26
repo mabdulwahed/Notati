@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.app.Application
 import android.content.Intent
 import io.github.mabdulwahed.notati.data.Microphone
@@ -16,16 +17,19 @@ import io.github.mabdulwahed.notati.data.NotesDatabase
 import io.github.mabdulwahed.notati.data.Incoming
 import io.github.mabdulwahed.notati.data.LinkTitles
 import io.github.mabdulwahed.notati.data.Loaded
+import io.github.mabdulwahed.notati.data.Untitled
 import io.github.mabdulwahed.notati.data.PdfTexts
 import io.github.mabdulwahed.notati.data.Previews
 import io.github.mabdulwahed.notati.data.textOf
 import io.github.mabdulwahed.notati.data.download
 import io.github.mabdulwahed.notati.data.Store
 import io.github.mabdulwahed.notati.data.newKey
+import io.github.mabdulwahed.notati.data.shrinkPicture
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.write
 import io.github.mabdulwahed.notati.sync.*
 import io.github.mabdulwahed.notati.ui.Lock
+import io.github.mabdulwahed.notati.ui.readPicture
 import io.github.mabdulwahed.notati.ui.Prefs
 import io.github.mabdulwahed.notati.ui.askPhone
 import io.github.mabdulwahed.notati.ui.inAppLanguage
@@ -48,9 +52,17 @@ class App : Application() {
     private val settings by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     val prefs by lazy { Prefs(settings) }
     /** Reads a page on the web. Tests put another in its place. */
-    internal var loadPage: (String, Int) -> Loaded = ::download
-    val previews by lazy { Previews(File(cacheDir, "links"), MainScope()) { url, limit -> loadPage(url, limit) } }
-    val titles by lazy { LinkTitles(store, previews, settings, MainScope(), { beforeNoteChanges(it) }) { link, page -> inAppLanguage(prefs.english).titleOf(link, page) } }
+    internal var loadPage: (String, Int) -> Loaded = { url, limit -> download(url, limit, "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36") }
+    val previews by lazy { Previews(File(cacheDir, "links"), MainScope(), { from, to -> readPicture(from, 480)?.let { small -> to.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 82, it) } } }) { url, limit -> loadPage(url, limit) } }
+    private val untitled = object : Untitled {
+        override var waiting: Set<String>
+            get() = settings.getStringSet("untitled", null).orEmpty().toSet()
+            set(ids) = settings.edit { putStringSet("untitled", ids) }
+        override var old: Boolean
+            get() = settings.getBoolean("titledLinks", false)
+            set(on) = settings.edit { putBoolean("titledLinks", on) }
+    }
+    val titles by lazy { LinkTitles(store, previews, untitled, MainScope(), { beforeNoteChanges(it) }) { link, page -> inAppLanguage(prefs.english).titleOf(link, page) } }
     /** In the files folder, as the phone may empty the cache at any time. */
     val recorder by lazy {
         Recorder(File(filesDir, "recording"), store, Microphone(this)) { on ->
@@ -71,9 +83,9 @@ class App : Application() {
     /** The app's folder in the cloud. Tests put another in its place. */
     internal var drive: (Account) -> Drive = { OneDrive(it) }
     val sync by lazy {
-        val account = Account(getSharedPreferences("auth", MODE_PRIVATE))
-        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }, { prefs.keepUnder.takeIf { it > 0 }?.let { it * 1024L * 1024 } }) {
-            Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }) { title ->
+        val account = Account(PhoneKept(getSharedPreferences("auth", MODE_PRIVATE)))
+        Syncer(account, store, PhoneKept(getSharedPreferences("sync", MODE_PRIVATE)), network, MainScope(), { prefs.wifiOnly }, { prefs.keepUnder.takeIf { it > 0 }?.let { it * 1024L * 1024 } }, isFull = ::isPhoneFull) {
+            Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }, ::shrinkPicture) { title ->
                 inAppLanguage(prefs.english).getString(R.string.conflict_copy, title).trim()
             }
         }

@@ -1,5 +1,7 @@
 package io.github.mabdulwahed.notati
 
+import kotlinx.coroutines.CancellationException
+import android.util.Log
 import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.Lifecycle
@@ -44,10 +46,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mabdulwahed.notati.data.Place
 import io.github.mabdulwahed.notati.data.NotABackup
+import io.github.mabdulwahed.notati.data.isLocked
 import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.data.restoreBackup
 import io.github.mabdulwahed.notati.data.saveBackup
+import io.github.mabdulwahed.notati.data.takeLocks
 import io.github.mabdulwahed.notati.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -69,7 +74,7 @@ class MainActivity : ComponentActivity() {
     private var wish by mutableStateOf<Intent?>(null)
     private fun heard(intent: Intent?) {
         if (Wish.of(intent) != null || intent?.hasExtra(Wish.NOTE) == true) wish = intent
-        intent?.data?.let((application as App).sync::returned)
+        intent?.dataString?.let((application as App).sync::returned)
     }
 
     override fun onStop() {
@@ -132,7 +137,11 @@ private fun Screens(application: App, wish: Intent?, onGranted: () -> Unit) {
     val lock = app.lock
     val activity = LocalActivity.current!!
     // The list of recent apps shows no picture of a locked one.
-    LaunchedEffect(app.prefs.lockApp, app.prefs.lockedFolders) { activity.setRecentsScreenshotEnabled(!app.prefs.lockApp && app.prefs.lockedFolders.isEmpty()) }
+    val anyLocked = app.prefs.lockApp || app.prefs.lockedFolders.isNotEmpty() || store.folders.any { it.isLocked }
+    LaunchedEffect(anyLocked) { activity.setRecentsScreenshotEnabled(!anyLocked) }
+    LaunchedEffect(store.loaded, store.folders) {
+        if (store.loaded && app.prefs.lockedFolders.isNotEmpty()) try { app.prefs.dropLocked(store.takeLocks(app.prefs.lockedFolders)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Notati", "locks wait", e) }
+    }
     // Once it was open it stays under the lock, as a note may wait there for a picture from the camera.
     var opened by remember { mutableStateOf(lock.appOpen) }
     if (lock.appOpen) opened = true else LockPage(null, stringResource(R.string.app_locked), { activity.moveTaskToBack(true) }) { lock.openApp(activity) }
