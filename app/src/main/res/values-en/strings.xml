@@ -20,6 +20,16 @@
     <string name="yesterday_short">Yesterday</string>
     <string name="last_edit">Edited: %1$s</string>
     <string name="counts">Words: %1$s • Characters: %2$s</string>
+    <plurals name="word_count">
+        <item quantity="one">%1$s word</item>
+        <item quantity="other">%1$s words</item>
+    </plurals>
+    <plurals name="letter_count">
+        <item quantity="one">%1$s character</item>
+        <item quantity="other">%1$s characters</item>
+    </plurals>
+    <string name="show_letters">Show the character count</string>
+    <string name="show_words">Show the word count</string>
     <string name="picture_in_note">Picture in the note</string>
     <string name="a_label">Label</string>
     <string name="open">Open</string>

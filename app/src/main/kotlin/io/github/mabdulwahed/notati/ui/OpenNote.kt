@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -186,12 +187,18 @@ class OpenNote(private val context: Context, private val app: AppState, note: No
         val c = LocalColors.current
         val words = remember(doc) { doc.words.replace(ATOM, ' ').split(Regex("\\s+")).count { it.isNotEmpty() } }
         val letters = remember(doc) { doc.words.count { it != '\n' && it != '\t' && it != ATOM } }
+        var showLetters by remember { mutableStateOf(false) }
+        val date = dateText(LocalContext.current, app.current(id)?.updatedAt ?: "", false)
+        val edited = stringResource(R.string.last_edit, date)
+        // The count is always whole. The date is cut short where a large font leaves no room, so they stay on one line.
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.versions), role = Role.Button) { onVersions() }.heightIn(min = 48.dp).padding(end = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.versions), role = Role.Button) { onVersions() }.semantics { contentDescription = edited }.heightIn(min = 48.dp).padding(end = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_history, null, c.accent, 16.dp)
-                Text(stringResource(R.string.last_edit, dateText(LocalContext.current, app.current(id)?.updatedAt ?: "", false)), color = c.muted, fontSize = 13.sp)
+                Text(date, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(stringResource(R.string.counts, "$words", "$letters"), color = c.muted, fontSize = 13.sp)
+            Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(if (showLetters) R.string.show_words else R.string.show_letters), role = Role.Button) { showLetters = !showLetters }.heightIn(min = 48.dp).padding(start = 8.dp), Alignment.CenterEnd) {
+                Text(if (showLetters) pluralStringResource(R.plurals.letter_count, letters, "$letters") else pluralStringResource(R.plurals.word_count, words, "$words"), color = c.muted, fontSize = 13.sp, maxLines = 1)
+            }
         }
     }
 
