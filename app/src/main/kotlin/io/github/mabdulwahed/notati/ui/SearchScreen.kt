@@ -130,7 +130,7 @@ fun SearchScreen(app: AppState) {
                 item { GroupTitle(app.countText(list.size)) }
                 items(list, { it.note.id }) { found ->
                     val note = found.note
-                    NoteCard(app, note, false, RoundedCornerShape(18.dp), false, Modifier.padding(bottom = 10.dp), words = words, showFolder = true, onTask = { app.tick(note, it) }, below = found.hit?.let { { PdfRow(it, words) { context.openFile(store, it.att) } } }) { keyboard.clearFocus(); app.open(Screen.Editor(note.id)) }
+                    NoteCard(app, note, false, RoundedCornerShape(18.dp), false, Modifier.padding(bottom = 12.dp), words = words, showFolder = true, onTask = { app.tick(note, it) }, below = found.hit?.let { { PdfRow(it, words) { context.openFile(store, it.att) } } }) { keyboard.clearFocus(); app.open(Screen.Editor(note.id)) }
                 }
             }
         }

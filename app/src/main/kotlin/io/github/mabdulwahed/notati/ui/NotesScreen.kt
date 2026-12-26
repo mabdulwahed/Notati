@@ -121,7 +121,7 @@ fun NotesScreen(app: AppState, place: Place) {
                     items(group, { it.id }) { note ->
                         val shape = RoundedCornerShape(18.dp)
                         // Space between the notes, since a line inside one card did not tell them apart.
-                        Box(Modifier.animateItem().padding(bottom = 10.dp)) {
+                        Box(Modifier.animateItem().padding(bottom = 12.dp)) {
                             Swipe(note, chosen.isEmpty() && place != Place.Trash, shape, onArchive = { app.archive(listOf(note), !note.archived) }) { card(note, shape, false, Modifier) }
                         }
                     }
@@ -248,7 +248,8 @@ private fun Swipe(note: Note, on: Boolean, shape: Shape, onArchive: () -> Unit, 
     // Not the state that is kept with the list: a note brought back by undoing would leave again.
     val state = remember(note.archived) { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { it * .35f } }
     SwipeToDismissBox(state, {
-        Row(Modifier.fillMaxSize().clip(shape).background(c.fill).padding(horizontal = 22.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        // Only while it is swiped: at rest its yellow showed as a thin line at the card's corners.
+        if (state.dismissDirection != SwipeToDismissBoxValue.Settled) Row(Modifier.fillMaxSize().clip(shape).background(c.fill).padding(horizontal = 22.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             val icon = if (note.archived) R.drawable.ic_archive_restore else R.drawable.ic_archive
             Glyph(icon, null, c.onFill); Glyph(icon, null, c.onFill)
         }
@@ -278,7 +279,7 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     val others = note.attachments.size - pictures.size
     val frame =
         modifier.fillMaxWidth().clip(shape).background(c.note(note.color)).background(if (selected) c.soft else Color.Transparent)
-            .then(if (selected) Modifier.border(2.dp, c.fill, shape) else Modifier)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c.fill else c.noteEdge, shape)
             .combinedClickable(onClick = onClick, onLongClick = onLong?.let { { haptic.performHapticFeedback(HapticFeedbackType.LongPress); it() } })
             .semantics { this.selected = selected }
     val text: @Composable (Modifier) -> Unit = { m -> Column(m.padding(16.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
