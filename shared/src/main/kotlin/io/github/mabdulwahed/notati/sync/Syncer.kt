@@ -1,16 +1,9 @@
 package io.github.mabdulwahed.notati.sync
 
-import android.content.SharedPreferences
-import android.database.sqlite.SQLiteFullException
-import android.net.Uri
-import android.system.ErrnoException
-import android.system.OsConstants
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.core.content.edit
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.data.Store
@@ -19,8 +12,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import java.io.IOException
 import java.time.Instant
+import java.util.logging.Level
+import java.util.logging.Logger
 
-/** The phone's way to the internet. */
+private val log = Logger.getLogger("Syncer")
+
+/** The device's way to the internet. */
 interface Network {
     val online: Boolean
     /** Whether what is sent may cost money, as mobile data does. */
@@ -32,10 +29,10 @@ enum class SyncState { SIGNED_OUT, SYNCED, SYNCING, OFFLINE, FAILED }
 /** What went wrong, as far as the user can do something about it. */
 enum class Trouble { OFFLINE, FULL, BUSY, NOT_ALLOWED, PHONE_FULL, OTHER }
 
-/** Decides when to sync, and says how it stands. Used on the main thread. */
+/** Decides when to sync, and says how it stands. `isFull` knows how this device says that it has no room left. Used on the main thread. */
 class Syncer(
-    private val account: Account, private val store: Store, private val prefs: SharedPreferences, private val network: Network, private val scope: CoroutineScope,
-    private val wifiOnly: () -> Boolean, private val keepUnder: () -> Long?, private val clock: () -> Long = System::currentTimeMillis, private val engine: () -> Engine,
+    private val account: Account, private val store: Store, private val kept: Kept, private val network: Network, private val scope: CoroutineScope,
+    private val wifiOnly: () -> Boolean, private val keepUnder: () -> Long?, private val clock: () -> Long = System::currentTimeMillis, private val isFull: (Throwable) -> Boolean, private val engine: () -> Engine,
 ) {
     var state by mutableStateOf(if (!account.signedIn) SyncState.SIGNED_OUT else if (network.online) SyncState.SYNCED else SyncState.OFFLINE)
         private set
@@ -46,12 +43,12 @@ class Syncer(
     var reason by mutableStateOf("")
         private set
     /** Microsoft wants the user to sign in again. */
-    var expired by mutableStateOf(prefs.getBoolean("expired", false))
+    var expired by mutableStateOf(kept["expired"] == "true")
         private set
     var email by mutableStateOf(account.email)
         private set
     /** When it last went through. */
-    var last by mutableStateOf(prefs.getString("last", null))
+    var last by mutableStateOf(kept["last"])
         private set
     /** The file that is on its way. */
     var sending by mutableStateOf<String?>(null)
@@ -97,13 +94,13 @@ class Syncer(
     fun signInPage() = account.signInPage()
 
     /** The browser came back. False if this link is not about that. */
-    fun returned(link: Uri): Boolean {
-        if (!link.toString().startsWith(Account.RETURN)) return false
+    fun returned(link: String): Boolean {
+        if (!link.startsWith(Account.RETURN)) return false
         scope.launch {
             try {
                 if (!withContext(Dispatchers.IO) { account.finish(link) }) return@launch
                 job?.cancelAndJoin()
-                expired = false; prefs.edit { remove("expired") }
+                expired = false; kept.put("expired" to null)
                 email = account.email
                 sync()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) }
@@ -114,7 +111,7 @@ class Syncer(
     fun signOut() {
         job?.cancel()
         account.signOut()
-        expired = false; prefs.edit { remove("expired") }
+        expired = false; kept.put("expired" to null)
         state = SyncState.SIGNED_OUT; email = ""; reason = ""; trouble = null; busyUntil = 0; leftBehind = 0; agreed = null; waiting = 0; broken = emptyList(); refused = emptyList(); sending = null
     }
 
@@ -124,7 +121,7 @@ class Syncer(
         if (clock() < busyUntil) return
         job = scope.launch {
             store.awaitLoaded()
-            val before = prefs.getString("account", null)
+            val before = kept["account"]
             if (before != null && before != account.id && agreed != account.id) {
                 leftBehind = worker.away()
                 if (leftBehind > 0) { state = SyncState.SIGNED_OUT; return@launch }
@@ -132,14 +129,14 @@ class Syncer(
             state = SyncState.SYNCING; email = account.email
             try {
                 // What was sent to another account says nothing about this one.
-                if (prefs.getString("account", null) != account.id) { worker.forget(); prefs.edit { putString("account", account.id); remove("last") }; last = null }
+                if (kept["account"] != account.id) { worker.forget(); kept.put("account" to account.id, "last" to null); last = null }
                 var rounds = 0
                 do {
                     more = false
                     val result = worker.run({ !wifiOnly() || !network.metered }) { sending = it }
                     waiting = result.waiting; broken = result.broken; refused = result.refused
                 } while ((result.again || more) && ++rounds < 4)
-                last = Instant.now().toString(); prefs.edit { putString("last", last) }
+                last = Instant.now().toString(); kept.put("last" to last)
                 keepUnder()?.let { worker.freeOld(it, System.currentTimeMillis() - UNUSED) }
                 state = SyncState.SYNCED; reason = ""; trouble = null
             } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } finally { sending = null }
@@ -147,7 +144,7 @@ class Syncer(
     }
 
     /** If it can't be told, syncing will say what is wrong. */
-    private suspend fun hasNews() = try { worker.hasNews() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "news", e); true }
+    private suspend fun hasNews() = try { worker.hasNews() } catch (e: CancellationException) { throw e } catch (e: Exception) { log.log(Level.WARNING, "news", e); true }
 
     /**
      * Brings what is under way to its end, or starts if something here was not sent yet. For when the app is out of view.
@@ -163,10 +160,10 @@ class Syncer(
 
     /** Not only the network can fail, and nothing that does may close the app. */
     private fun failed(e: Exception) {
-        Log.w("Syncer", "not synced", e)
+        log.log(Level.WARNING, "not synced", e)
         if (e is SignedOut) {
             if (state == SyncState.SIGNED_OUT) return
-            expired = true; prefs.edit { putBoolean("expired", true) }
+            expired = true; kept.put("expired" to "true")
             state = SyncState.SIGNED_OUT; trouble = null
         } else if (!account.signedIn) say(e) // signing in did not work
         else if (unconnected(e)) { state = SyncState.OFFLINE; trouble = null }
@@ -183,7 +180,7 @@ class Syncer(
             e is DriveError && e.status == 507 -> Trouble.FULL
             e is DriveError && (e.status == 429 || e.status >= 500) -> Trouble.BUSY
             e is DriveError && (e.status == 401 || e.status == 403) -> Trouble.NOT_ALLOWED
-            e is SQLiteFullException || generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC } -> Trouble.PHONE_FULL
+            generateSequence<Throwable>(e) { it.cause }.any(isFull) -> Trouble.PHONE_FULL
             else -> Trouble.OTHER
         }
         reason = e.message ?: e.javaClass.simpleName
@@ -207,7 +204,7 @@ class Syncer(
                 job?.join()
                 val notes = store.notes
                 worker.free(withContext(Dispatchers.IO) { worker.removable(notes) })
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "not freed", e); null } finally { freeing = false }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { log.log(Level.WARNING, "not freed", e); null } finally { freeing = false }
             done(bytes)
         }
     }
@@ -218,7 +215,7 @@ class Syncer(
     /** Brings a file that is wanted now. `done` hears whether it is here. */
     fun bring(att: Attachment, done: (Boolean) -> Unit) {
         scope.launch {
-            val here = try { worker.fetch(att); true } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Syncer", "not brought", e); false }
+            val here = try { worker.fetch(att); true } catch (e: CancellationException) { throw e } catch (e: Exception) { log.log(Level.WARNING, "not brought", e); false }
             done(here)
         }
     }

@@ -22,6 +22,7 @@ import io.github.mabdulwahed.notati.data.textOf
 import io.github.mabdulwahed.notati.data.download
 import io.github.mabdulwahed.notati.data.Store
 import io.github.mabdulwahed.notati.data.newKey
+import io.github.mabdulwahed.notati.data.shrinkPicture
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.write
 import io.github.mabdulwahed.notati.sync.*
@@ -71,9 +72,9 @@ class App : Application() {
     /** The app's folder in the cloud. Tests put another in its place. */
     internal var drive: (Account) -> Drive = { OneDrive(it) }
     val sync by lazy {
-        val account = Account(getSharedPreferences("auth", MODE_PRIVATE))
-        Syncer(account, store, getSharedPreferences("sync", MODE_PRIVATE), network, MainScope(), { prefs.wifiOnly }, { prefs.keepUnder.takeIf { it > 0 }?.let { it * 1024L * 1024 } }) {
-            Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }) { title ->
+        val account = Account(PhoneKept(getSharedPreferences("auth", MODE_PRIVATE)))
+        Syncer(account, store, PhoneKept(getSharedPreferences("sync", MODE_PRIVATE)), network, MainScope(), { prefs.wifiOnly }, { prefs.keepUnder.takeIf { it > 0 }?.let { it * 1024L * 1024 } }, isFull = ::isPhoneFull) {
+            Engine(store, Room.databaseBuilder(this, MarksDatabase::class.java, "sync.db").build(), drive(account), { beforeNoteChanges(it) }, ::shrinkPicture) { title ->
                 inAppLanguage(prefs.english).getString(R.string.conflict_copy, title).trim()
             }
         }

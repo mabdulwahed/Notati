@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // What the Android app and the Windows app have in common: a note's text, the notes and folders, and how they are kept. No Android, and no screens.
 plugins {
+    `java-test-fixtures`
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.kotlin.plugin.compose")
 }
@@ -15,5 +16,6 @@ dependencies {
     compileOnly("androidx.compose.runtime:runtime:1.13.0")
     compileOnly("androidx.room:room-common:2.8.5")
     testImplementation("androidx.compose.runtime:runtime:1.13.0")
+    testFixturesImplementation("androidx.compose.runtime:runtime:1.13.0")
     testImplementation("junit:junit:4.13.2")
 }

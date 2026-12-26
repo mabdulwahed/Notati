@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
     private var wish by mutableStateOf<Intent?>(null)
     private fun heard(intent: Intent?) {
         if (Wish.of(intent) != null || intent?.hasExtra(Wish.NOTE) == true) wish = intent
-        intent?.data?.let((application as App).sync::returned)
+        intent?.dataString?.let((application as App).sync::returned)
     }
 
     override fun onStop() {

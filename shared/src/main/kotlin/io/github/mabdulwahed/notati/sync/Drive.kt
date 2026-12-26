@@ -1,6 +1,6 @@
 package io.github.mabdulwahed.notati.sync
 
-import android.net.Uri
+import io.github.mabdulwahed.notati.data.string
 import kotlinx.serialization.json.*
 import java.io.File
 import java.io.IOException
@@ -19,7 +19,7 @@ class DriveError(val status: Int, message: String, val wait: Long = 0) : IOExcep
 
 /** A file there is not one that this app writes, as when it was cut off or changed by hand. */
 class Unreadable(cause: Exception? = null) : IOException("not readable", cause)
-internal fun jsonOf(text: String): JsonObject = try { Json.parseToJsonElement(text).jsonObject } catch (e: IllegalArgumentException) { throw Unreadable(e) }
+fun jsonOf(text: String): JsonObject = try { Json.parseToJsonElement(text).jsonObject } catch (e: IllegalArgumentException) { throw Unreadable(e) }
 
 /** The app's folder in OneDrive. Every call waits for the network, so none is for the main thread. */
 interface Drive {
@@ -62,7 +62,7 @@ class OneDrive(private val account: Account, private val base: String = "https:/
                 val busy = answer.status == 429 || answer.status in 502..504
                 // A long wait is for the next time, as nothing else would go on meanwhile.
                 if (!busy || attempt == 3 || (asked ?: 0) > 60) {
-                    val said = runCatching { Json.parseToJsonElement(answer.text()).jsonObject["error"]!!.jsonObject.text("message") }.getOrNull()
+                    val said = runCatching { Json.parseToJsonElement(answer.text()).jsonObject["error"]!!.jsonObject.string("message") }.getOrNull()
                     throw DriveError(answer.status, "OneDrive ${answer.status}" + said?.let { ": $it" }.orEmpty(), if (busy) asked ?: 0 else 0)
                 }
                 asked ?: (1L shl attempt)
@@ -72,8 +72,8 @@ class OneDrive(private val account: Account, private val base: String = "https:/
         }
     }
     private fun json(answer: Answer) = jsonOf(answer.text())
-    private fun at(path: String) = "/me/drive/special/approot:/" + path.split('/').joinToString("/") { Uri.encode(it) }
-    private fun item(json: JsonObject) = Item(json.text("id")!!, json.text("name").orEmpty(), json.text("eTag").orEmpty(), "file" in json, "deleted" in json)
+    private fun at(path: String) = "/me/drive/special/approot:/" + path.split('/').joinToString("/") { encoded(it) }
+    private fun item(json: JsonObject) = Item(json.string("id")!!, json.string("name").orEmpty(), json.string("eTag").orEmpty(), "file" in json, "deleted" in json)
 
     override fun changes(link: String?): Pair<List<Item>, String> {
         val items = LinkedHashMap<String, Item>() // one that is listed twice is as it was listed last
@@ -81,7 +81,7 @@ class OneDrive(private val account: Account, private val base: String = "https:/
         while (true) {
             val page = call("GET", url, read = ::json)
             for (it in page.getValue("value").jsonArray) item(it.jsonObject).let { i -> items[i.id] = i }
-            url = page.text("@odata.nextLink") ?: return items.values.toList() to page.text("@odata.deltaLink")!!
+            url = page.string("@odata.nextLink") ?: return items.values.toList() to page.string("@odata.deltaLink")!!
         }
     }
 
@@ -104,7 +104,7 @@ class OneDrive(private val account: Account, private val base: String = "https:/
         var from = session.url?.let(::reached)
         if (from == null) {
             val ask = buildJsonObject { putJsonObject("item") { put("@microsoft.graph.conflictBehavior", "replace") } }
-            session.url = call("POST", "${at(path)}:/createUploadSession", body = Sent.text("application/json", ask.toString())) { json(it).text("uploadUrl") }
+            session.url = call("POST", "${at(path)}:/createUploadSession", body = Sent.text("application/json", ask.toString())) { json(it).string("uploadUrl") }
             from = 0
         }
         while (true) {
@@ -150,9 +150,9 @@ class OneDrive(private val account: Account, private val base: String = "https:/
             val page = try { call("GET", url, read = ::json) } catch (e: DriveError) { if (e.status == 404) return out else throw e }
             for (it in page.getValue("value").jsonArray.map { it.jsonObject }) {
                 if (it["folder"]?.jsonObject?.get("childCount")?.jsonPrimitive?.intOrNull != 0) continue
-                out += EmptyFolder(it.text("id")!!, it.text("name").orEmpty(), Instant.parse(it.text("lastModifiedDateTime") ?: continue))
+                out += EmptyFolder(it.string("id")!!, it.string("name").orEmpty(), Instant.parse(it.string("lastModifiedDateTime") ?: continue))
             }
-            url = page.text("@odata.nextLink")
+            url = page.string("@odata.nextLink")
         }
         return out
     }

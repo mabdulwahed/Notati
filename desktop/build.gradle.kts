@@ -19,6 +19,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.sqlite:sqlite-bundled-jvm:2.6.2")
     implementation("net.java.dev.jna:jna:5.17.0") // to colour the bar of the window
+    testImplementation(testFixtures(project(":shared")))
     testImplementation("junit:junit:4.13.2")
 }
 
@@ -33,7 +34,10 @@ tasks.processResources {
     from("../app/src/main/res/values-en/strings.xml") { rename { "en.xml" }; into("words") }
 }
 
-tasks.test { systemProperty("java.awt.headless", "true") }
+tasks.test {
+    systemProperty("java.awt.headless", "true")
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
 
 extensions.configure<org.jetbrains.compose.ComposeExtension> {
     extensions.configure<org.jetbrains.compose.desktop.DesktopExtension> {

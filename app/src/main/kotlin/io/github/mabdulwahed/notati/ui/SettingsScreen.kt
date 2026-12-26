@@ -6,6 +6,7 @@ import android.widget.Toast
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.compose.foundation.selection.toggleable
@@ -209,7 +210,7 @@ private fun AccountCard(app: AppState) {
         if (sync.state == SyncState.SIGNED_OUT) {
             MenuRow(R.drawable.ic_log_in, stringResource(if (sync.expired) R.string.sign_in_again else R.string.sign_in)) {
                 // With this, the browser opens its page over the app and not as another app.
-                val page = Intent(Intent.ACTION_VIEW, sync.signInPage()).putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+                val page = Intent(Intent.ACTION_VIEW, Uri.parse(sync.signInPage())).putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
                 context.start(page)
             }
         } else {

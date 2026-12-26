@@ -1,22 +1,18 @@
 package io.github.mabdulwahed.notati.sync
 
-import android.content.Context
-import android.net.Uri
-import android.util.Base64
-import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.HttpServer
+import io.github.mabdulwahed.notati.data.string
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.net.InetSocketAddress
+import java.net.URLDecoder
 import java.security.MessageDigest
+import java.util.Base64
 
 /** The requests themselves, against a server on this machine that answers as Microsoft's do. */
-@RunWith(RobolectricTestRunner::class)
 class OneDriveTest {
     @get:Rule val folder = TemporaryFolder()
     private class Asked(val method: String, val path: String, val headers: Map<String, String>, val body: ByteArray) { val text get() = body.decodeToString() }
@@ -25,9 +21,9 @@ class OneDriveTest {
     private var reply: (Asked) -> Reply = { Reply(500, "") }
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val base get() = "http://127.0.0.1:${server.address.port}"
-    private val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("test", Context.MODE_PRIVATE)
+    private val kept = MemoryKept()
     private var time = 1_000_000_000L
-    private val account by lazy { Account(prefs, "$base/oauth", { time }) }
+    private val account by lazy { Account(kept, "$base/oauth", { time }) }
     private val waits = ArrayList<Long>()
     private val drive by lazy { OneDrive(account, "$base/v1.0") { waits += it } }
 
@@ -44,19 +40,22 @@ class OneDriveTest {
     }
     @After fun close() = server.stop(0)
 
-    private fun signedIn() = prefs.edit().putString("refresh", "r1").putString("access", "a1").putLong("until", time + 3_600_000).commit()
-    private fun form(a: Asked) = a.text.split('&').associate { it.substringBefore('=') to Uri.decode(it.substringAfter('=')) }
+    private fun signedIn() = kept.put("refresh" to "r1", "access" to "a1", "until" to "${time + 3_600_000}")
+    private fun decoded(text: String) = URLDecoder.decode(text.replace("+", "%2B"), "UTF-8")
+    private fun words(form: String) = form.split('&').associate { it.substringBefore('=') to decoded(it.substringAfter('=')) }
+    private fun form(a: Asked) = words(a.text)
 
     @Test fun `signing in keeps what is needed, and renews it before it ends`() {
-        val page = account.signInPage()
-        assertEquals("S256", page.getQueryParameter("code_challenge_method"))
-        assertFalse("not from here", account.finish(Uri.parse("${Account.RETURN}?code=c&state=other")))
-        val claims = Base64.encodeToString("""{"sub":"me","preferred_username":"أنا@example.com"}""".toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        val page = words(account.signInPage().substringAfter("$base/oauth/authorize?"))
+        assertEquals("openid profile Files.ReadWrite.AppFolder User.Read offline_access", page["scope"]); assertEquals(Account.RETURN, page["redirect_uri"])
+        assertEquals("S256", page["code_challenge_method"])
+        assertFalse("not from here", account.finish("${Account.RETURN}?code=c&state=other"))
+        val claims = Base64.getUrlEncoder().withoutPadding().encodeToString("""{"sub":"me","preferred_username":"أنا@example.com"}""".toByteArray())
         reply = { Reply(200, """{"access_token":"a1","refresh_token":"r1","expires_in":3600,"id_token":"x.$claims.y"}""") }
-        assertTrue(account.finish(Uri.parse("${Account.RETURN}?code=c1&state=${page.getQueryParameter("state")}")))
+        assertTrue(account.finish("${Account.RETURN}/?code=c1%2F2&state=${page["state"]}#"))
         val sent = form(asked.single())
-        assertEquals("c1", sent["code"])
-        assertEquals(page.getQueryParameter("code_challenge"), Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(sent["code_verifier"]!!.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
+        assertEquals("c1/2", sent["code"])
+        assertEquals(page["code_challenge"], Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(sent["code_verifier"]!!.toByteArray())))
         assertEquals("me" to "أنا@example.com", account.id to account.email)
         assertEquals("a1", account.token()); assertEquals(1, asked.size)
 
@@ -152,7 +151,7 @@ class OneDriveTest {
         assertNull(session.url)
         assertArrayEquals(file.readBytes(), got.toByteArray())
         assertEquals(1, asked.count { it.method == "POST" })
-        assertTrue(Uri.decode(asked.first().path).endsWith("approot:/attachments/n/فيديو 1.mp4:/createUploadSession"))
+        assertTrue(decoded(asked.first().path).endsWith("approot:/attachments/n/فيديو 1.mp4:/createUploadSession"))
     }
 
     @Test fun `it tells the size of a file and which folders are empty`() {
@@ -174,4 +173,30 @@ class OneDriveTest {
         reply = { Reply(200, "content") }
         drive.download("i", to); assertEquals("content", to.readText()); assertEquals(listOf("a.pdf"), to.parentFile!!.list()!!.toList())
     }
+
+    @Test fun `a file is read from where it is, and the key does not go there`() {
+        signedIn()
+        val other = "http://localhost:${server.address.port}/files/x"
+        reply = { a -> if (a.path == "/files/x") Reply(200, "content") else Reply(302, "", "Location" to other) }
+        val to = File(folder.root, "a.pdf"); drive.download("i", to)
+        assertEquals("content", to.readText()); assertNull(asked.last().headers["authorization"]); assertEquals("Bearer a1", asked.first().headers["authorization"])
+        // On the same server it is still wanted.
+        reply = { a -> if (a.path == "/files/x") Reply(200, """{"a":"b"}""") else Reply(302, "", "Location" to "/files/x") }
+        assertEquals("b", drive.read("i").string("a")); assertEquals("Bearer a1", asked.last().headers["authorization"])
+        reply = { Reply(302, "", "Location" to "/again") }
+        assertTrue(runCatching { drive.read("i") }.isFailure)
+    }
+
+    @Test fun `what was sent with a token that is refused is sent again`() {
+        signedIn()
+        reply = { a -> when {
+            a.path.startsWith("/oauth") -> Reply(200, """{"access_token":"a2","expires_in":3600}""")
+            a.headers["authorization"] == "Bearer a1" -> Reply(401, "{}", "WWW-Authenticate" to "Bearer realm=\"\"")
+            else -> Reply(200, """{"id":"i","eTag":"t","file":{}}""")
+        } }
+        assertEquals("t", drive.write("notes/a.json", buildJsonObject { put("a", "b") }, null).eTag)
+        assertEquals("""{"a":"b"}""", asked.last().text)
+    }
+
+    @Test fun `words in an address`() = assertEquals("a%20b%2Bc%26%D9%85_-.~", encoded("a b+c&م_-.~"))
 }
