@@ -1272,7 +1272,7 @@ class ScreensTest {
         app.syncAway()
         assertEquals(android.app.job.JobInfo.NETWORK_TYPE_ANY, jobs.allPendingJobs.single().networkType)
         until("the failure") { app.sync.state != io.github.mabdulwahed.notati.sync.SyncState.SYNCING }
-        cloud.offline = false; cloud.spoil("notes/${newKey()}.json", "<html>")
+        cloud.spoil("notes/${newKey()}.json", "<html>"); cloud.offline = false
         val service = org.robolectric.Robolectric.setupService(io.github.mabdulwahed.notati.sync.SyncJob::class.java)
         service.onBind(Intent())
         val params = Class.forName("sun.misc.Unsafe").let { u -> u.getMethod("allocateInstance", Class::class.java).invoke(u.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null), android.app.job.JobParameters::class.java) } as android.app.job.JobParameters
