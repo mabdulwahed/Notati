@@ -22,6 +22,24 @@
     <string name="yesterday_short">أمس</string>
     <string name="last_edit">آخر تعديل: %1$s</string>
     <string name="counts">الكلمات: %1$s • الأحرف: %2$s</string>
+    <plurals name="word_count">
+        <item quantity="zero">لا كلمات</item>
+        <item quantity="one">كلمة واحدة</item>
+        <item quantity="two">كلمتان</item>
+        <item quantity="few">%1$s كلمات</item>
+        <item quantity="many">%1$s كلمة</item>
+        <item quantity="other">%1$s كلمة</item>
+    </plurals>
+    <plurals name="letter_count">
+        <item quantity="zero">لا أحرف</item>
+        <item quantity="one">حرف واحد</item>
+        <item quantity="two">حرفان</item>
+        <item quantity="few">%1$s أحرف</item>
+        <item quantity="many">%1$s حرفًا</item>
+        <item quantity="other">%1$s حرف</item>
+    </plurals>
+    <string name="show_letters">إظهار عدد الأحرف</string>
+    <string name="show_words">إظهار عدد الكلمات</string>
     <string name="picture_in_note">صورة في الملاحظة</string>
     <string name="a_label">وسم</string>
     <string name="open">فتح</string>
