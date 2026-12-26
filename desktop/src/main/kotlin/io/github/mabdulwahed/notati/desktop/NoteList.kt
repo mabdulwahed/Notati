@@ -87,7 +87,7 @@ fun NoteList(desk: Desk, modifier: Modifier, grid: Boolean) {
                     items(others, { it.id }) { card(it) }
                 }
                 // The open note comes into view when the arrows go to it.
-                val open = desk.open?.id
+                val open = desk.shown
                 LaunchedEffect(open) {
                     val shown = state.layoutInfo.visibleItemsInfo
                     if (open == null || shown.isEmpty() || shown.any { it.key == open && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) return@LaunchedEffect
@@ -153,7 +153,7 @@ private fun SearchBar(desk: Desk, search: Search, modifier: Modifier) = Column(m
     Field(search.query, { change(search.copy(query = it)) }, t("search"), Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) desk.zone = Zone.SEARCH }, desk.searchKeys, onKey = {
         when (it) {
             Key.Escape -> { desk.endSearch(); true }
-            Key.DirectionDown, Key.Enter, Key.NumPadEnter -> { desk.found.firstOrNull()?.let { first -> if (desk.found.none { n -> n.id == desk.open?.id }) desk.show(first.id); desk.keysTo(Zone.LIST) }; true }
+            Key.DirectionDown, Key.Enter, Key.NumPadEnter -> { desk.found.firstOrNull()?.let { first -> if (desk.found.none { n -> n.id == desk.shown }) desk.show(first.id); desk.keysTo(Zone.LIST) }; true }
             else -> false
         }
     }, start = { Glyph("search", c.muted, 18.dp) }) { Box(Modifier.size(24.dp).hovered(CircleShape).press(t("search_clear")) { desk.endSearch() }, Alignment.Center) { Glyph("x", c.muted, 16.dp) } }
@@ -204,7 +204,7 @@ private fun NoteCard(desk: Desk, note: Note, small: Boolean, words: List<String>
     val store = desk.store
     val contents = remember(note, words) { contentsOf(note, words) }
     val name = contents.title.ifEmpty { note.attachments.firstOrNull()?.name ?: t("untitled") }
-    val on = if (desk.chosen.isEmpty()) note.id == desk.open?.id else note.id in desk.chosen
+    val on = if (desk.chosen.isEmpty()) note.id == desk.shown else note.id in desk.chosen
     val pictures = note.attachments.filter { it.isPicture }
     val shape = RoundedCornerShape(16.dp)
     fun marks(text: String) = findRanges(text, words)

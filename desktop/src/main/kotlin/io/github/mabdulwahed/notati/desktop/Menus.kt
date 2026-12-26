@@ -38,6 +38,7 @@ fun Desk.noteChoices(notes: List<Note>, red: Color, inList: Boolean = true): Lis
     val (pinned, quick, archived) = Triple(notes.all { it.pinned }, notes.all { it.quick }, notes.all { it.archived })
     return listOfNotNull(
         one?.takeIf { inList }?.let { Choice("folder_open", words.say("open"), "Enter") { show(it.id); keysTo(Zone.TEXT) } },
+        one?.takeIf { !alone && store.note(it.id) != null }?.let { Choice("app_window", words.say("open_window"), if (inList) words.say("double_click") else "") { pop(it.id) } },
         Choice(if (pinned) "pin_off" else "pin", words.say(if (pinned) "unpin" else "pin")) { pin(notes, !pinned) },
         Choice("zap", words.say(if (quick) "quick_remove" else "quick_add")) { quick(notes, !quick) },
         Choice("tag", words.say("labels")) { askLabels(notes) },
@@ -185,7 +186,7 @@ fun Desk.folderChoices(folder: Folder, red: Color): List<Choice?> {
         if (up == null && room.isEmpty()) null else Choice("folder_input", words.say("move_to")) { askParent(folder, room, up) },
         if (siblings.size < 2) null else Choice("arrow_up_down", words.say("arrange")) { ask(Sheet(words.say("arrange"), ::closeSheet) { Arrange(this, siblings) }) },
     ) + listOf(null, Choice("trash_2", words.say("delete"), tint = red) {
-        confirm(words.say("delete_folder", folder.name), words.say("delete_folder_hint", inboxName), words.say("delete")) { open?.save(); store.delete(folder) }
+        confirm(words.say("delete_folder", folder.name), words.say("delete_folder_hint", inboxName), words.say("delete")) { saveOpen(); store.delete(folder) }
     })
 }
 
@@ -217,7 +218,7 @@ fun Desk.labelChoices(label: Label, red: Color): List<Choice?> = listOf(
     Choice("pencil", words.say("rename")) { askName("label_name", label.name, { n -> store.labels.any { it.id != label.id && it.name.equals(n, true) } }) { store.save(label.copy(name = it)) } },
     Choice("palette", words.say("change_color")) { ask(Sheet(words.say("change_color")) { Dots(LABEL_COLORS, label.color) { store.save(label.copy(color = it)); closeSheet() } }) },
     null,
-    Choice("trash_2", words.say("delete"), tint = red) { confirm(words.say("delete_label", label.name), words.say("delete_label_hint"), words.say("delete")) { open?.save(); store.delete(label) } },
+    Choice("trash_2", words.say("delete"), tint = red) { confirm(words.say("delete_label", label.name), words.say("delete_label_hint"), words.say("delete")) { saveOpen(); store.delete(label) } },
 )
 
 /** The folders of one place, dragged into order by their handles. */

@@ -2,22 +2,39 @@ package io.github.mabdulwahed.notati.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import java.awt.Cursor
 import java.io.File
 import java.time.Instant
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun isDark(prefs: Prefs) = prefs.dark ?: isSystemInDarkTheme()
@@ -35,6 +52,37 @@ fun Chosen(prefs: Prefs, content: @Composable () -> Unit) {
     )
 }
 
+/** Writes what is typed a moment later, and brings the keys to where they are wanted. */
+@Composable
+private fun Follow(desk: Desk) {
+    val open = desk.open
+    LaunchedEffect(open) { if (open != null) snapshotFlow { open.title.text to open.editing.doc }.collect { delay(400); open.save() } }
+    LaunchedEffect(desk.wanted, desk.sheet == null, desk.section) {
+        if (desk.sheet != null || desk.section != null || !desk.store.loaded) return@LaunchedEffect
+        withFrameNanos { } // what it goes to is on the page by then
+        val to = when (desk.zone) { Zone.LIST -> desk.listKeys; Zone.SEARCH -> desk.searchKeys; Zone.TITLE -> desk.titleKeys; Zone.TEXT -> desk.textKeys }
+        if (runCatching { to.requestFocus() }.isFailure) runCatching { desk.listKeys.requestFocus() } // it has left the page
+    }
+}
+
+/** What lies over the page. */
+@Composable
+private fun BoxScope.Over(desk: Desk) {
+    desk.said?.let { Undo(it, Modifier.align(Alignment.BottomCenter)) { desk.undoSaid() } }
+    desk.menu?.let { MenuPopup(it) { desk.menu = null } }
+    desk.sheet?.let { key(it) { SheetOver(desk, it) } }
+}
+
+/** A window with a note alone. */
+@Composable
+fun NoteShell(desk: Desk, pickPictures: () -> List<File> = { emptyList() }) = Chosen(desk.prefs) {
+    Follow(desk)
+    Box(Modifier.fillMaxSize().background(LocalColors.current.card)) {
+        desk.open?.let { key(it) { NotePage(desk, it, Modifier.fillMaxSize(), pickPictures) } }
+        Over(desk)
+    }
+}
+
 /** Everything in the window: the folders, the notes and the one that is open. */
 @Composable
 fun Shell(desk: Desk, folder: File? = null, pickPictures: () -> List<File> = { emptyList() }, onOpenFolder: () -> Unit = {}) = Chosen(desk.prefs) {
@@ -43,14 +91,8 @@ fun Shell(desk: Desk, folder: File? = null, pickPictures: () -> List<File> = { e
     LaunchedEffect(store.loaded) { if (store.loaded) { store.emptyTrash(Instant.now()); desk.start() } }
     LaunchedEffect(store.folders, store.labels) { if (store.loaded) desk.leaveMissing() }
     val open = desk.open
-    LaunchedEffect(open) { if (open != null) snapshotFlow { open.title.text to open.editing.doc }.collect { delay(400); open.save() } }
-    LaunchedEffect(desk.wanted, desk.sheet == null, desk.section) {
-        if (desk.sheet != null || desk.section != null || !store.loaded) return@LaunchedEffect
-        withFrameNanos { } // what it goes to is on the page by then
-        val to = when (desk.zone) { Zone.LIST -> desk.listKeys; Zone.SEARCH -> desk.searchKeys; Zone.TITLE -> desk.titleKeys; Zone.TEXT -> desk.textKeys }
-        if (runCatching { to.requestFocus() }.isFailure) runCatching { desk.listKeys.requestFocus() } // it has left the page
-    }
-    Box(Modifier.fillMaxSize().background(c.page)) {
+    Follow(desk)
+    Box(Modifier.fillMaxSize().background(c.page).doubled(desk)) {
         if (store.unopened) return@Box Unopened { store.load() }
         if (!store.loaded) return@Box
         Column {
@@ -59,8 +101,10 @@ fun Shell(desk: Desk, folder: File? = null, pickPictures: () -> List<File> = { e
             BoxWithConstraints(Modifier.weight(1f)) {
                 // With larger letters they may take more, but not from a small window.
                 val large = LocalLetters.current.let { it.look.size(it.rtl) / 100f }.coerceIn(1f, 1.4f)
-                val side = (maxWidth * .19f * large).coerceIn(216.dp, maxOf(216.dp, minOf(272.dp * large, maxWidth * .24f)))
-                val list = (maxWidth * .26f * large).coerceIn(280.dp, maxOf(280.dp, minOf(372.dp * large, maxWidth * .31f)))
+                val (sideNow, onSide) = remember { mutableStateOf<Dp?>(null) } // while it is dragged
+                val (listNow, onList) = remember { mutableStateOf<Dp?>(null) }
+                val side = (sideNow ?: desk.prefs.sideWidth.takeIf { it > 0 }?.dp ?: (maxWidth * .19f * large).coerceIn(216.dp, maxOf(216.dp, minOf(272.dp * large, maxWidth * .24f)))).coerceIn(190.dp, maxOf(216.dp, maxWidth * .35f))
+                val list = (listNow ?: desk.prefs.listWidth.takeIf { it > 0 }?.dp ?: (maxWidth * .26f * large).coerceIn(280.dp, maxOf(280.dp, minOf(372.dp * large, maxWidth * .31f)))).coerceIn(240.dp, maxOf(280.dp, maxWidth - side - 380.dp))
                 Row {
                     Sidebar(desk, side)
                     val grid = desk.grid && desk.search == null
@@ -71,15 +115,78 @@ fun Shell(desk: Desk, folder: File? = null, pickPictures: () -> List<File> = { e
                         if (!grid || open == null) NoteList(desk, if (grid) Modifier.weight(1f) else Modifier.width(list), grid)
                         if (!grid) Edge()
                         if (open != null) key(open) { NotePage(desk, open, Modifier.weight(1f), pickPictures) }
+                        else if (desk.away != null) Away(desk, Modifier.weight(1f))
                         else if (!grid) Box(Modifier.weight(1f).fillMaxHeight().background(c.card), Alignment.Center) { if (desk.listed.isNotEmpty()) Words(t("pick_note"), color = c.muted) }
                     }
                 }
+                Grip(t("resize_side"), side, 3.dp, onSide) { desk.prefs.sideWidth = it }
+                if (desk.section == null && !(desk.grid && desk.search == null)) Grip(t("resize_list"), side + list, 1.dp, { onList(it?.minus(side)) }) { desk.prefs.listWidth = if (it == 0) 0 else it - side.value.roundToInt() }
             }
         }
-        desk.said?.let { Undo(it, Modifier.align(Alignment.BottomCenter)) { desk.undoSaid() } }
-        desk.menu?.let { MenuPopup(it) { desk.menu = null } }
-        desk.sheet?.let { key(it) { SheetOver(desk, it) } }
+        Over(desk)
     }
+}
+
+/** The second click on a note gives it its own window. It is caught here, as the page can be another one by then. */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun Modifier.doubled(desk: Desk) = pointerInput(desk) {
+    awaitPointerEventScope {
+        var (time, at) = 0L to Offset.Zero
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.type != PointerEventType.Press) continue
+            val now = e.changes.first()
+            val id = desk.clicked?.takeIf { e.button != PointerButton.Secondary && now.uptimeMillis - time < 500 && (now.position - at).getDistance() < 8.dp.toPx() }
+            desk.clicked = null; time = now.uptimeMillis; at = now.position
+            if (id == null) continue
+            now.consume()
+            do { val up = awaitPointerEvent(PointerEventPass.Initial); up.changes.forEach { it.consume() } } while (up.changes.any { it.pressed })
+            desk.pop(id)
+        }
+    }
+}
+
+/** The line at the end of a column, to change its width by. Two clicks give it back the width it had by itself. */
+@Composable
+private fun Grip(name: String, at: Dp, before: Dp, onMove: (Dp?) -> Unit, onDone: (Int) -> Unit) {
+    val c = LocalColors.current
+    val way = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val now by rememberUpdatedState(at)
+    val (move, done) = rememberUpdatedState(onMove) to rememberUpdatedState(onDone)
+    val mouse = remember { MutableInteractionSource() }
+    val over by mouse.collectIsHoveredAsState()
+    var held by remember { mutableStateOf(false) }
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    Box(
+        Modifier.offset(x = at - before).width(8.dp).fillMaxHeight().semantics { contentDescription = name }.hoverable(mouse).pointerHoverIcon(PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR))).onGloballyPositioned { placed[0] = it }.pointerInput(way) {
+            var last = 0L
+            awaitEachGesture {
+                val down = awaitFirstDown().also { it.consume() }
+                fun x(change: PointerInputChange) = placed[0]!!.localToRoot(change.position).x // it moves with the mouse
+                val (from, width) = x(down) to now
+                var to: Dp? = null
+                held = true
+                while (true) {
+                    val change = awaitPointerEvent().changes.first().also { it.consume() }
+                    if (to != null || abs(x(change) - from) > 2) to = (width + ((x(change) - from) * way).toDp()).also { move.value(it) }
+                    if (!change.pressed) break
+                }
+                held = false
+                if (to != null) done.value(now.value.roundToInt()) else if (down.uptimeMillis - last < 500) done.value(0)
+                move.value(null); last = down.uptimeMillis
+            }
+        },
+    ) { if (over || held) Box(Modifier.padding(start = before - 1.dp).width(3.dp).fillMaxHeight().background(c.fill)) }
+}
+
+/** In the place of a note that is open in its own window. */
+@Composable
+private fun Away(desk: Desk, modifier: Modifier) = Column(modifier.fillMaxHeight().background(LocalColors.current.card).padding(24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    val c = LocalColors.current
+    Glyph("app_window", c.muted, 34.dp)
+    Words(t("in_window"), color = c.muted, lines = 3, align = TextAlign.Center)
+    Button(t("show_window"), onClick = desk::popShown)
+    Button(t("back_here"), back = c.field, front = c.text, onClick = desk::unpopShown)
 }
 
 @Composable

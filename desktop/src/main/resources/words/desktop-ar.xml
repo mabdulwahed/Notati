@@ -24,4 +24,11 @@
     <string name="picture_name">صورة %1$s</string>
     <string name="sample_title">جرّب نوتاتي من هنا</string>
     <string name="chosen">المحدد: %1$s</string>
+    <string name="open_window">فتح في نافذة مستقلة</string>
+    <string name="double_click">نقرتان</string>
+    <string name="in_window">هذه الملاحظة مفتوحة في نافذتها</string>
+    <string name="show_window">إظهار النافذة</string>
+    <string name="back_here">إعادتها إلى هنا</string>
+    <string name="resize_side">عرض عمود المجلدات</string>
+    <string name="resize_list">عرض عمود الملاحظات</string>
 </resources>

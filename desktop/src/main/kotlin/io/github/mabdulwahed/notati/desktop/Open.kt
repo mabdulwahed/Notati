@@ -11,7 +11,7 @@ import io.github.mabdulwahed.notati.data.*
 import io.github.mabdulwahed.notati.text.*
 
 /** The note that is open. What is written in it goes to the store a moment later, and when it is left. */
-class Open(private val desk: Desk, note: Note, private val isNew: Boolean = false) {
+class Open(var desk: Desk, note: Note, private val isNew: Boolean = false) {
     private val store = desk.store
     val id = note.id
     var title by mutableStateOf(TextFieldValue(note.title, TextRange(note.title.length)))

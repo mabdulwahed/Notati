@@ -1,7 +1,11 @@
 package io.github.mabdulwahed.notati.desktop
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import io.github.mabdulwahed.notati.data.*
@@ -154,5 +158,56 @@ class DeskTest : WindowTest() {
         val at = java.time.LocalDate.of(2026, 3, 5); val iso = at.atTime(9, 42).atZone(java.time.ZoneId.systemDefault()).toInstant().toString()
         assertEquals("9:42 ص", ar.date(iso, true, at)); assertEquals("أمس", ar.date(iso, true, at.plusDays(1))); assertEquals("الخميس", ar.date(iso, true, at.plusDays(3))); assertEquals("5 مارس", ar.date(iso, true, at.plusDays(30)))
         assertEquals("5 March 2026, 9:42 AM".take(7), en.date(iso, false, at.plusDays(30)).take(7))
+    }
+
+    private fun doubleClick(name: String) = click(named(name).boundsInRoot.center, times = 2)
+    private fun drag(name: String, by: Float) {
+        val from = named(name).boundsInRoot.center
+        mouse(PointerEventType.Move, from, false); mouse(PointerEventType.Press, from, true); time += 30
+        for (i in 1..4) { mouse(PointerEventType.Move, from + Offset(by * i / 4, 0f), true); settle() }
+        mouse(PointerEventType.Release, from + Offset(by, 0f), false); pause()
+    }
+
+    @Test fun `two clicks open a note in a window of its own, and it is open only there`() {
+        startMany(); val id = find("موردو الأجهزة").id
+        doubleClick("موردو الأجهزة"); assertEquals(1, desk.windows.size); val window = desk.windows.single()
+        assertEquals(id, window.open!!.id); assertNull(desk.open); assertEquals(id, desk.away); picture("window-main")
+        val alone = ImageComposeScene(1200, 760, Density(1f)) { NoteShell(window) }
+        repeat(4) { time += 20; alone.render(time * 1_000_000) }; File("build/screens/window-note.png").writeBytes(alone.render(time * 1_000_000).encodeToData()!!.bytes); alone.close()
+        // What is written there is kept, also when the note is changed from the list at that moment.
+        window.open!!.editing.let { it.select(it.doc.text.length); it.type(" جديد") }
+        rightClick("موردو الأجهزة"); assertFalse(window.open === desk.open); press("لون الملاحظة"); press("وردي"); assertTrue(store.note(id)!!.text.endsWith("جديد")); assertEquals("pink", store.note(id)!!.color)
+        press("مهام قبل الإطلاق"); assertNull(desk.away); assertNotNull(desk.open); press("موردو الأجهزة"); assertEquals(id, desk.away)
+        doubleClick("موردو الأجهزة"); assertEquals(1, desk.windows.size); assertTrue(window.front > 0)
+        // Closed, it comes back with what can be undone.
+        window.leaveWindow(); settle(); assertTrue(desk.windows.isEmpty()); assertEquals(id, desk.open!!.id); desk.open!!.editing.undo(); assertFalse(desk.open!!.editing.doc.text.endsWith("جديد"))
+    }
+
+    @Test fun `what is done in the window of a note`() {
+        startMany(); val id = find("موردو الأجهزة").id
+        doubleClick("موردو الأجهزة"); val window = desk.windows.single(); fun now() = listOf(store.note(id)!!)
+        window.archive(now(), true); settle(); assertTrue(store.note(id)!!.archived); assertEquals("the window stays", id, window.open!!.id); assertNotNull("the list goes on to another", desk.open)
+        window.undoSaid(); settle(); assertFalse(store.note(id)!!.archived)
+        window.open!!.let { it.title = it.title.copy("اسم آخر") }; window.trash(now()); settle(); assertTrue(desk.windows.isEmpty()); assertTrue(store.note(id)!!.trashed); assertEquals("اسم آخر", store.note(id)!!.title)
+        press("تراجع"); assertFalse(store.note(id)!!.trashed)
+        doubleClick("اسم آخر"); desk.windows.single().open!!.editing.type("آخر حرف "); desk.closeAll(); assertTrue("closing the app keeps it", "آخر حرف" in store.note(id)!!.text)
+    }
+
+    @Test fun `two clicks in the grid and in a search`() {
+        startMany(); press("كل الملاحظات"); press("عرض شبكي"); doubleClick("موردو الأجهزة"); assertEquals(1, desk.windows.size); assertNull(desk.open); assertNull(desk.away)
+        press("موردو الأجهزة"); assertEquals(1, desk.windows.single().front); desk.windows.single().leaveWindow(); assertNull(desk.open)
+        press("كتب للقراءة"); pause(); assertNotNull(desk.open); key(Key.Escape)
+        key(Key.F, ctrl = true); type("الضمان"); doubleClick("موردو الأجهزة"); assertNotNull(desk.away); press("إعادتها إلى هنا"); assertNotNull(desk.open); assertTrue(desk.windows.isEmpty())
+        click(named("فاتورة الغسالة").boundsInRoot.center); pause(); click(named("فاتورة الغسالة").boundsInRoot.center); assertTrue("two slow clicks are not a double one", desk.windows.isEmpty())
+    }
+
+    @Test fun `the columns are as wide as they are pulled`() {
+        startMany(); val list = { named("موردو الأجهزة").boundsInRoot.width }; val before = list()
+        drag("عرض عمود الملاحظات", -120f); assertEquals(before + 120, list(), 3f); picture("columns")
+        val wide = list(); drag("عرض عمود المجلدات", 40f); assertEquals("only the folders get narrower", wide, list(), 2f); assertTrue(desk.prefs.sideWidth in 190..260)
+        drag("عرض عمود الملاحظات", -2000f); assertTrue("room is left for the note", named("نص الملاحظة").boundsInRoot.width >= 370)
+        val kept = desk.prefs.listWidth; saved(); close(); start(); assertEquals(kept, desk.prefs.listWidth)
+        click(named("عرض عمود الملاحظات").boundsInRoot.center, times = 2); assertEquals(0, desk.prefs.listWidth)
+        desk.prefs.english = true; settle(); drag("Width of the notes column", 60f); assertTrue(desk.prefs.listWidth > 400)
     }
 }

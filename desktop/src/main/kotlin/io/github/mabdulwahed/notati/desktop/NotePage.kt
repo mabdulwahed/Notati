@@ -42,7 +42,7 @@ fun NotePage(desk: Desk, open: Open, modifier: Modifier, pickPictures: () -> Lis
     val editing = open.editing
     var panel by remember(open) { mutableStateOf<Panel?>(null) }
     fun addPicture() { panel = null; open.addPictures(pickPictures().mapNotNull(::pictureIn)); desk.keysTo(Zone.TEXT) }
-    fun browse(url: String) { val to = noteIdOf(url); if (to != null) { if (desk.store.note(to) != null) desk.show(to) } else runCatching { Desktop.getDesktop().browse(URI(url)) } }
+    fun browse(url: String) { val to = noteIdOf(url); if (to != null) { if (desk.store.note(to) != null) { if (desk.alone) desk.pop(to) else desk.show(to) } } else runCatching { Desktop.getDesktop().browse(URI(url)) } }
 
     Box(modifier.fillMaxHeight().background(c.note(note.color, page = true))) {
         Column(Modifier.fillMaxSize()) {

@@ -23,4 +23,11 @@
     <string name="picture_name">Picture %1$s</string>
     <string name="sample_title">Try Notati from here</string>
     <string name="chosen">Selected: %1$s</string>
+    <string name="open_window">Open in its own window</string>
+    <string name="double_click">Double click</string>
+    <string name="in_window">This note is open in its own window</string>
+    <string name="show_window">Show the window</string>
+    <string name="back_here">Bring it back here</string>
+    <string name="resize_side">Width of the folders column</string>
+    <string name="resize_list">Width of the notes column</string>
 </resources>

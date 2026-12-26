@@ -29,12 +29,12 @@ data class Search(val query: String = "", val folder: String? = null, val label:
     val isEmpty get() = searchWords(query).isEmpty() && folder == null && label == null && !pictures
 }
 
-/** What is on the window, and what the person does to the notes. */
+/** What is on the window, and what the person does to the notes. One with an `owner` is the window of a single note that was opened from there. */
 @Stable
-class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope) {
+class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope, private val owner: Desk? = null) {
     val words get() = Tongue.of(prefs.english)
-    val pictures = Pictures(1600, 30)
-    val thumbs = Pictures(480, 300)
+    val pictures: Pictures = owner?.pictures ?: Pictures(1600, 30)
+    val thumbs: Pictures = owner?.thumbs ?: Pictures(480, 300)
 
     var place by mutableStateOf<Place>(Place.All)
         private set
@@ -53,6 +53,50 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         private set
     fun ask(new: Sheet) { menu = null; sheet = new }
     fun closeSheet() { sheet = null; refocus() }
+
+    // ---- Notes in windows of their own ----
+
+    /** A note is open once: here or in its window, so that no two of them write over each other. */
+    val windows = mutableStateListOf<Desk>()
+    val alone get() = owner != null
+    /** The note chosen here that is open in its own window. */
+    var away by mutableStateOf<String?>(null)
+        private set
+    /** The note that the page is about, wherever it is open. */
+    val shown get() = open?.id ?: away
+    /** Goes up each time the window is to come before the others. */
+    var front by mutableIntStateOf(0)
+        private set
+    fun toFront() { front++ }
+    private val all get() = (owner ?: this).let { it.windows + it }
+    fun saveOpen() = all.forEach { it.open?.save() }
+    private fun windowOf(id: String) = windows.find { it.open?.id == id }
+
+    /** Gives a note a window of its own, with its cursor and what can be undone. */
+    fun pop(id: String) {
+        owner?.let { return it.pop(id) }
+        windowOf(id)?.let { return it.toFront() }
+        menu = null; chosen = emptySet()
+        val here = open?.takeIf { it.id == id }?.also { it.save() }
+        val note = store.note(id)?.takeIf { !it.trashed } ?: return
+        val window = Desk(store, prefs, clip, scope, this).apply { zone = Zone.TEXT }
+        window.open = here?.also { open = null; fresh = null; it.desk = window } ?: Open(window, note)
+        if (here != null || away == id) away = id.takeIf { !grid || search != null }
+        windows += window
+    }
+    fun popShown() { away?.let { windowOf(it)?.toFront() } }
+    /** Closes the window of a note, which comes back here if it is still the chosen one. */
+    fun unpop(window: Desk) {
+        if (!windows.remove(window)) return
+        val was = window.open ?: return
+        if (away == was.id) { was.save(); window.open = null; away = null; was.desk = this; open = was; keysTo(Zone.LIST) } else window.close()
+    }
+    fun unpopShown() { away?.let(::windowOf)?.let(::unpop) }
+    fun leaveWindow() { owner?.unpop(this) }
+    fun closeAll() { windows.toList().forEach { windows.remove(it); it.close() }; close() }
+
+    /** The last note that was clicked by itself, for the second click of a double one. */
+    var clicked: String? = null
 
     // ---- Where the keys go ----
 
@@ -74,7 +118,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     fun current(id: String) = store.note(id) ?: fresh?.takeIf { it.id == id }
     fun keep(note: Note, touch: Boolean = true) { if (store.note(note.id) == null && note.isEmpty) fresh = note else store.save(note, touch) }
 
-    val grid get() = place.key in prefs.grids
+    val grid get() = owner == null && place.key in prefs.grids
     /** Pinned ones first, but not where notes are only gathered. */
     val notes: List<Note> by derivedStateOf {
         val all = store.notes.inPlace(place, store.folders).sortedWith(prefs.sort.order)
@@ -117,7 +161,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     fun go(to: Place) {
         section = null; search = null; menu = null; chosen = emptySet()
         place = to
-        if (open?.let { o -> notes.any { it.id == o.id } } != true || grid) openFirst()
+        if (notes.none { it.id == shown } || grid) openFirst()
         keysTo(Zone.LIST)
     }
     /** The folder or label of the page can be deleted while it is shown. */
@@ -131,13 +175,14 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
 
     fun show(id: String) {
         chosen = emptySet(); from = id
-        if (open?.id == id) return
+        if (shown == id) return
         close()
         val note = store.note(id) ?: return
-        open = Open(this, note)
+        val window = windowOf(id)
+        if (window == null) open = Open(this, note) else if (grid && search == null) window.toFront() else away = id
         prefs.openedNote = id
     }
-    fun close() { val was = open ?: return; open = null; was.close(); fresh = null }
+    fun close() { away = null; val was = open ?: return; open = null; was.close(); fresh = null }
 
     fun newNote() {
         section = null; search = null; menu = null
@@ -159,8 +204,8 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         val list = listed.map { it.id }
         when {
             shift && from in list -> { val (a, b) = list.indexOf(from) to list.indexOf(id); chosen = list.subList(minOf(a, b), maxOf(a, b) + 1).toSet() }
-            ctrl -> { chosen = chosen.ifEmpty { setOfNotNull(open?.id?.takeIf { it in list }) }.let { if (id in it) it - id else it + id }; from = id }
-            else -> show(id)
+            ctrl -> { chosen = chosen.ifEmpty { setOfNotNull(shown?.takeIf { it in list }) }.let { if (id in it) it - id else it + id }; from = id }
+            else -> { show(id); clicked = id }
         }
         keysTo(Zone.LIST)
     }
@@ -182,17 +227,20 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
 
     /** Does something to notes that may leave the page with it. What was open there is followed by the note after it. */
     private fun leaving(work: () -> Unit) {
-        open?.save()
+        owner?.let { return it.leaving(work) }
+        saveOpen()
         val before = listed.map { it.id }
-        val was = open?.id
+        val was = shown
         work()
         chosen = emptySet()
         val left = listed.map { it.id }.toSet()
-        if (was == null || was in left || was !in before) return
-        val at = before.indexOf(was)
-        val next = (before.drop(at) + before.take(at).reversed()).firstOrNull { it in left }
-        if (next == null || grid && search == null) close() else show(next)
-        keysTo(Zone.LIST)
+        if (was != null && was !in left && was in before) {
+            val at = before.indexOf(was)
+            val next = (before.drop(at) + before.take(at).reversed()).firstOrNull { it in left }
+            if (next == null || grid && search == null) close() else show(next)
+            keysTo(Zone.LIST)
+        }
+        windows.filter { w -> w.open?.id?.let(store::note)?.trashed != false }.forEach(::unpop)
     }
 
     private fun change(notes: List<Note>, done: String?, icon: String? = null, how: (Note) -> Note) = leaving {
@@ -217,12 +265,12 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     fun quick(notes: List<Note>, on: Boolean) = change(notes, if (on) "done_quick" else "done_not_quick", "zap") { it.copy(quick = on) }
     fun move(notes: List<Note>, folderId: String?) = change(notes, "done_move", "folder_input") { it.copy(folderId = folderId) }
     fun archive(notes: List<Note>, on: Boolean) = change(notes, if (on) "done_archive" else "done_unarchive", if (on) "archive" else "archive_restore") { it.copy(archived = on, pinned = if (on) false else it.pinned) }
-    fun trash(notes: List<Note>) = change(notes, "done_trash", "trash_2") { it.copy(trashed = true, trashedAt = now(), pinned = false) }
+    fun trash(notes: List<Note>): Unit = owner?.trash(notes) ?: change(notes, "done_trash", "trash_2") { it.copy(trashed = true, trashedAt = now(), pinned = false) }
     fun restore(notes: List<Note>) = change(notes, "done_restore", "undo_2") { it.copy(trashed = false, trashedAt = null) }
     fun deleteForever(notes: List<Note>) = leaving { store.deleteForever(notes) }
 
     fun label(notes: List<Note>, id: String, on: Boolean) {
-        open?.save()
+        saveOpen()
         store.save(notes.mapNotNull { store.note(it.id) }.filter { (id in it.labels) != on }.map { it.copy(labels = if (on) it.labels + id else it.labels - id) })
         // One that is not stored yet keeps them until it is.
         fresh?.let { f -> if (notes.any { it.id == f.id } && store.note(f.id) == null) fresh = f.copy(labels = if (on) (f.labels + id).distinct() else f.labels - id) }
@@ -231,17 +279,17 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
 
     /** Another note with the same in it, but for its reminder. */
     fun duplicate(note: Note) {
-        open?.save()
+        saveOpen()
         val now = store.note(note.id) ?: return
         val copy = now.remind(null).copy(id = newKey(), title = if (now.title.isBlank()) "" else words.say("copy_title", now.title), pinned = false, archived = false, createdAt = now())
         store.save(copy)
-        if (!grid || open != null) show(copy.id)
+        if (!alone && (!grid || open != null)) show(copy.id)
         say(words.say("done_copy"), "copy")
     }
 
     /** Ticks or clears a task from the list of notes. `note` is as it was shown: if it is another by now, its lines may be too. */
     fun tick(note: Note, task: Task) {
-        val here = open?.takeIf { it.id == note.id }
+        val here = all.firstNotNullOfOrNull { d -> d.open?.takeIf { it.id == note.id } }
         here?.save()
         val now = store.note(note.id)?.takeIf { it.body == note.body } ?: return
         if (here != null) here.editing.doc.let { d ->
@@ -255,10 +303,10 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         val after = store.note(note.id) ?: return
         // It leaves the page of open tasks with its last one, and could be ticked by mistake.
         if (!task.done) say(words.say("done_task"), "circle_check") {
-            open?.save()
+            saveOpen()
             store.note(note.id)?.takeIf { it.body == after.body }?.let {
                 store.save(it.copy(body = now.body, text = now.text, updatedAt = now.updatedAt), touch = false)
-                if (open?.id == note.id) reopen()
+                all.find { it.open?.id == note.id }?.reopen()
             }
         }
     }
@@ -278,13 +326,14 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         if (menu != null && e.key == Key.Escape) { menu = null; return true }
         if (e.isAltPressed) return false
         if (e.isCtrlPressed && !e.isShiftPressed) when (e.key) {
-            Key.N -> { newNote(); return true }
-            Key.F -> { startSearch(); return true }
+            Key.N -> { (owner ?: this).run { newNote(); toFront() }; return true }
+            Key.F -> { (owner ?: this).run { startSearch(); toFront() }; return true }
+            Key.W -> if (alone) { leaveWindow(); return true }
         }
         return false
     }
     fun startSearch() { section = null; chosen = emptySet(); if (search == null) search = Search(); keysTo(Zone.SEARCH) }
-    fun endSearch() { search = null; chosen = emptySet(); if (!grid && open == null) openFirst(); if (grid) close(); keysTo(Zone.LIST) }
+    fun endSearch() { search = null; chosen = emptySet(); if (!grid && shown == null) openFirst(); if (grid) close(); keysTo(Zone.LIST) }
 
     /** The keys while the list has them. */
     fun onListKey(e: KeyEvent): Boolean {
@@ -292,18 +341,18 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         val list = listed
         fun step(by: Int): Boolean {
             if (list.isEmpty()) return true
-            val at = list.indexOfFirst { it.id == (from ?: open?.id) }
+            val at = list.indexOfFirst { it.id == (from ?: shown) }
             val to = list[(if (at < 0) 0 else at + by).coerceIn(list.indices)].id
             if (grid && open == null && search == null) { chosen = setOf(to); from = to } else show(to)
             return true
         }
-        val these = many.ifEmpty { list.filter { it.id == open?.id } }
+        val these = many.ifEmpty { list.filter { it.id == shown } }
         when (e.key) {
             Key.DirectionDown -> return step(1)
             Key.DirectionUp -> return step(-1)
             Key.DirectionLeft -> return if (grid) step(if (words.rtl) 1 else -1) else false
             Key.DirectionRight -> return if (grid) step(if (words.rtl) -1 else 1) else false
-            Key.Enter, Key.NumPadEnter -> { these.singleOrNull()?.let { show(it.id); keysTo(Zone.TEXT) }; return true }
+            Key.Enter, Key.NumPadEnter -> { these.singleOrNull()?.let { show(it.id); if (away == it.id) popShown() else keysTo(Zone.TEXT) }; return true }
             Key.Delete -> { if (these.isNotEmpty()) { if (these.all { it.trashed }) askForever(these) else trash(these.filter { !it.trashed }) }; return true }
             Key.A -> if (e.isCtrlPressed) { chosen = list.map { it.id }.toSet(); return true }
             Key.Escape -> if (chosen.isNotEmpty()) { chosen = emptySet(); return true } else if (search != null) { endSearch(); return true } else if (grid && open != null) { close(); return true }

@@ -2,12 +2,16 @@ package io.github.mabdulwahed.notati.desktop
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import io.github.mabdulwahed.notati.data.Store
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.awt.Desktop
@@ -38,6 +42,30 @@ private fun placeOf(kept: List<String>): WindowState {
     return WindowState(position = WindowPosition((screen.x + (screen.width - width) / 2).dp, (screen.y + (screen.height - height) / 2).dp), size = DpSize(width.dp, height.dp))
 }
 
+private fun Frame.raise() { if (extendedState and Frame.ICONIFIED != 0) extendedState = extendedState and Frame.ICONIFIED.inv(); toFront(); requestFocus() }
+
+/** A note in its own window, which opens as large as the last one was left. */
+@Composable
+private fun NoteWindow(desk: Desk, icon: Painter) {
+    val prefs = desk.prefs
+    val state = remember {
+        val size = prefs.noteWindow.take(2).mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: listOf(960, 720)
+        WindowState(if (prefs.noteWindow.isEmpty() || "max" in prefs.noteWindow) WindowPlacement.Maximized else WindowPlacement.Floating, size = DpSize(size[0].dp, size[1].dp))
+    }
+    LaunchedEffect(Unit) { snapshotFlow { state.placement to state.size }.drop(1).collectLatest { (placement, size) ->
+        delay(300)
+        prefs.noteWindow = if (placement == WindowPlacement.Floating) listOf("${size.width.value.toInt()}", "${size.height.value.toInt()}") else (prefs.noteWindow - "max").ifEmpty { listOf("960", "720") } + "max"
+    } }
+    val title = desk.open?.title?.text.orEmpty().ifBlank { desk.words.say("untitled") }
+    Window(desk::leaveWindow, state, title = title, icon = icon, onPreviewKeyEvent = desk::onKey) {
+        val dark = isDark(prefs)
+        LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(460, 360) }
+        LaunchedEffect(desk.front) { if (desk.front > 0) window.raise() }
+        LaunchedEffect(dark) { colorBar(window.windowHandle, dark, (if (dark) Dark else Light).side.toArgb()) }
+        NoteShell(desk) { choosePictures(window, desk.words.say("add_picture")) }
+    }
+}
+
 fun main() {
     val folder = dataFolder().apply { mkdirs() }
     val only = OnlyOne(folder)
@@ -56,7 +84,7 @@ fun main() {
         var warned by remember { mutableStateOf(false) }
 
         fun leave() {
-            desk.close()
+            desk.closeAll()
             val saved = runCatching { runBlocking { withTimeout(15_000) { store.secure() } } }.isSuccess
             if (!saved && !warned) { warned = true; store.failed = true; return } // the disk may be full: it is said once, and the next time it closes
             if (saved) runCatching { runBlocking { withTimeout(5_000) { store.write(report = false) { shelf.close() }.await() } } } // all of it is in the one file then
@@ -69,9 +97,11 @@ fun main() {
 
         Window(::leave, state, title = desk.words.say("app_title"), icon = icon, onPreviewKeyEvent = desk::onKey) {
             val dark = isDark(prefs)
-            LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(900, 560); only.onShow { SwingUtilities.invokeLater { if (window.extendedState and Frame.ICONIFIED != 0) window.extendedState = window.extendedState and Frame.ICONIFIED.inv(); window.toFront(); window.requestFocus() } } }
+            LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(900, 560); only.onShow { SwingUtilities.invokeLater(window::raise) } }
+            LaunchedEffect(desk.front) { if (desk.front > 0) window.raise() }
             LaunchedEffect(dark) { colorBar(window.windowHandle, dark, (if (dark) Dark else Light).side.toArgb()) }
             Shell(desk, folder, { choosePictures(window, desk.words.say("add_picture")) }) { runCatching { Desktop.getDesktop().open(folder) } }
         }
+        for (one in desk.windows) key(one) { NoteWindow(one, icon) }
     }
 }

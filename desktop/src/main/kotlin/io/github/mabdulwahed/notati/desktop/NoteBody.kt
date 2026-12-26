@@ -115,6 +115,7 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.first()
+                        if (event.type == PointerEventType.Press && change.isConsumed) continue
                         val (x, y) = change.position - Offset(margin.toFloat(), 0f)
                         when (event.type) {
                             PointerEventType.Press -> {

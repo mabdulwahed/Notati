@@ -95,6 +95,12 @@ class Prefs(private val file: File) {
 
     /** Where the window was: left, top, width, height, and "max" if it filled the screen. */
     var window by words("window")
+    /** The size of a note's own window: width, height, and "max", which it is until it is made smaller. */
+    var noteWindow by words("noteWindow")
+
+    /** The widths of the columns, once they were changed by hand. 0 is as wide as fits the window. */
+    var sideWidth by number("sideWidth", 0)
+    var listWidth by number("listWidth", 0)
 }
 
 fun <T> List<T>.toggled(item: T) = if (item in this) this - item else this + item
