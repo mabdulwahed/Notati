@@ -578,7 +578,7 @@ class ScreensTest {
         shot("en-notes")
         rule.onNodeWithText(note.title).performClick(); rule.waitForIdle(); Thread.sleep(500)
         shot("en-note")
-        rule.onNodeWithText("Edited: Today", substring = true).assertExists()
+        rule.onNodeWithContentDescription("Edited: Today", substring = true).assertExists()
         button("Show the tools").performClick(); rule.waitForIdle()
         button("Attach").performClick(); shot("en-attach")
         activity.runOnUiThread { repeat(2) { activity.onBackPressedDispatcher.onBackPressed() } }; rule.waitForIdle()
@@ -734,14 +734,14 @@ class ScreensTest {
         val note = app.store.note("ask")!!
         rule.runOnUiThread { app.store.save(note.copy(body = "<p>لا شيء</p>", text = "لا شيء", updatedAt = now())) }
         row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("آخر تعديل", substring = true).performClick()
+        rule.onNodeWithContentDescription("آخر تعديل", substring = true).performClick()
         until("reading the versions") { rule.onAllNodesWithText("متى نبدأ التجربة", substring = true).fetchSemanticsNodes().isNotEmpty() }
         shot("versions")
         rule.onNodeWithText("متى نبدأ التجربة", substring = true).performClick(); rule.waitForIdle(); shot("version")
         rule.onNodeWithText("استعادة هذه النسخة").performClick(); rule.waitForIdle()
         assertEquals(note.body to note.text, app.store.note("ask")!!.let { it.body to it.text })
         assertEquals("متى نبدأ التجربة؟ ومن يراجع النتائج؟\n", editor()!!.text.toString())
-        rule.onNodeWithText("آخر تعديل", substring = true).performClick()
+        rule.onNodeWithContentDescription("آخر تعديل", substring = true).performClick()
         until("the text it took the place of") { rule.onAllNodesWithText("لا شيء").fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -1044,7 +1044,7 @@ class ScreensTest {
         val note = pictured()
         start(); openMeetings(); rule.onNodeWithText(note.title).performClick(); rule.waitForIdle()
         val picture = note.attachments.first { it.isPicture }
-        fun versions() { rule.onNodeWithText("آخر تعديل", substring = true).performClick(); rule.waitForIdle() }
+        fun versions() { rule.onNodeWithContentDescription("آخر تعديل", substring = true).performClick(); rule.waitForIdle() }
         Thread.sleep(300); holdPicture(picture.id)
         rule.onNodeWithText("حذف من الملاحظة").performClick(); rule.waitForIdle(); rule.onNodeWithText("حذف").performClick(); rule.waitForIdle()
         versions()
@@ -1123,6 +1123,33 @@ class ScreensTest {
         rule.runOnUiThread { (body.parent.parent as View).requestFocus() }; rule.waitForIdle()
         button("مشاركة").assertExists()
     }
+
+    /** Opens a long note of last year: its date and its count of words are on one line, and a touch shows its letters instead. */
+    private fun longNote(name: String, row: String, words: String, letters: String) {
+        val text = List(12480) { "word" }.joinToString(" ")
+        rule.runOnUiThread { app.store.save(app.store.note("ask")!!.copy(body = "<p>$text</p>", text = text, updatedAt = "2025-09-25T09:45:00Z"), touch = false) }
+        start(); row(row).performClick(); rule.waitForIdle(); row("أسئلة لاجتماع الأحد").performClick(); rule.waitForIdle(); shot(name)
+        fun line(text: String) = ArrayList<androidx.compose.ui.text.TextLayoutResult>().also { found ->
+            rule.onNodeWithText(text, substring = true, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(found) }
+        }.single().also { assertEquals(1, it.lineCount) }
+        line("2025")
+        assertTrue("the count is whole", !line(words).isLineEllipsized(0))
+        rule.onAllNodesWithText(letters).assertCountEquals(0)
+        rule.onNodeWithText(words).performClick(); rule.waitForIdle(); shot("$name-letters")
+        line("2025")
+        assertTrue("the count is whole", !line(letters).isLineEllipsized(0))
+        rule.onNodeWithText(letters).performClick(); rule.waitForIdle()
+        rule.onNodeWithText(words).assertExists()
+    }
+
+    @Test @Config(qualifiers = "ar-w384dp-h820dp-night-xhdpi", fontScale = 1.18f)
+    fun `a long note has its date and words on one line`() { app.prefs.chooseDark(true); longNote("words", "اجتماعات", "12480 كلمة", "62399 حرفًا") }
+
+    @Test @Config(qualifiers = "ar-w384dp-h820dp-night-xhdpi", fontScale = 1.8f)
+    fun `a large font leaves the date and words on one line`() { app.prefs.chooseDark(true); longNote("words-large", "اجتماعات", "12480 كلمة", "62399 حرفًا") }
+
+    @Test @Config(qualifiers = "en-w384dp-h820dp-xhdpi", fontScale = 1.18f)
+    fun `the count of words in English`() { app.prefs.chooseEnglish(true); longNote("words-en", "اجتماعات", "12480 words", "62399 characters") }
 
     @Test fun `a task is ticked on its card, and that can be undone`() {
         val before = pictured()
