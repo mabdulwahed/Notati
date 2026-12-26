@@ -47,7 +47,7 @@ fun NotePage(desk: Desk, open: Open, modifier: Modifier, pickPictures: () -> Lis
     Box(modifier.fillMaxHeight().background(c.note(note.color, page = true))) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(14.dp, 9.dp), Arrangement.spacedBy(4.dp), Alignment.Top) {
-                if (desk.grid && desk.search == null) Tool(if (letters.rtl) "chevron_right" else "chevron_left", t("back_to_notes"), tint = c.accent) { desk.close(); desk.keysTo(Zone.LIST) }
+                if (desk.grid && desk.search == null) Tool("x", t("close_note"), tint = c.accent) { desk.close(); desk.keysTo(Zone.LIST) }
                 if (note.trashed) Words(t("in_trash_hint"), Modifier.weight(1f).padding(8.dp), c.muted, 14, lines = 2)
                 else Box(Modifier.weight(1f)) { Toolbar(editing, panel, { panel = if (panel == it) null else it }, ::addPicture) }
                 NoteTools(desk, note)

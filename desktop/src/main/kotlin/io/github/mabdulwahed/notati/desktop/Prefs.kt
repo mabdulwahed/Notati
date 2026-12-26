@@ -101,6 +101,8 @@ class Prefs(private val file: File) {
     /** The widths of the columns, once they were changed by hand. 0 is as wide as fits the window. */
     var sideWidth by number("sideWidth", 0)
     var listWidth by number("listWidth", 0)
+    /** Of the note beside a grid. */
+    var besideWidth by number("besideWidth", 0)
 }
 
 fun <T> List<T>.toggled(item: T) = if (item in this) this - item else this + item

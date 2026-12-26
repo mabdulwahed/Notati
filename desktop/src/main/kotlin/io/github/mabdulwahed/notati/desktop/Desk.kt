@@ -170,7 +170,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         if (gone) go(Place.All)
     }
 
-    /** In a list the first note is open beside it. A grid has no room for one. */
+    /** In a list the first note is open beside it. A grid has the page to itself until one is chosen. */
     private fun openFirst() { if (grid) close() else notes.firstOrNull().let { if (it == null) close() else show(it.id) } }
 
     fun show(id: String) {
@@ -237,7 +237,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         if (was != null && was !in left && was in before) {
             val at = before.indexOf(was)
             val next = (before.drop(at) + before.take(at).reversed()).firstOrNull { it in left }
-            if (next == null || grid && search == null) close() else show(next)
+            if (next == null) close() else show(next)
             keysTo(Zone.LIST)
         }
         windows.filter { w -> w.open?.id?.let(store::note)?.trashed != false }.forEach(::unpop)

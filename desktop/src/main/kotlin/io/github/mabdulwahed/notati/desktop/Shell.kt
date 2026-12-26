@@ -105,22 +105,26 @@ fun Shell(desk: Desk, folder: File? = null, pickPictures: () -> List<File> = { e
                 val (listNow, onList) = remember { mutableStateOf<Dp?>(null) }
                 val side = (sideNow ?: desk.prefs.sideWidth.takeIf { it > 0 }?.dp ?: (maxWidth * .19f * large).coerceIn(216.dp, maxOf(216.dp, minOf(272.dp * large, maxWidth * .24f)))).coerceIn(190.dp, maxOf(216.dp, maxWidth * .35f))
                 val list = (listNow ?: desk.prefs.listWidth.takeIf { it > 0 }?.dp ?: (maxWidth * .26f * large).coerceIn(280.dp, maxOf(280.dp, minOf(372.dp * large, maxWidth * .31f)))).coerceIn(240.dp, maxOf(280.dp, maxWidth - side - 380.dp))
+                val (besideNow, onBeside) = remember { mutableStateOf<Dp?>(null) }
+                val rest = maxWidth - side
+                val beside = (besideNow ?: desk.prefs.besideWidth.takeIf { it > 0 }?.dp ?: minOf(rest * .48f, 680.dp)).coerceIn(380.dp, maxOf(380.dp, rest - 292.dp))
+                val grid = desk.grid && desk.search == null
                 Row {
                     Sidebar(desk, side)
-                    val grid = desk.grid && desk.search == null
                     if (desk.section != null) {
                         SettingsList(desk, minOf(list, 300.dp)); Edge()
                         SettingsPage(desk, Modifier.weight(1f), folder, onOpenFolder)
                     } else {
-                        if (!grid || open == null) NoteList(desk, if (grid) Modifier.weight(1f) else Modifier.width(list), grid)
-                        if (!grid) Edge()
-                        if (open != null) key(open) { NotePage(desk, open, Modifier.weight(1f), pickPictures) }
+                        NoteList(desk, if (grid) Modifier.weight(1f) else Modifier.width(list), grid)
+                        if (!grid || open != null) Edge()
+                        if (open != null) key(open) { NotePage(desk, open, if (grid) Modifier.width(beside) else Modifier.weight(1f), pickPictures) }
                         else if (desk.away != null) Away(desk, Modifier.weight(1f))
                         else if (!grid) Box(Modifier.weight(1f).fillMaxHeight().background(c.card), Alignment.Center) { if (desk.listed.isNotEmpty()) Words(t("pick_note"), color = c.muted) }
                     }
                 }
                 Grip(t("resize_side"), side, 3.dp, onSide) { desk.prefs.sideWidth = it }
-                if (desk.section == null && !(desk.grid && desk.search == null)) Grip(t("resize_list"), side + list, 1.dp, { onList(it?.minus(side)) }) { desk.prefs.listWidth = if (it == 0) 0 else it - side.value.roundToInt() }
+                if (desk.section == null && grid) { if (open != null) Grip(t("resize_list"), maxWidth - beside, 1.dp, { onBeside(it?.let { at -> maxWidth - at }) }) { desk.prefs.besideWidth = if (it == 0) 0 else maxWidth.value.roundToInt() - it } }
+                else if (desk.section == null) Grip(t("resize_list"), side + list, 1.dp, { onList(it?.minus(side)) }) { desk.prefs.listWidth = if (it == 0) 0 else it - side.value.roundToInt() }
             }
         }
         Over(desk)

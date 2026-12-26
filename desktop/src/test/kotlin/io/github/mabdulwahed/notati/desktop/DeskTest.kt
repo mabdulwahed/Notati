@@ -210,4 +210,18 @@ class DeskTest : WindowTest() {
         click(named("عرض عمود الملاحظات").boundsInRoot.center, times = 2); assertEquals(0, desk.prefs.listWidth)
         desk.prefs.english = true; settle(); drag("Width of the notes column", 60f); assertTrue(desk.prefs.listWidth > 400)
     }
+
+    @Test fun `a note beside the grid`() {
+        startMany(); press("كل الملاحظات"); press("عرض شبكي"); assertNull(desk.open)
+        press("Design review notes"); assertNotNull(desk.open); assertTrue("the grid stays", isThere("كتب للقراءة")); picture("grid-beside")
+        // The pressed one is still in view, though the grid has fewer columns.
+        assertTrue(named("Design review notes").boundsInRoot.let { it.top >= 0 && it.top < 800 && it.height > 40 })
+        press("ملخص اجتماع التصميم"); picture("grid-beside-2"); assertEquals("ملخص اجتماع التصميم", desk.open!!.title.text)
+        val before = named("نص الملاحظة").boundsInRoot.width; drag("عرض عمود الملاحظات", 100f); assertEquals(before + 100, named("نص الملاحظة").boundsInRoot.width, 3f); assertTrue(desk.prefs.besideWidth > 0); assertEquals(0, desk.prefs.listWidth)
+        press("إغلاق الملاحظة"); assertNull(desk.open); picture("grid-closed")
+        press("قائمة التسوق"); key(Key.Escape); assertNull(desk.open); pause()
+        press("قائمة التسوق"); key(Key.Delete); assertTrue(find("قائمة التسوق").trashed); assertNotNull(desk.open)
+    }
+
+    @Test fun `a note beside the grid in a small window`() { startMany(900, 560); press("كل الملاحظات"); press("عرض شبكي"); press("ملخص اجتماع التصميم"); picture("grid-small"); assertTrue(named("نص الملاحظة").boundsInRoot.width >= 370) }
 }

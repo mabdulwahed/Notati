@@ -31,7 +31,7 @@ import io.github.mabdulwahed.notati.text.isRtl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The notes of a place or of a search, in a column or as a grid that fills the page. */
+/** The notes of a place or of a search, in a column or as a grid, which has the whole page until a note is opened beside it. */
 @Composable
 fun NoteList(desk: Desk, modifier: Modifier, grid: Boolean) {
     val c = LocalColors.current
@@ -69,6 +69,9 @@ fun NoteList(desk: Desk, modifier: Modifier, grid: Boolean) {
             val room = PaddingValues(side, 4.dp, side, 24.dp)
             if (grid) BoxWithConstraints {
                 val state = rememberLazyStaggeredGridState()
+                val shown = desk.shown
+                val last = remember { arrayOfNulls<String>(1) }
+                if (shown != null) last[0] = shown
                 val columns = maxOf(1, ((maxWidth - side * 2 + 14.dp) / 244.dp).toInt())
                 LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns), Modifier.fillMaxSize(), state, room, verticalItemSpacing = 14.dp, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     item(key = "top", span = StaggeredGridItemSpan.FullLine) { top() }
@@ -76,6 +79,14 @@ fun NoteList(desk: Desk, modifier: Modifier, grid: Boolean) {
                     items(pinned, { it.id }) { card(it) }
                     if (pinned.isNotEmpty() && others.isNotEmpty()) item(key = "others", span = StaggeredGridItemSpan.FullLine) { GroupTitle(t("notes")) }
                     items(others, { it.id }) { card(it) }
+                }
+                // Its cards take other places as a note opens beside it or closes, and the one that was pressed stays in view.
+                LaunchedEffect(shown, columns) {
+                    withFrameNanos { }
+                    val view = state.layoutInfo.visibleItemsInfo
+                    if (last[0] == null || view.any { it.key == last[0] && it.offset.y >= 0 && it.offset.y + minOf(it.size.height, 160) <= state.layoutInfo.viewportEndOffset }) return@LaunchedEffect
+                    val at = rowOf(notes, last[0]!!, pinned.size)
+                    if (at >= 0) state.scrollToItem(at, -80)
                 }
             } else {
                 val state = rememberLazyListState()
@@ -91,14 +102,17 @@ fun NoteList(desk: Desk, modifier: Modifier, grid: Boolean) {
                 LaunchedEffect(open) {
                     val shown = state.layoutInfo.visibleItemsInfo
                     if (open == null || shown.isEmpty() || shown.any { it.key == open && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) return@LaunchedEffect
-                    val at = notes.indexOfFirst { it.id == open }
-                    if (at >= 0) state.animateScrollToItem(1 + at + if (pinned.isEmpty()) 0 else if (at < pinned.size) 1 else 2, -80)
+                    val at = rowOf(notes, open, pinned.size)
+                    if (at >= 0) state.animateScrollToItem(at, -80)
                 }
                 CompositionLocalProvider(LocalScrollbarStyle provides bars()) { VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(2.dp)) }
             }
         }
     }
 }
+
+/** Which item of the list a note is, after what is over the notes and the titles of the two groups. */
+private fun rowOf(notes: List<Note>, id: String, pinned: Int) = notes.indexOfFirst { it.id == id }.let { if (it < 0) it else 1 + it + if (pinned == 0) 0 else if (it < pinned) 1 else 2 }
 
 private fun emptyOf(place: Place) = when (place) {
     Place.All -> "empty_all"; Place.Inbox -> "empty_inbox"; Place.Quick -> "empty_quick"; Place.Todo -> "empty_todo"
@@ -119,12 +133,12 @@ private fun Header(desk: Desk, grid: Boolean, side: Dp) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Words(desk.nameOf(place), Modifier.weight(1f), size = 23, weight = FontWeight.Bold)
-            if (grid) { SearchButton(Modifier.width(300.dp)) { desk.startSearch() }; Spacer(Modifier.width(8.dp)) }
+            if (grid && desk.open == null) { SearchButton(Modifier.width(300.dp)) { desk.startSearch() }; Spacer(Modifier.width(8.dp)) }
             if (place is Place.InFolder) Tool("folder_plus", t("new_subfolder"), tint = c.accent) { desk.askNewFolder(place.id) }
             Tool(if (grid) "list" else "layout_grid", t(if (grid) "list_view" else "grid_view"), tint = c.accent) { desk.prefs.grids = desk.prefs.grids.toggled(place.key); desk.go(place) }
             Under { at -> Tool("arrow_up_down", t("sort"), tint = c.accent) { desk.menuUnder(at(), desk.sortChoices()) } }
         }
-        if (!grid) SearchButton(Modifier.fillMaxWidth().padding(end = 6.dp)) { desk.startSearch() }
+        if (!grid || desk.open != null) SearchButton(Modifier.fillMaxWidth().padding(end = 6.dp)) { desk.startSearch() }
     }
 }
 

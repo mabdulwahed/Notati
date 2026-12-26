@@ -15,7 +15,7 @@
     <string name="select_all">Select all</string>
     <string name="link_edit">Edit the link</string>
     <string name="more_formats">More formats</string>
-    <string name="back_to_notes">Back to the notes</string>
+    <string name="close_note">Close the note</string>
     <string name="pick_note">Choose a note to read it here</string>
     <string name="font_and_size">Font and text size</string>
     <string name="kept_here">The notes of this version are kept on this computer only and do not reach your phone yet. Sync comes in the next stage.</string>

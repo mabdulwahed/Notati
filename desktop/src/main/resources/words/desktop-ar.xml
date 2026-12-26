@@ -16,7 +16,7 @@
     <string name="select_all">تحديد الكل</string>
     <string name="link_edit">تعديل الرابط</string>
     <string name="more_formats">تنسيقات أخرى</string>
-    <string name="back_to_notes">الرجوع إلى الملاحظات</string>
+    <string name="close_note">إغلاق الملاحظة</string>
     <string name="pick_note">اختر ملاحظة لتقرأها هنا</string>
     <string name="font_and_size">الخط وحجم النص</string>
     <string name="kept_here">ملاحظات هذه النسخة محفوظة على هذا الحاسوب فقط، ولا تصل إلى هاتفك بعد. المزامنة تأتي في المرحلة القادمة.</string>
