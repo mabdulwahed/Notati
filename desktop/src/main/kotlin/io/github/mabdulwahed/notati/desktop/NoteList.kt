@@ -138,7 +138,7 @@ private fun Header(desk: Desk, grid: Boolean, side: Dp) {
             Words(desk.nameOf(place), Modifier.weight(1f), size = 23, weight = FontWeight.Bold)
             if (grid && desk.open == null) { SearchButton(Modifier.width(300.dp)) { desk.startSearch() }; Spacer(Modifier.width(8.dp)) }
             if (place is Place.InFolder) Tool("folder_plus", t("new_subfolder"), tint = c.accent) { desk.askNewFolder(place.id) }
-            Tool(if (grid) "list" else "layout_grid", t(if (grid) "list_view" else "grid_view"), tint = c.accent) { desk.prefs.grids = desk.prefs.grids.toggled(place.key); desk.go(place) }
+            Tool(if (grid) "list" else "layout_grid", t(if (grid) "list_view" else "grid_view") + " (${Act.GRID.keys})", tint = c.accent) { desk.turnGrid() }
             Under { at -> Tool("arrow_up_down", t("sort"), tint = c.accent) { desk.menuUnder(at(), desk.sortChoices()) } }
         }
         if (!grid || desk.open != null) SearchButton(Modifier.fillMaxWidth().padding(end = 6.dp)) { desk.startSearch() }

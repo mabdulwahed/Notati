@@ -38,14 +38,14 @@ fun Desk.noteChoices(notes: List<Note>, red: Color, inList: Boolean = true): Lis
     val (pinned, quick, archived) = Triple(notes.all { it.pinned }, notes.all { it.quick }, notes.all { it.archived })
     return listOfNotNull(
         one?.takeIf { inList }?.let { Choice("folder_open", words.say("open"), "Enter") { show(it.id); keysTo(Zone.TEXT) } },
-        one?.takeIf { !alone && store.note(it.id) != null }?.let { Choice("app_window", words.say("open_window"), if (inList) words.say("double_click") else "") { pop(it.id) } },
-        Choice(if (pinned) "pin_off" else "pin", words.say(if (pinned) "unpin" else "pin")) { pin(notes, !pinned) },
+        one?.takeIf { !alone && store.note(it.id) != null }?.let { Choice("app_window", words.say("open_window"), if (inList) words.say("double_click") else Act.WINDOW.keys) { pop(it.id) } },
+        Choice(if (pinned) "pin_off" else "pin", words.say(if (pinned) "unpin" else "pin"), Act.PIN.keys) { pin(notes, !pinned) },
         Choice("zap", words.say(if (quick) "quick_remove" else "quick_add")) { quick(notes, !quick) },
-        Choice("tag", words.say("labels")) { askLabels(notes) },
+        Choice("tag", words.say("labels"), Act.LABELS.keys) { askLabels(notes) },
         Choice("palette", words.say("note_color")) { askColor(notes) },
-        Choice("folder_input", words.say("move")) { askFolder(notes) },
+        Choice("folder_input", words.say("move"), Act.MOVE.keys) { askFolder(notes) },
         one?.takeIf { store.note(it.id) != null }?.let { Choice("history", words.say("versions")) { askVersions(it) } },
-        one?.takeIf { store.note(it.id) != null }?.let { Choice("file_text", words.say("save_pdf")) { savePdf(it) } },
+        one?.takeIf { store.note(it.id) != null }?.let { Choice("file_text", words.say("save_pdf"), Act.PDF.keys) { savePdf(it) } },
         one?.let { Choice("copy", words.say("copy_note")) { duplicate(it) } },
         Choice(if (archived) "archive_restore" else "archive", words.say(if (archived) "do_unarchive" else "do_archive")) { archive(notes, !archived) },
     ) + listOf(null, Choice("trash_2", words.say("delete"), if (inList) "Delete" else "", tint = red) { trash(notes) })

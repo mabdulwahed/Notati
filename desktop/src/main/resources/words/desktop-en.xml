@@ -80,4 +80,30 @@
     <string name="no_screen_lock">First set up Windows Hello in Windows Settings, under Accounts, Sign-in options.</string>
     <string name="hello_failed">Windows Hello did not answer. Try again.</string>
     <string name="cell">Cell</string>
+
+    <string name="keys">Keyboard shortcuts</string>
+    <string name="keys_app">The app</string>
+    <string name="keys_note">The open or selected note</string>
+    <string name="keys_text">Writing</string>
+    <string name="keys_grid">Grid or list</string>
+    <string name="keys_sides">Go between the list and the text</string>
+    <string name="keys_leave">Close the note's own window</string>
+    <string name="keys_pin">Pin or unpin</string>
+    <string name="keys_tick">Tick or untick a task</string>
+    <string name="keys_in_list">in the list</string>
+    <string name="keys_hint">Buttons show their shortcuts when the mouse rests on them. They work with an Arabic or English keyboard.</string>
+    <string name="lock_now">Lock now</string>
+    <string name="version_new">Version %1$s is available</string>
+    <string name="version_new_what">You have version %1$s. Your browser downloads the installer. Then close Notati and open that file. Your notes and settings stay as they are.</string>
+    <string name="version_get">Download</string>
+    <string name="version_later">Not now</string>
+    <string name="version_page">What is new in it</string>
+    <string name="version_look">Check for a new version</string>
+    <string name="version_looking">Checking…</string>
+    <string name="version_newest">You have the newest version</string>
+    <string name="version_failed">Could not check. Check your connection and try again.</string>
+    <string name="version_tell">Tell me about new versions</string>
+    <string name="version_tell_what">Asks GitHub once a day, and sends nothing of your notes.</string>
+    <string name="insert">Insert</string>
+    <string name="plain">Plain text</string>
 </resources>

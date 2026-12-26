@@ -47,7 +47,7 @@ extensions.configure<org.jetbrains.compose.ComposeExtension> {
             nativeDistributions {
                 targetFormats(TargetFormat.Exe)
                 packageName = "Notati"
-                packageVersion = "0.4.0"
+                packageVersion = "0.5.0"
                 description = "Notati"
                 vendor = "Notati"
                 modules("jdk.unsupported", "jdk.accessibility", "jdk.localedata", "java.logging", "java.naming", "jdk.crypto.ec", "jdk.crypto.mscapi") // the third knows the Arabic names of days and months

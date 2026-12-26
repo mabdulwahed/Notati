@@ -54,7 +54,8 @@ class BodyActions(
     val pictureOf: (String) -> ImageBitmap?,
     val onPaste: (plain: Boolean) -> Unit,
     val onCopy: () -> Unit,
-    val onLink: () -> Unit,
+    /** What a shortcut asks that is not about the text itself: `Act.LINK`, a picture, a file or the name of a note. */
+    val onAct: (Act) -> Unit,
     val onOpenLink: (String) -> Unit,
     /** The right mouse button, at a place in the window. */
     val onMenu: (IntOffset, Mark?) -> Unit,
@@ -332,17 +333,13 @@ class Keys(private val editing: Editing, private val page: () -> Page) {
         val key = event.key
         if (key != Key.DirectionUp && key != Key.DirectionDown && key != Key.PageUp && key != Key.PageDown) if (key != Key.ShiftLeft && key != Key.ShiftRight) column = null
         val (d, at) = editing.doc to editing.cursor
+        if (ctrl) Act.of(key, true, shift, inText = true)?.let { if (!editing.readOnly && !editing.act(it)) actions.onAct(it); return true }
         if (ctrl) when (key) {
             Key.A -> editing.selectAll()
             Key.C, Key.Insert -> actions.onCopy()
             Key.X -> { actions.onCopy(); if (editing.start != editing.end) editing.backspace() }
             Key.V -> actions.onPaste(shift)
-            Key.Z -> if (shift) editing.redo() else editing.undo()
-            Key.Y -> editing.redo()
-            Key.B -> editing.toggle(Style.BOLD)
-            Key.I -> editing.toggle(Style.ITALIC)
-            Key.U -> editing.toggle(Style.UNDERLINE)
-            Key.K -> actions.onLink()
+            Key.Z -> editing.redo()
             Key.MoveHome -> editing.moveTo(0, shift)
             Key.MoveEnd -> editing.moveTo(d.text.length, shift)
             Key.DirectionLeft, Key.DirectionRight -> editing.moveTo(if (onwards(key)) editing.nextWord(at) else editing.previousWord(at), shift)

@@ -14,7 +14,7 @@ class LockTest : WindowTest() {
 
     @Test fun `a locked folder keeps its notes out of sight`() {
         hello.answer = Answer.NO
-        start(notes, folders) { it.lockedFolders = listOf("home") }
+        start(notes, folders, prefs = { it.lockedFolders = listOf("home") })
         assertEquals(listOf("a"), desk.notes.map { it.id }); assertEquals("ملاحظة مقفلة", desk.open!!.editing.doc.text.trim()); picture("80-locked-link")
         desk.startSearch(); desk.search = Search("سر"); settle(); assertTrue(desk.found.isEmpty()); desk.endSearch()
         desk.go(Place.InFolder("home")); settle(); answered(1); assertNull(desk.open); picture("81-locked-folder"); assertEquals(1, hello.asked.size)
@@ -39,7 +39,7 @@ class LockTest : WindowTest() {
 
     @Test fun `the whole app is locked`() {
         hello.answer = Answer.NO
-        start(notes, folders) { it.lockApp = true }
+        start(notes, folders, prefs = { it.lockApp = true })
         answered(1); picture("85-locked-app"); assertTrue(runCatching { named("مفتوحة") }.isFailure)
         key(Key.N, ctrl = true); assertNull(store.notes.find { it.title.isEmpty() }); type("س"); hello.answer = Answer.NO
         hello.answer = Answer.YES; key(Key.Enter); until("it") { desk.lock.appOpen }; named("مفتوحة"); desk.keysTo(Zone.TEXT); settle(); type("قبل القفل "); desk.askNote("a") {}; settle() ; hello.answer = Answer.NO
@@ -47,7 +47,7 @@ class LockTest : WindowTest() {
     }
 
     @Test fun `at once is not while Windows itself asks`() {
-        start(notes, folders) { it.lockApp = true; it.lockAfter = 0 }
+        start(notes, folders, prefs = { it.lockApp = true; it.lockAfter = 0 })
         until("it") { desk.lock.appOpen }
         desk.lock.during { desk.lock.use(false) }; assertTrue(desk.lock.appOpen); desk.lock.use(true); assertTrue(desk.lock.appOpen)
         desk.lock.use(false); assertFalse(desk.lock.appOpen)

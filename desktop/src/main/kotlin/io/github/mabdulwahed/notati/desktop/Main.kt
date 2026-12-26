@@ -108,7 +108,7 @@ fun main(args: Array<String>) {
             focus.addPropertyChangeListener("activeWindow", heard); onDispose { focus.removePropertyChangeListener("activeWindow", heard) }
         }
         fun returned(link: String) { if (sync.returned(link)) desk.section = Part.ACCOUNT }
-        LaunchedEffect(Unit) { launch { desk.lent.watch(desk) }; store.awaitLoaded(); link?.let(::returned); keepSyncing(sync) }
+        LaunchedEffect(Unit) { launch { desk.lent.watch(desk) }; launch { desk.updates.watch() }; store.awaitLoaded(); link?.let(::returned); keepSyncing(sync) }
         /** Closed by the person, but with something that is still on its way to OneDrive. */
         var ending by remember { mutableStateOf<Job?>(null) }
         val icon = remember { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(Desk::class.java.getResourceAsStream("/notati.png")!!.use { it.readBytes() }).toComposeImageBitmap()) }

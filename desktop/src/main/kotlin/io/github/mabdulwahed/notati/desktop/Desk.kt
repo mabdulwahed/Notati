@@ -45,8 +45,11 @@ private val nameOrder by lazy { com.ibm.icu.text.Collator.getInstance(Locale.for
 
 /** What is on the window, and what the person does to the notes. One with an `owner` is the window of a single note that was opened from there. */
 @Stable
-class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope, private val owner: Desk? = null, val sync: Syncer? = owner?.sync, val io: CoroutineDispatcher = owner?.io ?: Dispatchers.IO, val lock: Lock = owner?.lock ?: Lock(prefs)) {
+class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope, private val owner: Desk? = null, val sync: Syncer? = owner?.sync, val io: CoroutineDispatcher = owner?.io ?: Dispatchers.IO, val lock: Lock = owner?.lock ?: Lock(prefs), updated: Updates? = null) {
     init { collator = nameOrder }
+    /** The desk of the main window. */
+    val main get() = owner ?: this
+    val updates: Updates = updated ?: owner?.updates ?: Updates(prefs, io)
     /** What is open in other programs. */
     val lent: Lent = owner?.lent ?: Lent(store)
     /** The windows of Windows itself, over the one that this is on. */
@@ -180,6 +183,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     fun keep(note: Note, touch: Boolean = true) { if (store.note(note.id) == null && note.isEmpty) fresh = note else { store.save(note, touch); if (fresh?.id == note.id) fresh = null } }
 
     val grid get() = owner == null && place.key in prefs.grids
+    fun turnGrid() { prefs.grids = prefs.grids.toggled(place.key); go(place) }
     /** Pinned ones first, but not where notes are only gathered. */
     val notes: List<Note> by derivedStateOf {
         val all = visible.inPlace(place, store.folders).sortedWith(prefs.sort.order)
@@ -402,12 +406,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         if (!down) return false
         if (menu != null && e.key == Key.Escape) { menu = null; return true }
         if (e.isAltPressed) return false
-        if (e.isCtrlPressed && !e.isShiftPressed) when (e.key) {
-            Key.N -> { (owner ?: this).run { newNote(); toFront() }; return true }
-            Key.F -> { (owner ?: this).run { startSearch(); toFront() }; return true }
-            Key.W -> if (alone) { leaveWindow(); return true }
-        }
-        return false
+        return Act.of(e.key, e.isCtrlPressed, e.isShiftPressed, inText = false)?.let(::act) ?: false
     }
     fun startSearch() { section = null; chosen = emptySet(); if (search == null) search = Search(); keysTo(Zone.SEARCH) }
     fun endSearch() { search = null; chosen = emptySet(); if (!grid && shown == null) openFirst(); if (grid) close(); keysTo(Zone.LIST) }

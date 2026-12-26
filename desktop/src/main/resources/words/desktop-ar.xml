@@ -81,4 +81,30 @@
     <string name="no_screen_lock">اضبط أولاً Windows Hello من إعدادات Windows، ثم الحسابات، ثم خيارات تسجيل الدخول.</string>
     <string name="hello_failed">لم يستجب Windows Hello. حاول مرة أخرى.</string>
     <string name="cell">خلية</string>
+
+    <string name="keys">اختصارات لوحة المفاتيح</string>
+    <string name="keys_app">التطبيق</string>
+    <string name="keys_note">الملاحظة المفتوحة أو المحددة</string>
+    <string name="keys_text">الكتابة</string>
+    <string name="keys_grid">شبكة أو قائمة</string>
+    <string name="keys_sides">الانتقال بين القائمة والنص</string>
+    <string name="keys_leave">إغلاق نافذة الملاحظة المستقلة</string>
+    <string name="keys_pin">تثبيت أو إلغاء التثبيت</string>
+    <string name="keys_tick">إنجاز المهمة أو إعادتها</string>
+    <string name="keys_in_list">من القائمة</string>
+    <string name="keys_hint">تظهر الاختصارات أيضًا عند الوقوف بالمؤشر على الأزرار، وتعمل ولوحة المفاتيح بالعربية أو الإنجليزية.</string>
+    <string name="lock_now">القفل الآن</string>
+    <string name="version_new">الإصدار %1$s متاح</string>
+    <string name="version_new_what">لديك الإصدار %1$s. يُنزّل المتصفح ملف التثبيت، ثم أغلق نوتاتي وافتح الملف. تبقى ملاحظاتك وإعداداتك كما هي.</string>
+    <string name="version_get">تنزيل</string>
+    <string name="version_later">ليس الآن</string>
+    <string name="version_page">ما الجديد فيه</string>
+    <string name="version_look">البحث عن إصدار جديد</string>
+    <string name="version_looking">يبحث الآن…</string>
+    <string name="version_newest">لديك أحدث إصدار</string>
+    <string name="version_failed">تعذر البحث. تأكد من الاتصال ثم أعد المحاولة.</string>
+    <string name="version_tell">التنبيه إلى الإصدارات الجديدة</string>
+    <string name="version_tell_what">يسأل موقع GitHub مرة في اليوم، ولا يرسل شيئًا من ملاحظاتك.</string>
+    <string name="insert">إدراج</string>
+    <string name="plain">نص عادي</string>
 </resources>

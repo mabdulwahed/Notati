@@ -91,6 +91,10 @@ class Prefs(private val file: File) {
     var lockedFolders by words("lockedFolders")
     var lockAfter by number("lockAfter", 5)
 
+    /** Whether a newer version is told of, and the one that was put off. */
+    var tellVersions by flag("tellVersions", true)
+    var versionLater by word("versionLater")
+
     /** What `LinkTitles` remembers. Notes from before the computer had them were named on the phone. */
     val untitled = object : Untitled {
         private var ids by words("untitled")

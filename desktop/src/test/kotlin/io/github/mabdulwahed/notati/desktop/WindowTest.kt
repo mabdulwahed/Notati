@@ -24,12 +24,19 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import java.awt.Component
 import java.io.File
+import javax.swing.SwingUtilities
 
 /** The whole window over notes in a folder of its own, with keys and a mouse. Its pictures are kept in build/screens. */
 abstract class WindowTest {
     @get:Rule val folder = TemporaryFolder()
+    /** On Swing's thread, as in the app: Compose comes back there a moment after a frame, and would be in the middle of the next one from another thread. */
+    @get:Rule val onScreen = TestRule { test, _ -> object : Statement() {
+        override fun evaluate() { var wrong: Throwable? = null; SwingUtilities.invokeAndWait { try { test.evaluate() } catch (e: Throwable) { wrong = e } }; wrong?.let { throw it } }
+    } }
     protected class Board : Clip {
         var text: String? = null; var html: String? = null; var pictures = emptyList<Picture>()
         override fun put(text: String, html: String) { this.text = text; this.html = html }
@@ -57,11 +64,11 @@ abstract class WindowTest {
     protected var loadPage: (String, Int) -> Loaded = { _, _ -> throw java.io.IOException("no web in tests") }
 
     /** Opens the app on what is in the folder. The first time that is `notes`. */
-    protected fun start(notes: List<Note> = emptyList(), folders: List<Folder> = emptyList(), labels: List<Label> = emptyList(), width: Int = 1440, height: Int = 880, prefs: (Prefs) -> Unit = {}) {
+    protected fun start(notes: List<Note> = emptyList(), folders: List<Folder> = emptyList(), labels: List<Label> = emptyList(), width: Int = 1440, height: Int = 880, prefs: (Prefs) -> Unit = {}, updates: ((Prefs) -> Updates)? = null) {
         val chosen = Prefs(File(folder.root, "prefs.json")).also { if (it.dark == null) it.dark = false }.also(prefs)
         shelf = NotesFile(File(folder.root, "notes.db"))
         val store = Store(shelf, folder.root, chosen.deviceId) { main += it }
-        desk = Desk(store, chosen, clip, CoroutineScope(here), sync = syncer?.invoke(store), lock = Lock(chosen, hello) { minutes * 60_000 }).also { it.loadPage = { url, limit -> loadPage(url, limit) } }
+        desk = Desk(store, chosen, clip, CoroutineScope(here), sync = syncer?.invoke(store), lock = Lock(chosen, hello) { minutes * 60_000 }, updated = updates?.invoke(chosen)).also { it.loadPage = { url, limit -> loadPage(url, limit) } }
         runBlocking { store.load { notes }.await() }
         while (true) main.poll()?.invoke() ?: break
         store.saveFolders(folders); labels.forEach(store::save)

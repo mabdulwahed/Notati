@@ -32,7 +32,7 @@ class NotePageTest : WindowTest() {
     private val open get() = desk.open!!
     private fun show(html: String?, dark: Boolean = false, width: Int = 1080, height: Int = 800) {
         val note = if (html == null) sampleNote("جرّب نوتاتي من هنا", "") else parseHtml(html).write().let { Note(title = "عنوان", body = it.html, text = it.text) }
-        start(listOf(note), width = width, height = height) { it.dark = dark }
+        start(listOf(note), width = width, height = height, prefs = { it.dark = dark })
         desk.keysTo(Zone.TEXT); settle()
     }
 

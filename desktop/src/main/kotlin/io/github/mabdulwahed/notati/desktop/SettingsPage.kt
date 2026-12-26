@@ -86,9 +86,11 @@ fun SettingsPage(desk: Desk, modifier: Modifier, folder: File?, onOpenFolder: ()
                 }
                 Part.ABOUT -> {
                     Group(t("about")) {
-                        InfoRow("notebook_text", t("version"), version); Between()
+                        InfoRow("notebook_text", t("version"), desk.updates.version); Between()
+                        UpdateRows(desk); Between()
                         PickRow("hard_drive", t("data_folder"), false, hint = folder?.path, onClick = onOpenFolder)
                     }
+                    Group("") { PickRow("keyboard", t("keys"), false, hint = Act.KEYS.keys) { desk.askKeys() } }
                     var licences by remember { mutableStateOf(false) }
                     Group("") { PickRow("type", t("font_licences"), false) { licences = !licences } }
                     if (licences) Words(remember { Desk::class.java.getResourceAsStream("/font_licences.txt")!!.use { it.readBytes().decodeToString() } }, Modifier.fillMaxWidth().padding(10.dp), c.muted, 13, lines = Int.MAX_VALUE)
@@ -98,9 +100,6 @@ fun SettingsPage(desk: Desk, modifier: Modifier, folder: File?, onOpenFolder: ()
         }
     }
 }
-
-/** What the installer was made as. There is none when the app runs from its source. */
-private val version = System.getProperty("jpackage.app-version") ?: "0"
 
 @Composable
 fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {

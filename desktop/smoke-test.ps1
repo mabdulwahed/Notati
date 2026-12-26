@@ -183,7 +183,7 @@ $files = New-Object System.Collections.Specialized.StringCollection; [void]$file
 [System.Windows.Forms.Clipboard]::SetFileDropList($files); [Win]::Press($CTRL, [byte][char]'V'); Start-Sleep 1
 Expect 'a pasted file' '"name":"report.txt"'
 Shot '6-file'
-Click 0.77 403; Start-Sleep 5
+Click 0.77 367; Start-Sleep 5
 Shot '6-file-opened'
 $copy = Get-ChildItem "$data\lent\*\report.txt" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($copy) {

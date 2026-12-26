@@ -47,7 +47,7 @@ class LinkedTest : WindowTest() {
         clip.text = "نص ملصوق"; pause(); key(Key.A, ctrl = true); key(Key.V, ctrl = true); assertEquals("نص ملصوق", table.rows[1][0])
         key(Key.A, ctrl = true); key(Key.X, ctrl = true); assertEquals("" to "نص ملصوق", table.rows[1][0] to clip.text)
         desk.keysTo(Zone.TITLE); settle(); assertNull(editing.cells.open); type("!"); assertTrue(desk.open!!.title.text.endsWith("!")); assertEquals("", table.rows[1][0])
-        press("جدول"); assertEquals(2, editing.doc.tables.size); assertNotNull(editing.cells.open); type("جديد"); assertTrue("جديد" in editing.doc.words)
+        press("إدراج"); press("جدول"); assertEquals(2, editing.doc.tables.size); assertNotNull(editing.cells.open); type("جديد"); assertTrue("جديد" in editing.doc.words)
         press("حذف الجدول"); assertEquals(1, editing.doc.tables.size); type("هنا"); assertTrue("هنا" in editing.doc.text)
     }
 
@@ -67,7 +67,7 @@ class LinkedTest : WindowTest() {
         val body = named("نص الملاحظة").boundsInRoot
         click(Offset(body.right - 90, body.top + 70)); assertEquals("a", desk.shown); picture("51-mentions")
         press("خطة السفر"); assertEquals("bb", desk.shown)
-        desk.keysTo(Zone.TEXT); editing.select(editing.doc.text.length); settle(); press("ربط بملاحظة"); type("ميزانيه"); picture("52-pick"); key(Key.Enter)
+        desk.keysTo(Zone.TEXT); editing.select(editing.doc.text.length); settle(); press("إدراج"); press("ربط بملاحظة"); type("ميزانيه"); picture("52-pick"); key(Key.Enter)
         assertTrue(editing.doc.text, editing.doc.text.trim().endsWith("أخرى ثالثة")); assertEquals("ccc", editing.doc.noteLinks.last().noteId)
         // Another name, the trash, and gone
         store.save(store.note("a")!!.copy(title = "اجتماع مؤجل")); settle(); assertTrue(editing.doc.text, "ثم اجتماع مؤجل مرة" in editing.doc.text)

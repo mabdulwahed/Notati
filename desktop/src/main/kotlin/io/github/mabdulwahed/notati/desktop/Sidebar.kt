@@ -38,6 +38,7 @@ fun Sidebar(desk: Desk, width: Dp) {
             for (label in store.labels.sortedWith(compareBy(byName) { it.name })) PlaceRow(desk, Place.WithLabel(label.id), "tag", label.name, tint = c.labelText(label.color)) { desk.menu = Menu(it, desk.labelChoices(label, c.red)) }
         }
         Divider(Modifier.padding(vertical = 6.dp))
+        desk.updates.told?.let { new -> SideRow("download", t("version_new", new.version), false) { desk.askUpdate(new) } }
         PlaceRow(desk, Place.Archive, "archive"); PlaceRow(desk, Place.Trash, "trash_2")
         SideRow("settings", t("settings"), desk.section != null, end = { desk.sync?.let { Box(Modifier.offset(x = 9.dp)) { CloudButton(desk, it) } } }) { desk.section = desk.section ?: Part.ACCOUNT; desk.menu = null; desk.keysTo(Zone.LIST) }
     }

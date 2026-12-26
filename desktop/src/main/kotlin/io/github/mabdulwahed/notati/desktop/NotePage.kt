@@ -34,6 +34,10 @@ import io.github.mabdulwahed.notati.data.mentionsOf
 import io.github.mabdulwahed.notati.text.*
 import java.io.File
 
+/** The name of what a button does, with its keys. */
+@Composable
+private fun t(act: Act) = t(act.label) + " (${act.keys})"
+
 private enum class Panel { HEADING, FORMAT, LINK }
 
 /** The open note, to be read and written in. */
@@ -45,7 +49,13 @@ fun NotePage(desk: Desk, open: Open, modifier: Modifier) {
     val editing = open.editing
     var panel by remember(open) { mutableStateOf<Panel?>(null) }
     fun add(files: List<File>) { panel = null; open.add(files); desk.keysTo(Zone.TEXT) }
-    fun linkNote() { panel = null; desk.askNote(open.id) { editing.linkTo(it.id, desk.names.of(it), null) } }
+    fun insert(act: Act) { when (act) {
+        Act.PICTURE -> add(desk.picker.pictures())
+        Act.FILE -> add(desk.picker.files())
+        Act.LINK -> panel = Panel.LINK
+        Act.LINK_NOTE -> { panel = null; desk.askNote(open.id) { editing.linkTo(it.id, desk.names.of(it), null) } }
+        else -> editing.act(act)
+    } }
 
     var over by remember(open) { mutableStateOf(false) }
     Box(modifier.fillMaxHeight().background(c.note(note.color, page = true)).dropped(!note.trashed, { over = it }) { files, picture -> if (picture != null) open.addPictures(listOf(picture)) else add(files) }) {
@@ -57,7 +67,7 @@ fun NotePage(desk: Desk, open: Open, modifier: Modifier) {
                     // A cell holds plain words, so its tools take the place of those for the text, with the room that these had.
                     val writing = editing.cells.open != null
                     Box(if (writing) Modifier.alpha(0f).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }.clearAndSetSemantics { } else Modifier) {
-                        Toolbar(editing, panel, { panel = if (panel == it) null else it }, { add(desk.picker.pictures()) }, { add(desk.picker.files()) }, ::linkNote)
+                        Toolbar(editing, panel, { panel = if (panel == it) null else it }, { at -> panel = null; desk.menuUnder(at, listOf("image" to Act.PICTURE, "paperclip" to Act.FILE, "table" to Act.TABLE, "link" to Act.LINK, "notebook_text" to Act.LINK_NOTE).map { (icon, act) -> Choice(icon, desk.words.say(act.label), act.keys, on = act == Act.LINK && editing.state.link != null) { insert(act) } }) })
                     }
                     if (writing) TableTools(editing)
                 }
@@ -94,7 +104,7 @@ fun NotePage(desk: Desk, open: Open, modifier: Modifier) {
                     val mentions = remember(desk.store.notes, desk.hidden, open.id) { mentionsOf(open.id, desk.visible, desk::named) }
                     // The files come right after the words. Without any, a press anywhere under the words reaches the text.
                     NoteBody(editing, desk.textKeys, scroll, viewport, open.filesOf(note).isEmpty() && open.adding == 0 && mentions.isEmpty(), BodyActions(
-                        pictureOf, open::paste, open::copy, { if (!note.trashed) panel = Panel.LINK }, desk::goTo, { at, link -> panel = null; desk.menu = Menu(at, textChoices(desk, open, link) { panel = Panel.LINK }) },
+                        pictureOf, open::paste, open::copy, { if (!note.trashed) insert(it) }, desk::goTo, { at, link -> panel = null; desk.menu = Menu(at, textChoices(desk, open, link) { panel = Panel.LINK }) },
                         { open.title = open.title.copy(selection = TextRange(open.title.text.length)); desk.keysTo(Zone.TITLE) },
                         { id -> note.attachments.find { it.id == id }?.let { desk.openFile(note.id, it) } },
                         linksIn(desk, editing.doc),
@@ -123,10 +133,8 @@ private fun NoteTools(desk: Desk, note: Note) = Row(horizontalArrangement = Arra
         Tool("rotate_ccw", t("restore"), tint = c.accent) { desk.restore(listOf(note)) }
         Tool("trash_2", t("delete_forever"), tint = c.red) { desk.askForever(listOf(note)) }
     } else {
-        Tool("folder_input", t("move"), tint = c.accent) { desk.askFolder(listOf(note)) }
-        Tool(if (note.pinned) "pin_filled" else "pin", t(if (note.pinned) "unpin" else "pin"), tint = c.accent) { desk.pin(listOf(note), !note.pinned) }
+        Tool(if (note.pinned) "pin_filled" else "pin", t(if (note.pinned) "unpin" else "pin") + " (${Act.PIN.keys})", tint = c.accent) { desk.pin(listOf(note), !note.pinned) }
         Under { at -> Tool("circle_ellipsis", t("note_menu"), tint = c.accent) { desk.menuUnder(at(), desk.noteChoices(listOf(note), c.red, inList = false)) } }
-        Tool("trash_2", t("delete"), tint = c.red) { desk.trash(listOf(note)) }
     }
 }
 
@@ -141,53 +149,66 @@ private fun Labels(desk: Desk, note: Note) {
     }
 }
 
+/** In the order of use: going back, how the words look, lists, and what is put in. */
 @Composable
-private fun Toolbar(editing: Editing, panel: Panel?, show: (Panel) -> Unit, onPicture: () -> Unit, onFile: () -> Unit, onNote: () -> Unit) {
-    val c = LocalColors.current
+private fun Toolbar(editing: Editing, panel: Panel?, show: (Panel) -> Unit, onInsert: (IntOffset) -> Unit) {
     val s = editing.state
-    fun list(kind: ListKind) = editing.change { d, a, b -> d.toggleList(kind, a, b) }
     @Composable
-    fun styled(icon: String, style: Style, name: String, keys: String = "") = Tool(icon, t(name) + keys, style in s.styles) { editing.toggle(style) }
+    fun tool(icon: String, act: Act, on: Boolean, enabled: Boolean = true) = Tool(icon, t(act), on, enabled) { editing.act(act) }
+    @Composable
+    fun styled(icon: String, style: Style, act: Act) = tool(icon, act, style in s.styles)
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(1.dp), Arrangement.spacedBy(4.dp)) {
-        Tool("image", t("add_picture"), tint = c.accent, onClick = onPicture)
-        Tool("paperclip", t("attach_file"), tint = c.accent, onClick = onFile)
-        Tool("table", t("table"), tint = c.accent) { editing.cells.insertTable() }
-        Tool("notebook_text", t("link_note"), tint = c.accent, onClick = onNote)
-        Tool("list_checks", t("tasks"), s.list == ListKind.TASKS) { list(ListKind.TASKS) }
-        Box(Modifier.padding(4.dp, 6.dp).size(1.dp, 24.dp).background(c.line))
-        Box {
-            Tool("heading", t("heading"), s.heading > 0 || panel == Panel.HEADING) { show(Panel.HEADING) }
-            if (panel == Panel.HEADING) Below({ show(Panel.HEADING) }) { Card(Modifier.width(190.dp)) {
-                for ((level, name) in listOf(1 to "heading_large", 2 to "heading_small", 0 to "plain")) MenuRow(null, t(name), on = s.heading == level || level == 2 && s.heading > 2, weight = if (level > 0) FontWeight.SemiBold else FontWeight.Normal) {
+        tool("undo_2", Act.UNDO, false, s.canUndo)
+        tool("redo_2", Act.REDO, false, s.canRedo)
+        Line()
+        Box(Modifier.padding(end = 3.dp)) {
+            NamedTool(null, t(if (s.heading == 1) "heading_large" else if (s.heading > 1) "heading_small" else "plain"), t("heading"), panel == Panel.HEADING) { show(Panel.HEADING) }
+            if (panel == Panel.HEADING) Below({ show(Panel.HEADING) }) { Card(Modifier.width(220.dp)) {
+                for ((level, act) in listOf(1 to Act.LARGE, 2 to Act.SMALL, 0 to Act.PLAIN)) MenuRow(null, t(act.label), act.keys, on = s.heading == level || level == 2 && s.heading > 2, weight = if (level > 0) FontWeight.SemiBold else FontWeight.Normal) {
                     editing.change { d, a, b -> d.setHeading(level, a, b) }; show(Panel.HEADING)
                 }
             } }
         }
-        styled("bold", Style.BOLD, "bold", " (Ctrl+B)")
-        styled("italic", Style.ITALIC, "italic", " (Ctrl+I)")
-        styled("underline", Style.UNDERLINE, "underline", " (Ctrl+U)")
-        styled("highlighter", Style.HIGHLIGHT, "highlight")
-        Tool("list", t("bullets"), s.list == ListKind.BULLETS) { list(ListKind.BULLETS) }
-        Tool("link", t("link") + " (Ctrl+K)", s.link != null) { show(Panel.LINK) }
+        styled("bold", Style.BOLD, Act.BOLD)
+        styled("italic", Style.ITALIC, Act.ITALIC)
+        styled("underline", Style.UNDERLINE, Act.UNDERLINE)
+        styled("highlighter", Style.HIGHLIGHT, Act.HIGHLIGHT)
         Box {
             Tool("type", t("more_formats"), panel == Panel.FORMAT) { show(Panel.FORMAT) }
             if (panel == Panel.FORMAT) Below({ show(Panel.FORMAT) }) { Card {
                 Row {
-                    styled("strikethrough", Style.STRIKE, "strike")
-                    Tool("list_ordered", t("numbers"), s.list == ListKind.NUMBERS) { list(ListKind.NUMBERS) }
+                    styled("strikethrough", Style.STRIKE, Act.STRIKE)
+                    tool("quote", Act.QUOTE, s.quote)
                     Tool("list_collapse", t("section"), s.section) { editing.edit { d, a, b -> if (s.section) Edited(d.unsetSection(d.lineAt(a)), a, b) else d.addSection(a, b) } }
-                    Tool("quote", t("quote"), s.quote) { editing.change { d, a, b -> d.toggleQuote(a, b) } }
                     Tool("code", t("code"), s.code) { editing.change { d, a, b -> d.toggleCode(a, b) } }
                 }
                 Row {
                     for (to in if (LocalLetters.current.rtl) listOf("right", "center", "left") else listOf("left", "center", "right")) Tool("align_$to", t("align_$to"), s.align == to) { editing.change { d, a, b -> d.setAlign(to, a, b) } }
-                    Tool("remove_formatting", t("clear_format")) { editing.change { d, a, b -> d.clearFormat(a, b) } }
+                    tool("remove_formatting", Act.CLEAR, false)
                 }
             } }
         }
-        Box(Modifier.padding(4.dp, 6.dp).size(1.dp, 24.dp).background(c.line))
-        Tool("undo_2", t("undo") + " (Ctrl+Z)", enabled = s.canUndo) { editing.undo() }
-        Tool("redo_2", t("redo") + " (Ctrl+Y)", enabled = s.canRedo) { editing.redo() }
+        Line()
+        tool("list_checks", Act.TASKS, s.list == ListKind.TASKS)
+        tool("list", Act.BULLETS, s.list == ListKind.BULLETS)
+        tool("list_ordered", Act.NUMBERS, s.list == ListKind.NUMBERS)
+        Line()
+        Under { at -> NamedTool("plus", t("insert"), t("insert"), false) { onInsert(at()) } }
+    }
+}
+
+@Composable
+private fun Line() = Box(Modifier.padding(4.dp, 6.dp).size(1.dp, 24.dp).background(LocalColors.current.line))
+
+/** A button with words, for one that opens a list. */
+@Composable
+private fun NamedTool(icon: String?, text: String, name: String, on: Boolean, onClick: () -> Unit) {
+    val c = LocalColors.current
+    val now by rememberUpdatedState(onClick)
+    Row(Modifier.hovered(RoundedCornerShape(9.dp), if (on) c.soft else c.code).press(name, onClick = remember { { now() } }).heightIn(min = 36.dp).padding(horizontal = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        if (icon != null) Glyph(icon, size = 18.dp)
+        Words(text, size = 14)
+        Glyph("chevron_down", c.muted, 15.dp)
     }
 }
 
@@ -203,16 +224,16 @@ private fun TableTools(editing: Editing) {
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
         named("plus", t("a_row"), t("row_below")) { cells.addRow(at.row + 1) }
         named("plus", t("a_column"), t("column_after")) { cells.addColumn(at.column + 1) }
-        Box(Modifier.padding(4.dp, 6.dp).size(1.dp, 24.dp).background(c.line))
+        Line()
         Tool("between_horizontal_start", t("row_above")) { cells.addRow(at.row) }
         Tool("between_vertical_start", t("column_before")) { cells.addColumn(at.column) }
         Tool("panel_top", t("first_row_heads"), table.header) { cells.setHeader(!table.header) }
         Tool("rows_2", t("row_delete"), enabled = table.rows.size > 1, tint = c.red) { cells.removeRow() }
         Tool("columns_2", t("column_delete"), enabled = table.columns > 1, tint = c.red) { cells.removeColumn() }
         Tool("trash_2", t("table_delete"), tint = c.red) { cells.removeTable() }
-        Box(Modifier.padding(4.dp, 6.dp).size(1.dp, 24.dp).background(c.line))
-        Tool("undo_2", t("undo") + " (Ctrl+Z)", enabled = s.canUndo) { editing.undo() }
-        Tool("redo_2", t("redo") + " (Ctrl+Y)", enabled = s.canRedo) { editing.redo() }
+        Line()
+        Tool("undo_2", t(Act.UNDO), enabled = s.canUndo) { editing.undo() }
+        Tool("redo_2", t(Act.REDO), enabled = s.canRedo) { editing.redo() }
         Tool("check", t("table_leave") + " (Esc)", tint = c.accent) { cells.leave(true) }
     }
 }
