@@ -60,12 +60,14 @@ interface Shelf {
 
 const val TRASH_DAYS = 30L
 const val MAX_VERSIONS = 50
+/** The names of devices are none for a file there, and dots and spaces at the end are left out. */
+private fun onWindows(name: String) = name.trimEnd('.', ' ').let { if (Regex("(CON|PRN|AUX|NUL|COM\\d|LPT\\d)(\\..*)?", RegexOption.IGNORE_CASE).matches(it)) "_$it" else it }
 
 /**
  * Every note, folder and label, in memory for the screens and in the database for good. Changes show at once; one thread writes them,
  * in the order they were made. Called on the main thread.
  */
-class Store(private val database: Shelf, private val folder: File, private val deviceId: String, private val main: (() -> Unit) -> Unit) {
+class Store(private val database: Shelf, val folder: File, private val deviceId: String, private val main: (() -> Unit) -> Unit) {
     var notes by mutableStateOf<List<Note>>(emptyList())
         private set
     var folders by mutableStateOf<List<Folder>>(emptyList())
@@ -328,7 +330,7 @@ class Store(private val database: Shelf, private val folder: File, private val d
     /** The day a file was last opened decides when a large one may go. */
     fun used(att: Attachment) { fileOf(att).setLastModified(System.currentTimeMillis()) }
 
-    private fun safeName(name: String) = name.replace(Regex("""[\\/:*?"<>|%#\u0000-\u001f]"""), "_").trimStart('.').takeLast(80).ifEmpty { "file" }
+    private fun safeName(name: String) = name.replace(Regex("""[\\/:*?"<>|%#\u0000-\u001f]"""), "_").trimStart('.').takeLast(80).let { if (File.separatorChar == '\\') onWindows(it) else it }.ifEmpty { "file" }
 
     /** Copies a file into the app. Not for the main thread. */
     fun add(name: String, mime: String, from: InputStream): Attachment {

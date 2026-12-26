@@ -53,7 +53,7 @@ fun Desk.sortChoices() = Sort.entries.map { s -> Choice(null, words.say(s.label)
 
 fun Desk.askForever(notes: List<Note>) = confirm(words.say(if (notes.size > 1 && notes.size == this.notes.size) "trash_clear_confirm" else "delete_forever_confirm"), null, words.say("delete_forever")) { deleteForever(notes) }
 
-private fun Desk.confirm(title: String, what: String?, action: String, run: () -> Unit) {
+fun Desk.confirm(title: String, what: String?, action: String, run: () -> Unit) {
     fun done() { closeSheet(); run() }
     ask(Sheet(title, ::done) {
         val c = LocalColors.current

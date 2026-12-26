@@ -35,21 +35,22 @@ private enum class Panel { HEADING, FORMAT, LINK }
 
 /** The open note, to be read and written in. */
 @Composable
-fun NotePage(desk: Desk, open: Open, modifier: Modifier, pickPictures: () -> List<File>) {
+fun NotePage(desk: Desk, open: Open, modifier: Modifier) {
     val note = desk.current(open.id) ?: return
     val c = LocalColors.current
     val letters = LocalLetters.current
     val editing = open.editing
     var panel by remember(open) { mutableStateOf<Panel?>(null) }
-    fun addPicture() { panel = null; open.addPictures(pickPictures().mapNotNull(::pictureIn)); desk.keysTo(Zone.TEXT) }
+    fun add(files: List<File>) { panel = null; open.add(files); desk.keysTo(Zone.TEXT) }
     fun browse(url: String) { val to = noteIdOf(url); if (to != null) { if (desk.store.note(to) != null) { if (desk.alone) desk.pop(to) else desk.show(to) } } else runCatching { Desktop.getDesktop().browse(URI(url)) } }
 
-    Box(modifier.fillMaxHeight().background(c.note(note.color, page = true))) {
+    var over by remember(open) { mutableStateOf(false) }
+    Box(modifier.fillMaxHeight().background(c.note(note.color, page = true)).dropped(!note.trashed, { over = it }) { files, picture -> if (picture != null) open.addPictures(listOf(picture)) else add(files) }) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(14.dp, 9.dp), Arrangement.spacedBy(4.dp), Alignment.Top) {
                 if (desk.grid && desk.search == null) Tool("x", t("close_note"), tint = c.accent) { desk.close(); desk.keysTo(Zone.LIST) }
                 if (note.trashed) Words(t("in_trash_hint"), Modifier.weight(1f).padding(8.dp), c.muted, 14, lines = 2)
-                else Box(Modifier.weight(1f)) { Toolbar(editing, panel, { panel = if (panel == it) null else it }, ::addPicture) }
+                else Box(Modifier.weight(1f)) { Toolbar(editing, panel, { panel = if (panel == it) null else it }, { add(desk.picker.pictures()) }) { add(desk.picker.files()) } }
                 NoteTools(desk, note)
             }
             Divider()
@@ -79,14 +80,20 @@ fun NotePage(desk: Desk, open: Open, modifier: Modifier, pickPictures: () -> Lis
                         )
                         Labels(desk, note)
                     }
-                    val pictureOf = remember(open, open.pictures) { { id: String -> open.pictureOf(id) } }
-                    NoteBody(editing, desk.textKeys, scroll, viewport, BodyActions(
+                    val pictureOf = remember(open, open.pictures, desk.store.fetched) { { id: String -> open.pictureOf(id) } }
+                    // The files come right after the words. Without any, a press anywhere under the words reaches the text.
+                    NoteBody(editing, desk.textKeys, scroll, viewport, open.filesOf(note).isEmpty() && open.adding == 0, BodyActions(
                         pictureOf, open::paste, open::copy, { if (!note.trashed) panel = Panel.LINK }, ::browse, { at, link -> panel = null; desk.menu = Menu(at, textChoices(desk, open, link, ::browse) { panel = Panel.LINK }) },
                         { open.title = open.title.copy(selection = TextRange(open.title.text.length)); desk.keysTo(Zone.TITLE) },
+                        { id -> note.attachments.find { it.id == id }?.let { desk.openFile(note.id, it) } },
                     ), Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) desk.zone = Zone.TEXT })
+                    FilesBelow(desk, open, note, Modifier.padding(horizontal = with(LocalDensity.current) { marginOf(room, this).toDp() }))
                 }
                 CompositionLocalProvider(LocalScrollbarStyle provides bars()) { VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(3.dp)) }
             }
+        }
+        if (over) Box(Modifier.fillMaxSize().padding(8.dp).background(c.soft.copy(alpha = .92f), RoundedCornerShape(16.dp)).border(2.dp, c.fill, RoundedCornerShape(16.dp)), Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) { Glyph("paperclip", c.accent, 34.dp); Words(t("drop_here"), size = 17, weight = FontWeight.SemiBold) }
         }
         if (panel == Panel.LINK) LinkPanel(editing) { panel = null; desk.keysTo(Zone.TEXT) }
     }
@@ -119,7 +126,7 @@ private fun Labels(desk: Desk, note: Note) {
 }
 
 @Composable
-private fun Toolbar(editing: Editing, panel: Panel?, show: (Panel) -> Unit, onPicture: () -> Unit) {
+private fun Toolbar(editing: Editing, panel: Panel?, show: (Panel) -> Unit, onPicture: () -> Unit, onFile: () -> Unit) {
     val c = LocalColors.current
     val s = editing.state
     fun list(kind: ListKind) = editing.change { d, a, b -> d.toggleList(kind, a, b) }
@@ -127,6 +134,7 @@ private fun Toolbar(editing: Editing, panel: Panel?, show: (Panel) -> Unit, onPi
     fun styled(icon: String, style: Style, name: String, keys: String = "") = Tool(icon, t(name) + keys, style in s.styles) { editing.toggle(style) }
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
         Tool("image", t("add_picture"), tint = c.accent, onClick = onPicture)
+        Tool("paperclip", t("attach_file"), tint = c.accent, onClick = onFile)
         Tool("list_checks", t("tasks"), s.list == ListKind.TASKS) { list(ListKind.TASKS) }
         Box(Modifier.padding(6.dp).size(1.dp, 24.dp).background(c.line))
         Box {
@@ -181,7 +189,10 @@ private fun textChoices(desk: Desk, open: Open, link: Mark?, browse: (String) ->
     val some = editing.start != editing.end
     val words = desk.words
     val writes = !editing.readOnly
+    val picture = editing.atom?.let { editing.doc.lines[it].attachment }?.let { id -> desk.current(open.id)?.attachments?.find { it.id == id } }
     return listOfNotNull(
+        picture?.let { Choice("image", words.say("open_picture"), words.say("double_click")) { desk.openFile(open.id, it) } },
+        picture?.let { Choice("save", words.say("save_as")) { desk.saveFile(it) } },
         link?.let { Choice("globe", words.say(if (it.noteId == null) "link_open" else "note_open")) { browse(it.href!!) } },
         link?.takeIf { writes && it.noteId == null }?.let { Choice("link", words.say("link_edit"), "Ctrl+K") { editing.select(it.start, it.end); onLink() } },
         if (writes) Choice("scissors", words.say("cut"), "Ctrl+X", enabled = some) { open.copy(); editing.backspace() } else null,

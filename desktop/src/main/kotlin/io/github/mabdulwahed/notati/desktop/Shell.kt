@@ -57,6 +57,7 @@ fun Chosen(prefs: Prefs, content: @Composable () -> Unit) {
 private fun Follow(desk: Desk) {
     val open = desk.open
     LaunchedEffect(open) { if (open != null) snapshotFlow { open.title.text to open.editing.doc }.collect { delay(400); open.save() } }
+    LaunchedEffect(open, desk.store.notes) { desk.follow() }
     LaunchedEffect(desk.wanted, desk.sheet == null, desk.section) {
         if (desk.sheet != null || desk.section != null || !desk.store.loaded) return@LaunchedEffect
         withFrameNanos { } // what it goes to is on the page by then
@@ -75,20 +76,21 @@ private fun BoxScope.Over(desk: Desk) {
 
 /** A window with a note alone. */
 @Composable
-fun NoteShell(desk: Desk, pickPictures: () -> List<File> = { emptyList() }) = Chosen(desk.prefs) {
+fun NoteShell(desk: Desk) = Chosen(desk.prefs) {
     Follow(desk)
     Box(Modifier.fillMaxSize().background(LocalColors.current.card)) {
-        desk.open?.let { key(it) { NotePage(desk, it, Modifier.fillMaxSize(), pickPictures) } }
+        desk.open?.let { key(it) { NotePage(desk, it, Modifier.fillMaxSize()) } }
         Over(desk)
     }
 }
 
 /** Everything in the window: the folders, the notes and the one that is open. */
 @Composable
-fun Shell(desk: Desk, folder: File? = null, pickPictures: () -> List<File> = { emptyList() }, onOpenFolder: () -> Unit = {}) = Chosen(desk.prefs) {
+fun Shell(desk: Desk, folder: File? = null, onOpenFolder: () -> Unit = {}) = Chosen(desk.prefs) {
     val c = LocalColors.current
     val store = desk.store
-    LaunchedEffect(store.loaded) { if (store.loaded) { store.emptyTrash(Instant.now()); desk.start() } }
+    LaunchedEffect(store.loaded) { if (store.loaded) { if (desk.sync?.signedIn != true) store.emptyTrash(Instant.now()); desk.start() } }
+    LaunchedEffect(desk.sync?.leftBehind) { if ((desk.sync?.leftBehind ?: 0) > 0) desk.section = Part.ACCOUNT }
     LaunchedEffect(store.folders, store.labels) { if (store.loaded) desk.leaveMissing() }
     val open = desk.open
     Follow(desk)
@@ -117,7 +119,7 @@ fun Shell(desk: Desk, folder: File? = null, pickPictures: () -> List<File> = { e
                     } else {
                         NoteList(desk, if (grid) Modifier.weight(1f) else Modifier.width(list), grid)
                         if (!grid || open != null) Edge()
-                        if (open != null) key(open) { NotePage(desk, open, if (grid) Modifier.width(beside) else Modifier.weight(1f), pickPictures) }
+                        if (open != null) key(open) { NotePage(desk, open, if (grid) Modifier.width(beside) else Modifier.weight(1f)) }
                         else if (desk.away != null) Away(desk, Modifier.weight(1f))
                         else if (!grid) Box(Modifier.weight(1f).fillMaxHeight().background(c.card), Alignment.Center) { if (desk.listed.isNotEmpty()) Words(t("pick_note"), color = c.muted) }
                     }

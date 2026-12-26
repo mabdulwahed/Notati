@@ -235,7 +235,7 @@ class Engine(private val store: Store, private val database: MarksShelf, private
         // Sent from here, though its answer never came. What was written or deleted here since is newer, and goes there next.
         val own = hash == sending && (here != null || there.id in store.gone)
         if (hereHash != hash && !own) {
-            if (here == null || mark?.hash == hereHash) store.take(there)
+            if (here == null || mark?.hash == hereHash || mark == null && here.isUntouchedSample) store.take(there)
             else {
                 val order = compareValues(timeOf(there), timeOf(here))
                 val merged = if (mark == null || base == null) null else if (order >= 0) merge(base, there, here) else merge(base, here, there)

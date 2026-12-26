@@ -176,6 +176,46 @@ Expect 'writing in the window of a note' 'نافذة'
 [Win]::Press($CTRL, [byte][char]'W'); Start-Sleep 1
 Shot '5-window-closed'
 
+# A file that was copied in Explorer is pasted into a new note, opened with its program, and changed there.
+$file = "$env:TEMP\report.txt"; Set-Content -Encoding utf8 $file 'first'
+[Win]::Press($CTRL, [byte][char]'N'); Start-Sleep 1; [Win]::Letters('ملف'); [Win]::Press($ENTER)
+$files = New-Object System.Collections.Specialized.StringCollection; [void]$files.Add($file)
+[System.Windows.Forms.Clipboard]::SetFileDropList($files); [Win]::Press($CTRL, [byte][char]'V'); Start-Sleep 1
+Expect 'a pasted file' '"name":"report.txt"'
+Shot '6-file'
+Click 0.77 360; Start-Sleep 5
+Shot '6-file-opened'
+$copy = Get-ChildItem "$data\lent\*\report.txt" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($copy) {
+  Write-Host 'ok     a file opens'
+  $was = Read-Notes; Set-Content -Encoding utf8 $copy.FullName 'changed in another program'; Start-Sleep 10
+  $texts = Get-ChildItem "$data\files\*\report.txt" | Get-Content -Raw
+  if ("$texts".Contains('changed in another program') -and (Read-Notes) -ne $was) { Write-Host 'ok     a change in another program' } else { Write-Host "WRONG  the note has: $texts"; $script:wrong += 'a change in another program' }
+} else { Write-Host 'WRONG  the file did not open'; $script:wrong += 'opening a file' }
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+[void][Win]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 1
+
+# Signing in opens Microsoft's page. No one signs in here, so the browser's answer is made up, and what Microsoft says to that is shown.
+# It goes the whole way: the link opens Notati by what was written in the registry, and the running one gets it.
+Click 0.188 682; Shot '7-account'
+Click 0.75 115; Start-Sleep 8
+Shot '7-browser'
+$scheme = 'msal21cf10f9-cacd-4c41-aad1-da6b54245403'
+Write-Host "Registered: $((Get-ItemProperty "HKCU:\Software\Classes\$scheme\shell\open\command" -ErrorAction SilentlyContinue).'(default)')"
+Add-Type -AssemblyName System.Security
+$account = "$data\account"
+function Read-Account { [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($account), $null, 'CurrentUser')) }
+try {
+  if ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($account)).Contains('verifier')) { throw 'the sign-in is kept in the open' }
+  $state = (Read-Account | ConvertFrom-Json).state
+  Start-Process "${scheme}://auth?code=none&state=$state"; Start-Sleep 12
+  if ((Read-Account).Contains('verifier')) { throw 'the answer did not arrive' }
+  Write-Host 'ok     the way back from the browser'
+} catch { Write-Host "WRONG  signing in: $_"; $script:wrong += 'signing in' }
+Shot '7-answer'
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+[void][Win]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 1
+
 [Win]::Press($CTRL, [byte][char]'F'); Start-Sleep 1; [Win]::Letters('ملصق'); Start-Sleep 1
 Shot '6-search'
 [Win]::Press($ENTER); Start-Sleep 1; [Win]::Press($DEL)

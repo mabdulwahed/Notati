@@ -8,8 +8,12 @@ import androidx.compose.ui.unit.IntOffset
 import io.github.mabdulwahed.notati.data.*
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.toggleTask
+import io.github.mabdulwahed.notati.text.withoutPicture
 import io.github.mabdulwahed.notati.text.write
+import io.github.mabdulwahed.notati.sync.Syncer
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,7 +26,7 @@ class Menu(val at: IntOffset, val rows: List<Choice?>, val under: Boolean = fals
 class Sheet(val title: String, val onEnter: (() -> Unit)? = null, val writes: Boolean = false, val content: @Composable () -> Unit)
 class Said(val text: String, val icon: String?, val undo: (() -> Unit)?)
 enum class Zone { LIST, SEARCH, TITLE, TEXT }
-enum class Part(val icon: String, val title: String) { LOOK("sun", "appearance"), FONT("type", "font_and_size"), START("folder", "start_and_folders"), ABOUT("notebook_text", "about") }
+enum class Part(val icon: String, val title: String) { ACCOUNT("circle_user", "account"), LOOK("sun", "appearance"), FONT("type", "font_and_size"), START("folder", "start_and_folders"), STORAGE("hard_drive", "storage"), ABOUT("notebook_text", "about") }
 
 /** What is searched for. An empty folder is the inbox. */
 data class Search(val query: String = "", val folder: String? = null, val label: String? = null, val pictures: Boolean = false) {
@@ -31,7 +35,12 @@ data class Search(val query: String = "", val folder: String? = null, val label:
 
 /** What is on the window, and what the person does to the notes. One with an `owner` is the window of a single note that was opened from there. */
 @Stable
-class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope, private val owner: Desk? = null) {
+class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope, private val owner: Desk? = null, val sync: Syncer? = owner?.sync, val io: CoroutineDispatcher = owner?.io ?: Dispatchers.IO) {
+    /** What is open in other programs. */
+    val lent: Lent = owner?.lent ?: Lent(store)
+    /** The windows of Windows itself, over the one that this is on. */
+    var picker = Picker()
+    fun work(what: suspend CoroutineScope.() -> Unit) { scope.launch(block = what) }
     val words get() = Tongue.of(prefs.english)
     val pictures: Pictures = owner?.pictures ?: Pictures(1600, 30)
     val thumbs: Pictures = owner?.thumbs ?: Pictures(480, 300)
@@ -70,6 +79,16 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     fun toFront() { front++ }
     private val all get() = (owner ?: this).let { it.windows + it }
     fun saveOpen() = all.forEach { it.open?.save() }
+    /** Stores what was just written in a note, before syncing looks at it. */
+    fun saveNote(id: String) = all.forEach { d -> d.open?.takeIf { it.id == id }?.save() }
+    /** Shows what syncing did to the open note. */
+    fun follow() {
+        val here = open ?: return
+        if (current(here.id) != null) return here.follow()
+        if (alone) return leaveWindow()
+        close()
+        if (search == null) openFirst()
+    }
     private fun windowOf(id: String) = windows.find { it.open?.id == id }
 
     /** Gives a note a window of its own, with its cursor and what can be undone. */
@@ -108,6 +127,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     var wanted by mutableIntStateOf(0)
         private set
     var zone = Zone.LIST
+        set(to) { field = to; sync?.writing = to == Zone.TITLE || to == Zone.TEXT }
     fun keysTo(to: Zone) { zone = to; wanted++ }
     fun refocus() = keysTo(zone)
 
@@ -116,7 +136,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     /** A note made by a button, stored once something is written in it. */
     private var fresh by mutableStateOf<Note?>(null)
     fun current(id: String) = store.note(id) ?: fresh?.takeIf { it.id == id }
-    fun keep(note: Note, touch: Boolean = true) { if (store.note(note.id) == null && note.isEmpty) fresh = note else store.save(note, touch) }
+    fun keep(note: Note, touch: Boolean = true) { if (store.note(note.id) == null && note.isEmpty) fresh = note else { store.save(note, touch); if (fresh?.id == note.id) fresh = null } }
 
     val grid get() = owner == null && place.key in prefs.grids
     /** Pinned ones first, but not where notes are only gathered. */
@@ -241,6 +261,17 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
             keysTo(Zone.LIST)
         }
         windows.filter { w -> w.open?.id?.let(store::note)?.trashed != false }.forEach(::unpop)
+    }
+
+    /** Takes a file out of a note, wherever that is open, and deletes it unless another note has it too. */
+    fun removeFile(note: Note, att: Attachment) {
+        saveOpen()
+        val now = store.note(note.id) ?: return
+        val doc = parseHtml(now.body) { id -> now.attachments.any { it.id == id && it.isPicture } }
+        val left = now.copy(attachments = now.attachments.filter { it.id != att.id })
+        store.rewrite(if (att.isPicture && doc.lines.any { it.attachment == att.id }) doc.withoutPicture(att.id).write().let { left.copy(body = it.html, text = it.text) } else left)
+        store.deleteFiles(listOf(att))
+        follow(); windows.toList().forEach { it.follow() }
     }
 
     private fun change(notes: List<Note>, done: String?, icon: String? = null, how: (Note) -> Note) = leaving {

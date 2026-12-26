@@ -39,16 +39,16 @@ fun Sidebar(desk: Desk, width: Dp) {
         }
         Divider(Modifier.padding(vertical = 6.dp))
         PlaceRow(desk, Place.Archive, "archive"); PlaceRow(desk, Place.Trash, "trash_2")
-        SideRow("settings", t("settings"), desk.section != null) { desk.section = desk.section ?: Part.LOOK; desk.menu = null; desk.keysTo(Zone.LIST) }
+        SideRow("settings", t("settings"), desk.section != null, end = { desk.sync?.let { Box(Modifier.offset(x = 9.dp)) { CloudButton(desk, it) } } }) { desk.section = desk.section ?: Part.ACCOUNT; desk.menu = null; desk.keysTo(Zone.LIST) }
     }
 }
 
 @Composable
 private fun PlaceRow(desk: Desk, place: Place, icon: String, name: String = desk.nameOf(place), count: Int = desk.count(place), depth: Int = 0, tint: Color = LocalColors.current.accent, fold: Boolean? = null, onFold: () -> Unit = {}, onMenu: ((IntOffset) -> Unit)? = null) =
-    SideRow(icon, name, desk.section == null && desk.search == null && desk.place == place, count, depth, tint, fold, onFold, onMenu) { desk.go(place) }
+    SideRow(icon, name, desk.section == null && desk.search == null && desk.place == place, count, depth, tint, fold, onFold, onMenu, onClick = { desk.go(place) })
 
 @Composable
-private fun SideRow(icon: String, name: String, on: Boolean, count: Int? = null, depth: Int = 0, tint: Color = LocalColors.current.accent, fold: Boolean? = null, onFold: () -> Unit = {}, onMenu: ((IntOffset) -> Unit)? = null, onClick: () -> Unit) {
+private fun SideRow(icon: String, name: String, on: Boolean, count: Int? = null, depth: Int = 0, tint: Color = LocalColors.current.accent, fold: Boolean? = null, onFold: () -> Unit = {}, onMenu: ((IntOffset) -> Unit)? = null, end: @Composable () -> Unit = {}, onClick: () -> Unit) {
     val c = LocalColors.current
     Row(
         Modifier.fillMaxWidth().hovered(RoundedCornerShape(10.dp), if (on) c.soft else Color.Transparent).mouse(name, onMenu, on) { _, _ -> onClick() }.heightIn(min = 38.dp).padding(start = (10 + 22 * minOf(depth, 5)).dp, end = 10.dp),
@@ -62,5 +62,6 @@ private fun SideRow(icon: String, name: String, on: Boolean, count: Int? = null,
             }
         }
         if (count != null) Words("$count", color = c.muted, size = 14)
+        end()
     }
 }

@@ -46,6 +46,8 @@ fun SettingsPage(desk: Desk, modifier: Modifier, folder: File?, onOpenFolder: ()
     Column(modifier.fillMaxHeight().background(c.page).verticalScroll(rememberScrollState()).padding(24.dp, 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
             when (desk.section) {
+                Part.ACCOUNT -> desk.sync?.let { AccountPart(desk, it) }
+                Part.STORAGE -> StoragePart(desk, folder)
                 Part.LOOK -> {
                     Group(t("appearance")) {
                         PickRow("monitor", t("as_phone"), prefs.dark == null) { prefs.dark = null }; Between()
@@ -85,7 +87,6 @@ fun SettingsPage(desk: Desk, modifier: Modifier, folder: File?, onOpenFolder: ()
                         InfoRow("notebook_text", t("version"), version); Between()
                         PickRow("hard_drive", t("data_folder"), false, hint = folder?.path, onClick = onOpenFolder)
                     }
-                    Words(t("kept_here"), Modifier.padding(horizontal = 10.dp, vertical = 8.dp), c.muted, 14, lines = 4)
                     var licences by remember { mutableStateOf(false) }
                     Group("") { PickRow("type", t("font_licences"), false) { licences = !licences } }
                     if (licences) Words(remember { Desk::class.java.getResourceAsStream("/font_licences.txt")!!.use { it.readBytes().decodeToString() } }, Modifier.fillMaxWidth().padding(10.dp), c.muted, 13, lines = Int.MAX_VALUE)
@@ -100,15 +101,15 @@ fun SettingsPage(desk: Desk, modifier: Modifier, folder: File?, onOpenFolder: ()
 private val version = System.getProperty("jpackage.app-version") ?: "0"
 
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     if (title.isEmpty()) Spacer(Modifier.height(12.dp)) else GroupTitle(title, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 14.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LocalColors.current.card).padding(8.dp), content = content)
 }
 @Composable
-private fun Between() = Divider(Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+fun Between() = Divider(Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
 
 @Composable
-private fun InfoRow(icon: String, name: String, value: String) = Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(horizontal = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+fun InfoRow(icon: String, name: String, value: String) = Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(horizontal = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
     Glyph(icon, LocalColors.current.accent)
     Words(name, Modifier.weight(1f))
     Words(value, color = LocalColors.current.muted)

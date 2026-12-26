@@ -19,7 +19,6 @@
     <string name="close_note">إغلاق الملاحظة</string>
     <string name="pick_note">اختر ملاحظة لتقرأها هنا</string>
     <string name="font_and_size">الخط وحجم النص</string>
-    <string name="kept_here">ملاحظات هذه النسخة محفوظة على هذا الحاسوب فقط، ولا تصل إلى هاتفك بعد. المزامنة تأتي في المرحلة القادمة.</string>
     <string name="data_folder">مجلد الملاحظات على الحاسوب</string>
     <string name="picture_name">صورة %1$s</string>
     <string name="sample_title">جرّب نوتاتي من هنا</string>
@@ -31,4 +30,32 @@
     <string name="back_here">إعادتها إلى هنا</string>
     <string name="resize_side">عرض عمود المجلدات</string>
     <string name="resize_list">عرض عمود الملاحظات</string>
+    <string name="sync_what">تُحفظ ملاحظاتك ومرفقاتها في مجلد خاص بنوتاتي في OneDrive، فتجد ملاحظات هاتفك هنا وملاحظات الحاسوب على هاتفك. ولا يصل التطبيق إلى بقية ملفاتك هناك.</string>
+    <string name="sign_in_how">تُفتح صفحة Microsoft في المتصفح. بعد تسجيل الدخول يسألك المتصفح عن فتح Notati، فاضغط «فتح». استعمل الحساب نفسه الذي في هاتفك.</string>
+    <string name="sign_in_refused">تعذر تسجيل الدخول. حاول مرة أخرى.\nالتفاصيل: %1$s</string>
+    <string name="no_browser">تعذر فتح المتصفح</string>
+    <string name="sync_expired">انتهت صلاحية الدخول. سجّل الدخول من جديد لتستمر المزامنة، وملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="sign_out_what">تتوقف المزامنة، وتبقى ملاحظاتك على الحاسوب وفي OneDrive.</string>
+    <string name="trouble_busy">خدمة OneDrive مشغولة الآن. ستُعاد المحاولة تلقائيًا، وملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="trouble_full">امتلأت مساحة OneDrive. احذف منها ما لا تحتاجه ثم زامن من جديد. ملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="trouble_not_allowed">لم يسمح OneDrive بالوصول. سجّل الخروج ثم الدخول من جديد. ملاحظاتك محفوظة على الحاسوب.</string>
+    <string name="trouble_phone_full">امتلأ قرص الحاسوب. وفّر مساحة ثم زامن من جديد.</string>
+    <string name="refused_what">بقيت هذه الملفات على الحاسوب ولم تُرفع. تأكد من المساحة في OneDrive، أو أرفق الملف باسم آخر:</string>
+    <string name="other_account_what">ملفات في الحساب السابق وليست على هذا الحاسوب: %1$s. لن تُفتح من الحساب الجديد.\n\nللاحتفاظ بها، اضغط إلغاء ثم ادخل بالحساب السابق وافتحها.</string>
+    <string name="attachments_size">المرفقات على الحاسوب</string>
+    <string name="large_files">الملفات التي تزيد على 10 م.ب تبقى في OneDrive، وتُنزّل إلى الحاسوب عند فتحها أول مرة.</string>
+    <string name="show_more">عرض المزيد</string>
+
+    <string name="attach_file">إرفاق ملف</string>
+    <string name="attach_files">إرفاق ملفات</string>
+    <string name="add_file_failed">تعذرت إضافة بعض الملفات</string>
+    <string name="drop_here">أفلت الملفات هنا لإضافتها إلى الملاحظة</string>
+    <string name="open_picture">فتح الصورة</string>
+    <string name="save_as">حفظ باسم…</string>
+    <string name="file_saved">حُفظ الملف: %1$s</string>
+    <string name="file_not_saved">تعذر حفظ الملف</string>
+    <string name="file_failed">تعذر فتح الملف</string>
+    <string name="file_missing">ملف هذا المرفق غير موجود على الحاسوب</string>
+    <string name="no_app">لم يُفتح الملف. قد لا يوجد برنامج يفتحه على الحاسوب.</string>
+    <string name="file_updated">حُفظ تعديلك على %1$s في الملاحظة</string>
 </resources>

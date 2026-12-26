@@ -9,26 +9,35 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import io.github.mabdulwahed.notati.data.Store
+import io.github.mabdulwahed.notati.sync.Account
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.io.File
 import javax.swing.SwingUtilities
+
+private var looked = System.nanoTime()
 
 /** Not in the program's own folder, %LOCALAPPDATA%\Notati, which is emptied when it is removed. */
 private fun dataFolder() = File(System.getProperty("notati.folder") ?: System.getenv("LOCALAPPDATA")?.let { "$it\\Notati Data" } ?: (System.getProperty("user.home") + "/.notati"))
 
-/** Windows' own window for choosing files. */
-private fun choosePictures(window: Frame, title: String): List<File> = FileDialog(window, title, FileDialog.LOAD).run {
-    isMultipleMode = true
-    file = "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp"
-    isVisible = true
-    files.toList()
+/** Windows' own windows for choosing files. */
+private fun pickerOf(window: Frame, words: () -> Tongue): Picker {
+    fun choose(title: String, only: String?) = FileDialog(window, title, FileDialog.LOAD).run { isMultipleMode = true; file = only; isVisible = true; files.toList() }
+    return Picker(
+        { choose(words().say("add_picture"), "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp") }, { choose(words().say("attach_files"), null) },
+        { name -> FileDialog(window, words().say("save_as"), FileDialog.SAVE).run { file = name; isVisible = true; files.firstOrNull() } },
+    )
 }
 
 /** As the window was, if it still fits a screen, or in the middle and whole on a small one too, above the taskbar. */
@@ -62,45 +71,71 @@ private fun NoteWindow(desk: Desk, icon: Painter) {
         LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(460, 360) }
         LaunchedEffect(desk.front) { if (desk.front > 0) window.raise() }
         LaunchedEffect(dark) { colorBar(window.windowHandle, dark, (if (dark) Dark else Light).side.toArgb()) }
-        NoteShell(desk) { choosePictures(window, desk.words.say("add_picture")) }
+        remember { desk.picker = pickerOf(window) { desk.words }; true }
+        NoteShell(desk)
     }
 }
 
-fun main() {
+fun main(args: Array<String>) {
     val folder = dataFolder().apply { mkdirs() }
     val only = OnlyOne(folder)
-    if (!only.first) return only.showOther()
+    val link = args.firstOrNull { it.startsWith(Account.RETURN) }
+    if (!only.first) return only.showOther(link)
+    trustAsWindows()
 
     val prefs = Prefs(File(folder, "prefs.json"))
     val shelf = NotesFile(File(folder, "notes.db"))
+    val marks = MarksFile(File(folder, "marks.db"))
     val store = Store(shelf, folder, prefs.deviceId) { SwingUtilities.invokeLater(it) }
     store.load { listOf(sampleNote(Tongue.of(prefs.english).say("sample_title"), prefs.deviceId)) }
 
     application(exitProcessOnExit = true) {
         val scope = rememberCoroutineScope()
-        val desk = remember { Desk(store, prefs, SystemClip, scope) }
+        val desk = remember {
+            lateinit var desk: Desk
+            val sync = syncerOf(folder, store, marks, scope, { desk.saveNote(it) }) { desk.words.say("conflict_copy", it).trim() }
+            Desk(store, prefs, SystemClip, scope, sync = sync).also { desk = it }
+        }
+        val sync = desk.sync!!
+        fun returned(link: String) { if (sync.returned(link)) desk.section = Part.ACCOUNT }
+        LaunchedEffect(Unit) { launch { desk.lent.watch(desk) }; store.awaitLoaded(); link?.let(::returned); keepSyncing(sync) }
+        /** Closed by the person, but with something that is still on its way to OneDrive. */
+        var ending by remember { mutableStateOf<Job?>(null) }
         val icon = remember { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(Desk::class.java.getResourceAsStream("/notati.png")!!.use { it.readBytes() }).toComposeImageBitmap()) }
         val state = remember { placeOf(prefs.window) }
         var warned by remember { mutableStateOf(false) }
 
         fun leave() {
+            if (ending != null) return
             desk.closeAll()
             val saved = runCatching { runBlocking { withTimeout(15_000) { store.secure() } } }.isSuccess
             if (!saved && !warned) { warned = true; store.failed = true; return } // the disk may be full: it is said once, and the next time it closes
-            if (saved) runCatching { runBlocking { withTimeout(5_000) { store.write(report = false) { shelf.close() }.await() } } } // all of it is in the one file then
             val max = state.placement != WindowPlacement.Floating
             // One that fills the screen keeps the place it had before.
             val place = if (max && prefs.window.size >= 4) prefs.window.take(4) else listOf(state.position.x, state.position.y, state.size.width, state.size.height).map { "${it.value.toInt()}" }
             prefs.window = place + if (max) listOf("max") else emptyList()
-            exitApplication()
+            ending = scope.launch {
+                desk.lent.look(desk, now = true)
+                withTimeoutOrNull(60_000) { sync.finish() } // the rest follows when it is opened again
+                runCatching { withTimeoutOrNull(5_000) { store.write(report = false) { shelf.close() }.await() } } // all of it is in the one file then
+                exitApplication()
+            }
         }
+        /** Opened again meanwhile. */
+        fun back() { if (ending != null) { ending?.cancel(); ending = null; desk.start() } }
 
-        Window(::leave, state, title = desk.words.say("app_title"), icon = icon, onPreviewKeyEvent = desk::onKey) {
+        Window(::leave, state, visible = ending == null, title = desk.words.say("app_title"), icon = icon, onPreviewKeyEvent = desk::onKey) {
             val dark = isDark(prefs)
-            LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(900, 560); only.onShow { SwingUtilities.invokeLater(window::raise) } }
+            LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(900, 560); only.onShow { left -> SwingUtilities.invokeLater { back(); returned(left); window.raise() } } }
+            DisposableEffect(Unit) {
+                // What was written on the phone a moment ago is here when one comes back to the window.
+                val look = object : WindowAdapter() { override fun windowActivated(e: WindowEvent) { if (System.nanoTime() - looked > 30_000_000_000) { looked = System.nanoTime(); sync.sync() } } }
+                window.addWindowListener(look); onDispose { window.removeWindowListener(look) }
+            }
+            remember { desk.picker = pickerOf(window) { desk.words }; true }
             LaunchedEffect(desk.front) { if (desk.front > 0) window.raise() }
             LaunchedEffect(dark) { colorBar(window.windowHandle, dark, (if (dark) Dark else Light).side.toArgb()) }
-            Shell(desk, folder, { choosePictures(window, desk.words.say("add_picture")) }) { runCatching { Desktop.getDesktop().open(folder) } }
+            Shell(desk, folder) { runCatching { Desktop.getDesktop().open(folder) } }
         }
         for (one in desk.windows) key(one) { NoteWindow(one, icon) }
     }

@@ -15,8 +15,9 @@ interface Clip {
     fun put(text: String, html: String)
     fun text(): String?
     fun html(): String?
-    /** The pictures on it: one that was copied, as PNG, or the picture files that were. */
+    /** A picture that was copied from a page or a program, as PNG. */
     fun pictures(): List<Picture>
+    fun files(): List<File>
 }
 
 object SystemClip : Clip {
@@ -34,13 +35,11 @@ object SystemClip : Clip {
     override fun text() = patiently { if (board.isDataFlavorAvailable(DataFlavor.stringFlavor)) board.getData(DataFlavor.stringFlavor) as String else null }
     override fun html() = patiently { listOf(PART, HTML).firstOrNull(board::isDataFlavorAvailable)?.let { board.getData(it) as String } }
 
-    override fun pictures(): List<Picture> = patiently {
-        when {
-            board.isDataFlavorAvailable(DataFlavor.javaFileListFlavor) -> (board.getData(DataFlavor.javaFileListFlavor) as List<*>).mapNotNull { (it as? File)?.let(::pictureIn) }
-            board.isDataFlavorAvailable(DataFlavor.imageFlavor) -> listOf(Picture(null, "image/png", png(board.getData(DataFlavor.imageFlavor) as java.awt.Image)))
-            else -> emptyList()
-        }
-    }.orEmpty()
+    override fun pictures() = patiently { board.getContents(null)?.let(::pictureOf) }.let(::listOfNotNull)
+    override fun files() = patiently { board.getContents(null)?.let(::filesOf) }.orEmpty()
+
+    fun filesOf(what: Transferable): List<File> = if (what.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) (what.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<File>() else emptyList()
+    fun pictureOf(what: Transferable): Picture? = if (what.isDataFlavorSupported(DataFlavor.imageFlavor)) Picture(null, "image/png", png(what.getTransferData(DataFlavor.imageFlavor) as java.awt.Image)) else null
 
     private fun png(image: java.awt.Image): ByteArray {
         val flat = image as? BufferedImage ?: BufferedImage(image.getWidth(null), image.getHeight(null), BufferedImage.TYPE_INT_ARGB).also { it.createGraphics().apply { drawImage(image, 0, 0, null); dispose() } }
@@ -57,8 +56,12 @@ object SystemClip : Clip {
 /** One without a name was not in a file. */
 class Picture(val name: String?, val mime: String, val bytes: ByteArray)
 
-/** A file if it is a picture that can be shown. */
+private const val LARGEST_PICTURE = 60L * 1024 * 1024
+private fun starts(file: File) = file.inputStream().use { it.readNBytes(12) }.toString(Charsets.ISO_8859_1).let { s -> listOf("\u0089PNG", "\u00ff\u00d8\u00ff", "GIF8", "BM").any(s::startsWith) || s.startsWith("RIFF") && s.endsWith("WEBP") }
+
+/** A file if it is a picture that can be shown. Only its first bytes are read of any other, which can be large. */
 fun pictureIn(file: File): Picture? = runCatching {
+    if (!starts(file) || file.length() > LARGEST_PICTURE) return null
     val bytes = file.readBytes()
     val kind = Codec.makeFromData(Data.makeFromBytes(bytes)).use { it.encodedImageFormat }
     Picture(file.name, "image/${kind.name.lowercase()}", bytes)

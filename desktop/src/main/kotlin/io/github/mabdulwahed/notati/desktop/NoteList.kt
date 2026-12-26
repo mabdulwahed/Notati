@@ -23,6 +23,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
@@ -220,12 +222,15 @@ private fun NoteCard(desk: Desk, note: Note, small: Boolean, words: List<String>
     val name = contents.title.ifEmpty { note.attachments.firstOrNull()?.name ?: t("untitled") }
     val on = if (desk.chosen.isEmpty()) note.id == desk.shown else note.id in desk.chosen
     val pictures = note.attachments.filter { it.isPicture }
+    val filesName = t("files")
     val shape = RoundedCornerShape(16.dp)
     fun marks(text: String) = findRanges(text, words)
     val text: @Composable (Modifier) -> Unit = { m ->
         Column(m.padding(15.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Words(name, Modifier.weight(1f), size = 16, weight = FontWeight.SemiBold, lines = if (small) 2 else 1, own = true, marks = marks(name))
+                val files = note.attachments.size - pictures.size
+                if (files > 0) Row(Modifier.padding(start = 8.dp).semantics { contentDescription = "$filesName: $files" }, Arrangement.spacedBy(3.dp), Alignment.CenterVertically) { Words("$files", color = c.muted, size = 13); Glyph("paperclip", c.muted, 14.dp) }
                 if (note.pinned) Glyph("pin_filled", c.accent, 14.dp)
             }
             val date = LocalTongue.current.date(note.updatedAt, true)

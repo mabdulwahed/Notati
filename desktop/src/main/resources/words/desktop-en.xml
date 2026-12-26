@@ -18,7 +18,6 @@
     <string name="close_note">Close the note</string>
     <string name="pick_note">Choose a note to read it here</string>
     <string name="font_and_size">Font and text size</string>
-    <string name="kept_here">The notes of this version are kept on this computer only and do not reach your phone yet. Sync comes in the next stage.</string>
     <string name="data_folder">Folder of the notes on this computer</string>
     <string name="picture_name">Picture %1$s</string>
     <string name="sample_title">Try Notati from here</string>
@@ -30,4 +29,32 @@
     <string name="back_here">Bring it back here</string>
     <string name="resize_side">Width of the folders column</string>
     <string name="resize_list">Width of the notes column</string>
+    <string name="sync_what">Your notes and their files are kept in Notati’s own folder in OneDrive, so the notes of your phone are here and those of the computer on your phone. The app can’t reach your other files there.</string>
+    <string name="sign_in_how">Microsoft’s page opens in the browser. Once you have signed in, the browser asks to open Notati: press “Open”. Use the same account as on your phone.</string>
+    <string name="sign_in_refused">Could not sign in. Try again.\nDetails: %1$s</string>
+    <string name="no_browser">The browser could not be opened</string>
+    <string name="sync_expired">Your sign-in has expired. Sign in again to go on syncing. Your notes are safe on the computer.</string>
+    <string name="sign_out_what">Syncing stops. Your notes stay on the computer and in OneDrive.</string>
+    <string name="trouble_busy">OneDrive is busy right now. The app will try again by itself, and your notes are safe on the computer.</string>
+    <string name="trouble_full">OneDrive is full. Delete what you don’t need there, then sync again. Your notes are safe on the computer.</string>
+    <string name="trouble_not_allowed">OneDrive did not allow access. Sign out, then sign in again. Your notes are safe on the computer.</string>
+    <string name="trouble_phone_full">The computer’s disk is full. Free some space, then sync again.</string>
+    <string name="refused_what">These files are still on the computer and were not uploaded. Check the space in OneDrive, or attach the file under another name:</string>
+    <string name="other_account_what">Files that are in the account you used before but not on this computer: %1$s. They won’t open from the new account.\n\nTo keep them, press Cancel, sign in to the account you used before, and open them.</string>
+    <string name="attachments_size">Attachments on the computer</string>
+    <string name="large_files">Files over 10 MB stay in OneDrive and are downloaded the first time you open them.</string>
+    <string name="show_more">Show more</string>
+
+    <string name="attach_file">Attach a file</string>
+    <string name="attach_files">Attach files</string>
+    <string name="add_file_failed">Some files could not be added</string>
+    <string name="drop_here">Drop files here to add them to the note</string>
+    <string name="open_picture">Open the picture</string>
+    <string name="save_as">Save as…</string>
+    <string name="file_saved">Saved: %1$s</string>
+    <string name="file_not_saved">The file could not be saved</string>
+    <string name="file_failed">The file could not be opened</string>
+    <string name="file_missing">The file of this attachment is not on the computer</string>
+    <string name="no_app">The file did not open. There may be no program for it on this computer.</string>
+    <string name="file_updated">Your changes to %1$s are in the note</string>
 </resources>

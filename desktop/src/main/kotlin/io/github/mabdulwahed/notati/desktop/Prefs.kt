@@ -9,9 +9,6 @@ import io.github.mabdulwahed.notati.data.newKey
 import io.github.mabdulwahed.notati.data.string
 import kotlinx.serialization.json.*
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.reflect.KProperty
@@ -37,12 +34,7 @@ class Prefs(private val file: File) {
     private val kept = LinkedHashMap<String, JsonElement>(runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrNull().orEmpty())
 
     private fun write() {
-        try {
-            file.parentFile.mkdirs()
-            val part = File(file.path + ".part")
-            part.writeText(JsonObject(kept).toString())
-            Files.move(part.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } catch (e: java.io.IOException) { Logger.getLogger("Prefs").log(Level.WARNING, "a choice was not saved", e) }
+        try { writeWhole(file, JsonObject(kept).toString().toByteArray()) } catch (e: java.io.IOException) { Logger.getLogger("Prefs").log(Level.WARNING, "a choice was not saved", e) }
     }
 
     /** A choice that is written as soon as it is made. */

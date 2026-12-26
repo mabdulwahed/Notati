@@ -172,7 +172,7 @@ class DeskTest : WindowTest() {
         startMany(); val id = find("موردو الأجهزة").id
         doubleClick("موردو الأجهزة"); assertEquals(1, desk.windows.size); val window = desk.windows.single()
         assertEquals(id, window.open!!.id); assertNull(desk.open); assertEquals(id, desk.away); picture("window-main")
-        val alone = ImageComposeScene(1200, 760, Density(1f)) { NoteShell(window) }
+        val alone = ImageComposeScene(1200, 760, Density(1f), here) { NoteShell(window) }
         repeat(4) { time += 20; alone.render(time * 1_000_000) }; File("build/screens/window-note.png").writeBytes(alone.render(time * 1_000_000).encodeToData()!!.bytes); alone.close()
         // What is written there is kept, also when the note is changed from the list at that moment.
         window.open!!.editing.let { it.select(it.doc.text.length); it.type(" جديد") }

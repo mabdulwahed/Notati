@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.sync.Syncer
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ abstract class WindowTest {
         var text: String? = null; var html: String? = null; var pictures = emptyList<Picture>()
         override fun put(text: String, html: String) { this.text = text; this.html = html }
         override fun text() = text; override fun html() = html; override fun pictures() = pictures
+        var files = emptyList<java.io.File>(); override fun files() = files
     }
     protected val clip = Board()
     protected var scene: ImageComposeScene? = null
@@ -40,6 +42,9 @@ abstract class WindowTest {
     protected lateinit var shelf: NotesFile
     protected val store get() = desk.store
     private val main = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
+    /** The window's thread is that of the test, as Compose is not made for two at once. */
+    protected val here = object : kotlinx.coroutines.CoroutineDispatcher() { override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { main += { block.run() } } }
+    protected var syncer: ((Store) -> Syncer)? = null
     protected var time = 0L
 
     /** Opens the app on what is in the folder. The first time that is `notes`. */
@@ -47,16 +52,18 @@ abstract class WindowTest {
         val chosen = Prefs(File(folder.root, "prefs.json")).also { if (it.dark == null) it.dark = false }.also(prefs)
         shelf = NotesFile(File(folder.root, "notes.db"))
         val store = Store(shelf, folder.root, chosen.deviceId) { main += it }
-        desk = Desk(store, chosen, clip, CoroutineScope(Dispatchers.Unconfined))
+        desk = Desk(store, chosen, clip, CoroutineScope(here), sync = syncer?.invoke(store))
         runBlocking { store.load { notes }.await() }
         while (true) main.poll()?.invoke() ?: break
         store.saveFolders(folders); labels.forEach(store::save)
-        scene = ImageComposeScene(width, height, Density(1f)) { Shell(desk, folder.root) }
+        scene = ImageComposeScene(width, height, Density(1f), here) { Shell(desk, folder.root) }
         settle()
     }
     protected fun saved() { runBlocking { store.secure() } }
     @After fun close() { scene?.close(); scene = null; if (::shelf.isInitialized) { runBlocking { runCatching { store.written() } }; shelf.close() } }
-    protected fun settle() = repeat(6) { while (true) main.poll()?.invoke() ?: break; time += 20; scene!!.render(time * 1_000_000) }
+    protected fun settle() = repeat(6) { while (true) main.poll()?.invoke() ?: break; time += 20; scene!!.render(time * 1_000_000).close() }
+    /** Goes on until something of other threads has come. */
+    protected fun until(what: String, done: () -> Boolean) { val end = System.nanoTime() + 10_000_000_000; while (!done()) { check(System.nanoTime() < end) { "waited for: $what" }; Thread.sleep(30); settle() }; settle() }
     protected fun picture(name: String) { settle(); Thread.sleep(60); settle(); File("build/screens").apply { mkdirs() }.resolve("$name.png").writeBytes(scene!!.render(time * 1_000_000).encodeToData()!!.bytes) }
 
     protected val source = object : Component() {}

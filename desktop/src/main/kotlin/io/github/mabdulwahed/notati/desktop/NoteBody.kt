@@ -55,12 +55,14 @@ class BodyActions(
     val onMenu: (IntOffset, Mark?) -> Unit,
     /** The cursor goes up from the first row. */
     val onLeaveTop: () -> Unit,
+    /** Two clicks on a picture. */
+    val onOpenPicture: (String) -> Unit,
 )
 
 /** The text of a note, to be written in. It takes the whole width, so that a press beside a line reaches the line. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewport: Int, actions: BodyActions, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
+fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewport: Int, fills: Boolean, actions: BodyActions, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
     val colors = LocalColors.current
     val density = LocalDensity.current
     val letters = LocalLetters.current
@@ -95,7 +97,7 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
     }
 
     var over by remember { mutableStateOf(PointerIcon.Text) }
-    val height = with(density) { maxOf(page.height, viewport - top).toDp() }
+    val height = with(density) { maxOf(page.height, if (fills) viewport - top else 0f).toDp() }
     Canvas(
         Modifier.fillMaxWidth().height(height)
             .semantics { contentDescription = name }
@@ -134,7 +136,7 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
                                     when {
                                         spot is Spot.Check -> { clicks = 0; editing.changeInPlace { it.toggleTask(spot.line) } }
                                         spot is Spot.Fold -> { clicks = 0; editing.changeInPlace { d -> d.setSectionOpen(spot.line, !d.sectionOf(spot.line)!!.open) } }
-                                        spot is Spot.Atom -> editing.selectAtom(spot.line)
+                                        spot is Spot.Atom -> { editing.selectAtom(spot.line); if (clicks == 2) editing.doc.lines[spot.line].attachment?.let { clicks = 0; act.onOpenPicture(it) } }
                                         spot is Spot.Letters && spot.link != null && event.keyboardModifiers.isCtrlPressed -> { clicks = 0; act.onOpenLink(spot.link.href!!) }
                                         spot is Spot.Letters -> {
                                             if (event.keyboardModifiers.isShiftPressed) { editing.moveTo(spot.at, true); origin = editing.anchor..editing.anchor }
