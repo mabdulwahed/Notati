@@ -143,9 +143,14 @@ Expect 'paste of a picture' 'data-attachment='
 Shot '3-pasted'
 
 # The mouse: a double click takes a word of the note, and the right button opens the menu. In Arabic the note is on the left.
-function Click($right, $down, [switch]$menu, [int]$times = 1) {
+function Click($right, $down, [switch]$menu, [int]$times = 1, [int]$pull = 0) {
   $box = New-Object Win+Box; [void][Win]::GetWindowRect($app.MainWindowHandle, [ref]$box)
   [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($box.Right - ($box.Right - $box.Left) * $right)), ([int]($box.Top + $down)); Start-Sleep -Milliseconds 300
+  if ($pull) {
+    [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    foreach ($i in 1..6) { $p = [System.Windows.Forms.Cursor]::Position; $p.X -= $pull / 6; [System.Windows.Forms.Cursor]::Position = $p; Start-Sleep -Milliseconds 60 }
+    [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1; return
+  }
   foreach ($i in 1..$times) { [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
   if ($menu) { [Win]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero) }
   Start-Sleep 1
@@ -159,6 +164,18 @@ Shot '4-text-menu'
 Click 0.3 200 -menu
 Shot '5-note-menu'
 [Win]::Press($ESC)
+
+# The line between the list and the note is pulled, and two clicks give a note its own window, which has the keys.
+Click 0.495 400 -pull 60
+Shot '5-pulled'
+if ((Get-Content -Raw "$data\prefs.json") -match '"listWidth":\d\d') { Write-Host 'ok     a column pulled with the mouse' } else { Write-Host 'WRONG  the column is as it was'; $script:wrong += 'pulling a column' }
+Click 0.3 200 -times 2; Start-Sleep 2
+Shot '5-window'
+[Win]::Press($CTRL, $END); [Win]::Letters(' نافذة')
+Expect 'writing in the window of a note' 'نافذة'
+[Win]::Press($CTRL, [byte][char]'W'); Start-Sleep 1
+Shot '5-window-closed'
+
 [Win]::Press($CTRL, [byte][char]'F'); Start-Sleep 1; [Win]::Letters('ملصق'); Start-Sleep 1
 Shot '6-search'
 [Win]::Press($ENTER); Start-Sleep 1; [Win]::Press($DEL)
