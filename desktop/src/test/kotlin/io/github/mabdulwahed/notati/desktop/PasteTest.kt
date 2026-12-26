@@ -57,7 +57,7 @@ class PasteTest {
     }
 
     @Test fun `a copied part of a note is pasted as it was`() {
-        val doc = Trial.sample()
+        val doc = parseHtml(SAMPLE)
         val again = readPasted(doc.piece(0, doc.text.length).write().html)
         assertEquals(doc.short(), again.short())
         assertEquals("<p>ملاحظة</p>", doc.piece(4, 10).short())

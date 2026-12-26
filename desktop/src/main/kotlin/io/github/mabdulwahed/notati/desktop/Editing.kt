@@ -28,6 +28,9 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
     var moves by mutableIntStateOf(0)
         private set
 
+    /** A note in the trash is only read. */
+    var readOnly = false
+
     private class Snapshot(val doc: Doc, val anchor: Int, val cursor: Int)
     private enum class Run { TYPING, DELETING }
     private val undo = ArrayDeque<Snapshot>()
@@ -125,12 +128,14 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
     // ---- Editing ----
 
     private fun remember() {
+        if (readOnly) return
         undo.addLast(Snapshot(doc, anchor, cursor))
         while (undo.size > 200) undo.removeFirst()
         redo.clear(); steps++
     }
 
     private fun show(to: Edited) {
+        if (readOnly) return
         doc = to.doc
         anchor = to.start.coerceIn(0, doc.text.length); cursor = to.end.coerceIn(0, doc.text.length)
         moves++
@@ -149,7 +154,7 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
     /** An edit that leaves the cursor where it is and does not bring it into view, as when a task is ticked. */
     fun changeInPlace(change: (Doc) -> Doc) {
         val new = change(doc)
-        if (new == doc) return
+        if (new == doc || readOnly) return
         remember(); composing = null; run = null
         doc = new
         anchor = allowed(anchor); cursor = allowed(cursor)

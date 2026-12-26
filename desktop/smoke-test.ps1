@@ -38,7 +38,14 @@ public static class Win {
 [void][Win]::SetProcessDPIAware()
 $out = Join-Path (Get-Location) 'smoke-test'
 New-Item -ItemType Directory -Force $out | Out-Null
-$note = "$env:LOCALAPPDATA\Notati Data\trial\note.html"
+$data = "$env:LOCALAPPDATA\Notati Data"
+# The notes as they are on the disk, each as the text of its JSON.
+@'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1] + "/notes.db")
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(row[0] for row in db.execute("SELECT json FROM notes ORDER BY id")))
+'@ | Set-Content -Encoding utf8 "$env:TEMP\notes.py"
+function Read-Notes { python "$env:TEMP\notes.py" $data "$env:TEMP\notes.txt"; Get-Content -Raw -Encoding utf8 "$env:TEMP\notes.txt" }
 $script:wrong = @()
 
 function Shot($name) {
@@ -54,7 +61,7 @@ function Shot($name) {
 }
 function Expect($what, $text) {
   Start-Sleep -Milliseconds 1500
-  $has = Get-Content -Raw -Encoding utf8 $note
+  $has = Read-Notes
   if ($has.Contains($text)) { Write-Host "ok     $what" } else { Write-Host "WRONG  $what : no '$text' in`n$has"; $script:wrong += $what }
 }
 function Open-App {
@@ -66,7 +73,7 @@ function Open-App {
   }
   Shot 'not-open'; throw 'The window did not open.'
 }
-$CTRL = 0x11; $SHIFT = 0x10; $ENTER = 0x0D; $END = 0x23; $HOMEKEY = 0x24; $LEFT = 0x25; $BACK = 0x08
+$CTRL = 0x11; $SHIFT = 0x10; $ENTER = 0x0D; $END = 0x23; $HOMEKEY = 0x24; $LEFT = 0x25; $ESC = 0x1B; $DEL = 0x2E
 
 $setup = Get-Item desktop/build/compose/binaries/main/exe/*.exe | Select-Object -First 1
 $done = Start-Process $setup -ArgumentList '/quiet', '/norestart' -Wait -PassThru
@@ -82,7 +89,10 @@ Shot '1-open'
 $arabic = [Win]::LoadKeyboardLayout('00000401', 1)
 [void][Win]::PostMessage($app.MainWindowHandle, 0x50, [IntPtr]::Zero, $arabic)
 Start-Sleep 1
-[Win]::Press($CTRL, $END)
+[Win]::Press($CTRL, [byte][char]'N'); Start-Sleep 1
+foreach ($c in 'LVPFH'.ToCharArray()) { [Win]::Press([byte]$c) }
+Expect 'a new note, named with the Arabic keyboard' '"title":"مرحبا"'
+[Win]::Press($ENTER)
 foreach ($c in 'LVPFH'.ToCharArray()) { [Win]::Press([byte]$c) }   # مرحبا
 [Win]::Press(0x20); [Win]::Press([byte][char]'B')                  # لا
 Expect 'Arabic keys' 'مرحبا لا'
@@ -117,10 +127,10 @@ $head = "Version:1.0`r`nStartHTML:{0:D8}`r`nEndHTML:{1:D8}`r`nStartFragment:{2:D
 $count = { param($t) [Text.Encoding]::UTF8.GetByteCount($t) }
 $h = & $count ($head -f 0, 0, 0, 0); $a = $h + (& $count $opening); $b = $a + (& $count $part); $e = $b + (& $count $closing)
 $html = ($head -f $h, $e, $a, $b) + $opening + $part + $closing
-$data = New-Object System.Windows.Forms.DataObject
-$data.SetData('HTML Format', (New-Object IO.MemoryStream (, [Text.Encoding]::UTF8.GetBytes($html))))
-$data.SetText('من Word وتحته خط')
-[System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
+$copy = New-Object System.Windows.Forms.DataObject
+$copy.SetData('HTML Format', (New-Object IO.MemoryStream (, [Text.Encoding]::UTF8.GetBytes($html))))
+$copy.SetText('من Word وتحته خط')
+[System.Windows.Forms.Clipboard]::SetDataObject($copy, $true)
 [Win]::Press($CTRL, $END); [Win]::Press($ENTER); [Win]::Press($CTRL, [byte][char]'V')
 Expect 'paste with styles' 'من <strong>Word</strong> و<u>تحته خط</u>'
 Expect 'paste of a list' 'بند ملصق'
@@ -132,22 +142,44 @@ $g = [System.Drawing.Graphics]::FromImage($picture); $g.Clear([System.Drawing.Co
 Expect 'paste of a picture' 'data-attachment='
 Shot '3-pasted'
 
-# The mouse: a double click takes a word, and the right button opens the menu.
-$box = New-Object Win+Box; [void][Win]::GetWindowRect($app.MainWindowHandle, [ref]$box)
+# The mouse: a double click takes a word of the note, and the right button opens the menu. In Arabic the note is on the left.
+function Click($right, $down, [switch]$menu, [int]$times = 1) {
+  $box = New-Object Win+Box; [void][Win]::GetWindowRect($app.MainWindowHandle, [ref]$box)
+  [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($box.Right - ($box.Right - $box.Left) * $right)), ([int]($box.Top + $down)); Start-Sleep -Milliseconds 300
+  foreach ($i in 1..$times) { [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
+  if ($menu) { [Win]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero) }
+  Start-Sleep 1
+}
 [Win]::Press($CTRL, $HOMEKEY); Start-Sleep 1
-$at = New-Object System.Drawing.Point ([int](($box.Left + $box.Right) / 2)), ([int](($box.Top + $box.Bottom) / 2))
-[System.Windows.Forms.Cursor]::Position = $at; Start-Sleep -Milliseconds 300
-foreach ($i in 1, 2) { [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
-[Win]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1
-Shot '4-menu'
+Click 0.6 270 -menu -times 2
+Shot '4-text-menu'
+[Win]::Press($ESC)
 
-# Closed with its button and opened again.
-$before = Get-Content -Raw -Encoding utf8 $note
-[void]$app.CloseMainWindow(); Start-Sleep 3
-if (Get-Process Notati -ErrorAction SilentlyContinue) { $script:wrong += 'closing' }
+# The right button on a note of the list, a search, and Delete.
+Click 0.3 200 -menu
+Shot '5-note-menu'
+[Win]::Press($ESC)
+[Win]::Press($CTRL, [byte][char]'F'); Start-Sleep 1; [Win]::Letters('ملصق'); Start-Sleep 1
+Shot '6-search'
+[Win]::Press($ENTER); Start-Sleep 1; [Win]::Press($DEL)
+Expect 'Delete puts a note in the trash' '"trashed":true'
+Shot '7-deleted'
+
+# A second Notati brings the first to the front, and does not open beside it.
+$count = @(Get-Process Notati).Count
+Start-Process $exe; Start-Sleep 6
+if (@(Get-Process Notati).Count -ne $count) { Write-Host 'WRONG  a second one opened'; $script:wrong += 'a second one' } else { Write-Host 'ok     only one opens' }
+
+# Closed with its button and opened again, dark.
+$before = Read-Notes
+[void]$app.CloseMainWindow(); Start-Sleep 4
+if (Get-Process Notati -ErrorAction SilentlyContinue) { Write-Host 'WRONG  it did not close'; $script:wrong += 'closing' }
+$prefs = Get-Content -Raw -Encoding utf8 "$data\prefs.json" | ConvertFrom-Json
+$prefs | Add-Member -Force dark $true
+[IO.File]::WriteAllText("$data\prefs.json", ($prefs | ConvertTo-Json))
 $app = Open-App
-Shot '5-again'
-if ((Get-Content -Raw -Encoding utf8 $note) -ne $before) { $script:wrong += 'the note after opening again' }
+Shot '8-again-dark'
+if ((Read-Notes) -ne $before) { Write-Host 'WRONG  the notes are not as they were'; $script:wrong += 'the notes after opening again' }
 [void]$app.CloseMainWindow()
 
 if ($script:wrong) { throw "Wrong: $($script:wrong -join ', ')" }

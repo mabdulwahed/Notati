@@ -1,0 +1,100 @@
+package io.github.mabdulwahed.notati.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.mabdulwahed.notati.data.Note
+import io.github.mabdulwahed.notati.data.byName
+import io.github.mabdulwahed.notati.data.newKey
+import io.github.mabdulwahed.notati.data.string
+import kotlinx.serialization.json.*
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.logging.Level
+import java.util.logging.Logger
+import kotlin.reflect.KProperty
+
+enum class Sort(val label: String, val order: Comparator<Note>) {
+    UPDATED("sort_updated", compareByDescending { it.updatedAt }),
+    NEWEST("sort_newest", compareByDescending { it.createdAt }),
+    OLDEST("sort_oldest", compareBy { it.createdAt }),
+    TITLE("sort_title", compareBy(byName) { it.title.ifBlank { it.text } }),
+}
+
+/** What the app shows when it opens. */
+enum class Start(val icon: String, val label: String) { ALL("notebook_text", "all_notes"), LAST("history", "start_last") }
+
+/** How text looks: in Windows' font or in Inter with IBM Plex Sans Arabic, and the size of each language in percent. */
+data class TextLook(val paired: Boolean = true, val arabic: Int = 100, val english: Int = 100) {
+    fun size(rtl: Boolean) = if (rtl) arabic else english
+    companion object { val SIZES = 80..160 }
+}
+
+/** What is chosen on this computer alone, in a file beside the notes. */
+class Prefs(private val file: File) {
+    private val kept = LinkedHashMap<String, JsonElement>(runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrNull().orEmpty())
+
+    private fun write() {
+        try {
+            file.parentFile.mkdirs()
+            val part = File(file.path + ".part")
+            part.writeText(JsonObject(kept).toString())
+            Files.move(part.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (e: java.io.IOException) { Logger.getLogger("Prefs").log(Level.WARNING, "a choice was not saved", e) }
+    }
+
+    /** A choice that is written as soon as it is made. */
+    private inner class Kept<T>(private val key: String, private val to: (T) -> JsonElement, from: (JsonElement?) -> T) {
+        private var value by mutableStateOf(runCatching { from(kept[key]) }.getOrElse { from(null) })
+        operator fun getValue(owner: Any?, property: KProperty<*>) = value
+        operator fun setValue(owner: Any?, property: KProperty<*>, now: T) { if (now == value) return; value = now; kept[key] = to(now); write() }
+    }
+    private fun flag(key: String, usual: Boolean) = Kept(key, { JsonPrimitive(it) }) { it?.jsonPrimitive?.boolean ?: usual }
+    private fun number(key: String, usual: Int) = Kept(key, { JsonPrimitive(it) }) { it?.jsonPrimitive?.int ?: usual }
+    private fun word(key: String) = Kept<String?>(key, { JsonPrimitive(it) }) { it?.jsonPrimitive?.contentOrNull }
+    private fun words(key: String) = Kept(key, { list -> JsonArray(list.map(::JsonPrimitive)) }) { all -> all?.jsonArray.orEmpty().map { it.jsonPrimitive.content } }
+
+    val deviceId: String = JsonObject(kept).string("deviceId") ?: newKey().also { kept["deviceId"] = JsonPrimitive(it); write() }
+
+    /** Null follows Windows. */
+    var dark: Boolean? by Kept("dark", { JsonPrimitive(it) }) { it?.jsonPrimitive?.booleanOrNull }
+    /** Arabic until English is chosen, also on a computer in English. */
+    var english by flag("english", false)
+    private var paired by flag("pairedFont", true)
+    private var arabicSize by number("arabicSize", 100)
+    private var englishSize by number("englishSize", 100)
+    var text: TextLook
+        get() = TextLook(paired, arabicSize, englishSize)
+        set(to) { paired = to.paired; arabicSize = to.arabic; englishSize = to.english }
+
+    private var sortName by word("sort")
+    var sort: Sort
+        get() = Sort.entries.find { it.name == sortName } ?: Sort.UPDATED
+        set(to) { sortName = to.name }
+    private var startName by word("start")
+    var start: Start
+        get() = Start.entries.find { it.name == startName } ?: Start.ALL
+        set(to) { startName = to.name }
+    var openedNote by word("openedNote")
+
+    /** Folded folders. */
+    var folded by words("folded")
+    /** The places shown as a grid. */
+    var grids by words("grids")
+    /** Labels in the order they were last put on a note, for suggesting them. */
+    var recentLabels by words("recentLabels")
+    fun usedLabel(id: String) { recentLabels = (listOf(id) + (recentLabels - id)).take(20) }
+
+    /** The inbox is no folder of its own, so what it is called and its icon are kept here. Null is as the app has them. */
+    var inboxName by word("inboxName")
+    var inboxIcon by word("inboxIcon")
+    /** Where notes go that are made outside a folder. Null is the inbox. */
+    var newFolder by word("newFolder")
+
+    /** Where the window was: left, top, width, height, and "max" if it filled the screen. */
+    var window by words("window")
+}
+
+fun <T> List<T>.toggled(item: T) = if (item in this) this - item else this + item

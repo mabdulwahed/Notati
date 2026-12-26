@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What is said otherwise on a computer than on a phone, and what only the computer says. The other words are the Android app's. -->
+<resources>
+    <string name="open_failed_what">لم تُحذف ملاحظاتك. تأكد من وجود مساحة على الحاسوب ثم أعد المحاولة. لا تحذف مجلد «Notati Data».</string>
+    <string name="save_failed">لم يُحفظ آخر تعديل. تأكد من وجود مساحة على الحاسوب.</string>
+    <string name="some_unread">تعذرت قراءة بعض الملاحظات على الحاسوب. بقيت كما هي ولم تُحذف.</string>
+    <string name="search_hint">ابحث في العناوين والنصوص والوسوم والمجلدات.</string>
+
+    <string name="add_picture">إضافة صورة</string>
+    <string name="add_picture_failed">تعذرت إضافة الصورة</string>
+    <string name="note_text">نص الملاحظة</string>
+    <string name="cut">قص</string>
+    <string name="copy">نسخ</string>
+    <string name="paste">لصق</string>
+    <string name="paste_text">لصق النص فقط</string>
+    <string name="select_all">تحديد الكل</string>
+    <string name="link_edit">تعديل الرابط</string>
+    <string name="more_formats">تنسيقات أخرى</string>
+    <string name="back_to_notes">الرجوع إلى الملاحظات</string>
+    <string name="pick_note">اختر ملاحظة لتقرأها هنا</string>
+    <string name="font_and_size">الخط وحجم النص</string>
+    <string name="kept_here">ملاحظات هذه النسخة محفوظة على هذا الحاسوب فقط، ولا تصل إلى هاتفك بعد. المزامنة تأتي في المرحلة القادمة.</string>
+    <string name="data_folder">مجلد الملاحظات على الحاسوب</string>
+    <string name="picture_name">صورة %1$s</string>
+    <string name="sample_title">جرّب نوتاتي من هنا</string>
+    <string name="chosen">المحدد: %1$s</string>
+</resources>

@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
+import io.github.mabdulwahed.notati.data.Note
 import io.github.mabdulwahed.notati.text.*
 import org.junit.After
 import org.junit.Assert.*
@@ -26,57 +27,19 @@ import org.junit.rules.TemporaryFolder
 import java.awt.Component
 import java.io.File
 
-/** The page of a note, with keys and a mouse. Its pictures are kept in build/screens. */
-class NotePageTest {
-    @get:Rule val folder = TemporaryFolder()
-    private class Board : Clip {
-        var text: String? = null; var html: String? = null; var pictures = emptyList<ByteArray>()
-        override fun put(text: String, html: String) { this.text = text; this.html = html }
-        override fun text() = text; override fun html() = html; override fun pictures() = pictures
-    }
-    private val clip = Board()
-    private var scene: ImageComposeScene? = null
-    private lateinit var open: Open
-    private var time = 0L
-
+/** The page of a note, with keys and a mouse. */
+class NotePageTest : WindowTest() {
+    private val open get() = desk.open!!
     private fun show(html: String?, dark: Boolean = false, width: Int = 1080, height: Int = 800) {
-        open = Open(Trial(folder.root), clip)
-        if (html != null) { open.editing.load(parseHtml(html)); open.title = TextFieldValue("عنوان") }
-        scene = ImageComposeScene(width, height, Density(1f)) { NotePage(open, { emptyList() }, dark) }
-        settle()
-    }
-    @After fun close() { scene?.close() }
-    private fun settle() = repeat(4) { time += 20; scene!!.render(time * 1_000_000) }
-    private fun picture(name: String) { settle(); File("build/screens").apply { mkdirs() }.resolve("$name.png").writeBytes(scene!!.render(time * 1_000_000).encodeToData()!!.bytes) }
-
-    private val source = object : Component() {}
-    private fun type(s: String) {
-        for (c in s) {
-            val event = java.awt.event.KeyEvent(source, java.awt.event.KeyEvent.KEY_TYPED, 0, 0, java.awt.event.KeyEvent.VK_UNDEFINED, c)
-            scene!!.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, c.code, nativeEvent = event))
-        }
-        settle()
-    }
-    private fun key(key: Key, ctrl: Boolean = false, shift: Boolean = false, times: Int = 1) = repeat(times) {
-        for (way in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) scene!!.sendKeyEvent(KeyEvent(key, way, isCtrlPressed = ctrl, isShiftPressed = shift))
-        settle()
+        val note = if (html == null) sampleNote("جرّب نوتاتي من هنا", "") else parseHtml(html).write().let { Note(title = "عنوان", body = it.html, text = it.text) }
+        start(listOf(note), width = width, height = height) { it.dark = dark }
+        desk.keysTo(Zone.TEXT); settle()
     }
 
-    private fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
-    private fun nodes() = scene!!.semanticsOwners.flatMap { all(it.unmergedRootSemanticsNode) }
-    private fun named(name: String) = nodes().first { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(name) == true }
-    private fun press(name: String) { click(named(name).boundsInRoot.center); settle() }
     private val body get() = named("نص الملاحظة").boundsInRoot.let { val side = marginOf(it.width.toInt(), Density(1f)).toFloat(); Rect(it.left + side, it.top, it.right - side, it.bottom) }
     private fun placeOf(at: Int) = body.topLeft + pageNow().cursorAt(at).center
-    private fun pageNow() = Page.of(open.editing.doc, body.width.toInt(), Light, Density(1f), measurer, open.trial::pictureOf)
+    private fun pageNow() = Page.of(open.editing.doc, body.width.toInt(), Light, Letters(), Density(1f), measurer, open::pictureOf)
     private val measurer by lazy { androidx.compose.ui.text.TextMeasurer(androidx.compose.ui.text.font.createFontFamilyResolver(), Density(1f), androidx.compose.ui.unit.LayoutDirection.Rtl, 0) }
-    private fun mouse(way: PointerEventType, at: Offset, down: Boolean, button: PointerButton? = PointerButton.Primary, shift: Boolean = false) =
-        scene!!.sendPointerEvent(way, at, timeMillis = time, buttons = PointerButtons(isPrimaryPressed = down && button != PointerButton.Secondary, isSecondaryPressed = down && button == PointerButton.Secondary), button = if (way == PointerEventType.Move) null else button, keyboardModifiers = PointerKeyboardModifiers(isShiftPressed = shift))
-    private fun click(at: Offset, times: Int = 1, button: PointerButton = PointerButton.Primary, shift: Boolean = false) {
-        repeat(times) { mouse(PointerEventType.Move, at, false); mouse(PointerEventType.Press, at, true, button, shift); time += 30; mouse(PointerEventType.Release, at, false, button, shift); time += 30 }
-        settle()
-    }
-    private fun pause() { time += 1000; settle() }
     private val e get() = open.editing
 
     @Test fun `typing in Arabic with English and numbers`() {
@@ -109,7 +72,7 @@ class NotePageTest {
         assertEquals(0 to 8, e.start to e.end)
         pause(); click(placeOf(10), 2); assertEquals(word, e.start to e.end); picture("word")
         // Beside the line is its start or its end.
-        pause(); click(Offset(body.right + 40, placeOf(0).y)); assertEquals(0, e.cursor); pause(); click(Offset(body.left - 40, placeOf(0).y)); assertEquals(text.length, e.cursor)
+        pause(); click(Offset(body.right + 20, placeOf(0).y)); assertEquals(0, e.cursor); pause(); click(Offset(body.left - 20, placeOf(0).y)); assertEquals(text.length, e.cursor)
     }
 
     @Test fun `arrows follow the direction of the line`() {
@@ -145,10 +108,10 @@ class NotePageTest {
 
     @Test fun `buttons keep the keys with the text`() {
         show("<p>نص</p>"); key(Key.A, ctrl = true)
-        press("غامق (Ctrl+B)"); assertTrue(e.doc.hasStyle(Style.BOLD, 0, 2))
+        press("عريض (Ctrl+B)"); assertTrue(e.doc.hasStyle(Style.BOLD, 0, 2))
         press("تنسيقات أخرى"); press("اقتباس"); assertTrue(e.state.quote); picture("format")
         press("تنسيقات أخرى"); type("م"); assertEquals("م", e.doc.text)
-        press("مهام"); key(Key.Enter); type("ن"); assertEquals(2, e.doc.lines.count { it.item != null })
+        press("قائمة مهام"); key(Key.Enter); type("ن"); assertEquals(2, e.doc.lines.count { it.item != null })
         press("عنوان"); press("عنوان كبير"); assertEquals(1, e.state.heading)
     }
 
@@ -158,9 +121,10 @@ class NotePageTest {
         key(Key.MoveEnd); key(Key.V, ctrl = true); assertEquals("أ ب جب ج", e.doc.text); assertTrue(e.doc.hasStyle(Style.BOLD, 5, 6))
         key(Key.A, ctrl = true); key(Key.X, ctrl = true); assertEquals("", e.doc.text)
         clip.html = null; clip.text = "سطر\r\nوآخر"; key(Key.V, ctrl = true); assertEquals("سطر\nوآخر", e.doc.text)
-        clip.text = null; clip.pictures = listOf(File("src/main/resources/notati.png").readBytes()); key(Key.V, ctrl = true)
+        clip.text = null; clip.pictures = listOf(pictureIn(File("src/main/resources/notati.png"))!!); key(Key.V, ctrl = true)
         assertEquals(1, e.doc.lines.count { it.kind == Kind.ATTACHMENT }); picture("picture")
-        open.save(); assertEquals(e.doc.write().html, Open(Trial(folder.root), clip).editing.doc.write().html)
+        open.save(); saved(); val html = e.doc.write().html; close()
+        start(); assertEquals(html, desk.open!!.editing.doc.write().html); assertNotNull(desk.open!!.pictureOf(e.doc.lines.firstNotNullOf { it.attachment }))
     }
 
     @Test fun `the menu of the right button`() {
@@ -182,7 +146,7 @@ class NotePageTest {
     @Test fun `the title is there when the note opens, and with the first line`() {
         show(null, height = 420)
         val top = body.top
-        assertTrue("$top", top > 57)
+        assertTrue("$top", top > 120)
         key(Key.MoveEnd, ctrl = true); assertTrue(body.top < top); key(Key.MoveHome, ctrl = true); assertEquals(top, body.top)
     }
 

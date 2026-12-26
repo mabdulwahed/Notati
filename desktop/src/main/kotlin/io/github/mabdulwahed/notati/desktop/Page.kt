@@ -61,14 +61,14 @@ sealed interface Spot {
  * A note laid out for a width: every line of it is measured by itself, one under the other. It knows where each letter is, and draws them.
  */
 class Page private constructor(
-    val doc: Doc, private val rows: List<Row>, val height: Float, private val width: Int, private val colors: Colors, private val density: Density,
+    val doc: Doc, private val rows: List<Row>, val height: Float, private val width: Int, private val colors: Colors, private val letters: Letters, private val density: Density,
     private val measurer: TextMeasurer, private val measured: Map<Key, TextLayoutResult>,
 ) {
     private val dp = density.density
 
     companion object {
-        fun of(doc: Doc, width: Int, colors: Colors, density: Density, measurer: TextMeasurer, pictureOf: (String) -> ImageBitmap?, before: Page? = null): Page {
-            val old = before?.takeIf { it.colors == colors && it.density == density && it.measurer === measurer }?.measured.orEmpty()
+        fun of(doc: Doc, width: Int, colors: Colors, letters: Letters, density: Density, measurer: TextMeasurer, pictureOf: (String) -> ImageBitmap?, before: Page? = null): Page {
+            val old = before?.takeIf { it.colors == colors && it.letters == letters && it.density == density && it.measurer === measurer }?.measured.orEmpty()
             val measured = HashMap<Key, TextLayoutResult>()
             val dp = density.density
             val marks = arrayOfNulls<MutableList<Mark>>(doc.lines.size)
@@ -77,7 +77,7 @@ class Page private constructor(
                 val (a, b) = maxOf(m.start, from) to minOf(m.end, doc.endOf(i))
                 if (a < b) (marks[i] ?: mutableListOf<Mark>().also { marks[i] = it }) += m.copy(start = a - from, end = b - from)
             }
-            var rtl = true
+            var rtl = letters.rtl
             var y = 0f
             val rows = doc.lines.mapIndexed { i, line ->
                 val words = doc.textOf(i)
@@ -96,10 +96,10 @@ class Page private constructor(
                         val high = picture?.let { full * it.height / it.width } ?: (120 * dp)
                         Row(look, y, high + 12 * dp, if (rtl) left + room - full else left, full, null, picture, emptyList())
                     }
-                    Kind.TABLE -> table(line.table!!, look, y, left, room, colors, density, measurer)
+                    Kind.TABLE -> table(line.table!!, look, y, left, room, colors, letters, density, measurer)
                     else -> {
                         val key = Key(words, line.kind, line.level, look.done, rtl, line.align, marks[i].orEmpty(), room)
-                        val text = measured[key] ?: old[key] ?: measurer.measure(lettersOf(key, colors), styleOf(key, colors), constraints = Constraints.fixedWidth(room), density = density)
+                        val text = measured[key] ?: old[key] ?: measurer.measure(lettersOf(key, colors, letters), styleOf(key, colors, letters), constraints = Constraints.fixedWidth(room), density = density)
                         measured[key] = text
                         Row(look, y, text.size.height.toFloat(), left, room.toFloat(), text, null, emptyList())
                     }
@@ -107,7 +107,7 @@ class Page private constructor(
                 y += row.height
                 row
             }
-            return Page(doc, rows, y, width, colors, density, measurer, measured)
+            return Page(doc, rows, y, width, colors, letters, density, measurer, measured)
         }
 
         private fun lookOf(doc: Doc, i: Int, rtl: Boolean): Look {
@@ -135,18 +135,18 @@ class Page private constructor(
             return Look(indent, marker, bars, doc.isFolded(i), line.item?.checked == true, rtl)
         }
 
-        private fun sizeOf(key: Key) = SIZE * when (key.kind) { Kind.HEADING -> when (key.level) { 1 -> 1.45f; 2 -> 1.2f; else -> 1.08f }; Kind.CODE -> .88f; else -> 1f }
+        private fun sizeOf(key: Key, letters: Letters) = SIZE * letters.scale(key.rtl) * when (key.kind) { Kind.HEADING -> when (key.level) { 1 -> 1.45f; 2 -> 1.2f; else -> 1.08f }; Kind.CODE -> .88f; else -> 1f }
 
-        private fun styleOf(key: Key, colors: Colors) = TextStyle(
-            color = if (key.done) colors.muted else colors.text, fontSize = sizeOf(key).sp, lineHeight = (sizeOf(key) * 1.65f).sp,
+        private fun styleOf(key: Key, colors: Colors, letters: Letters) = TextStyle(
+            color = if (key.done) colors.muted else colors.text, fontSize = sizeOf(key, letters).sp, lineHeight = (sizeOf(key, letters) * 1.65f).sp,
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-            fontFamily = if (key.kind == Kind.CODE) FontFamily.Monospace else latinFont, fontWeight = if (key.kind == Kind.HEADING || key.kind == Kind.SUMMARY) FontWeight.Bold else FontWeight.Normal,
+            fontFamily = if (key.kind == Kind.CODE) FontFamily.Monospace else letters.latin, fontWeight = if (key.kind == Kind.HEADING || key.kind == Kind.SUMMARY) FontWeight.Bold else FontWeight.Normal,
             textDirection = if (key.rtl) TextDirection.Rtl else TextDirection.Ltr,
             textAlign = when (key.align) { "center" -> TextAlign.Center; "left" -> TextAlign.Left; "right" -> TextAlign.Right; else -> if (key.rtl) TextAlign.Right else TextAlign.Left },
         )
 
         /** Each run of letters with the same marks gets one style that has all of them, as a second underline would replace a line through. */
-        private fun lettersOf(key: Key, colors: Colors): AnnotatedString {
+        private fun lettersOf(key: Key, colors: Colors, letters: Letters): AnnotatedString {
             val spans = mutableListOf<AnnotatedString.Range<SpanStyle>>()
             val cuts = (key.marks.flatMap { listOf(it.start, it.end) } + 0 + key.text.length).distinct().sorted()
             for ((a, b) in cuts.zipWithNext()) {
@@ -166,13 +166,13 @@ class Page private constructor(
                     textDecoration = if (lines.isEmpty()) null else TextDecoration.combine(lines),
                 ), a, b)
             }
-            if (key.kind != Kind.CODE) for (part in arabicParts(key.text)) spans += AnnotatedString.Range(SpanStyle(fontFamily = arabicFont), part.first, part.last + 1)
-            for (m in key.marks) if (m.style == Style.CODE) spans += AnnotatedString.Range(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = (sizeOf(key) * .9f).sp), m.start, m.end)
+            if (key.kind != Kind.CODE && letters.look.paired) for (part in arabicParts(key.text)) spans += AnnotatedString.Range(SpanStyle(fontFamily = letters.arabic), part.first, part.last + 1)
+            for (m in key.marks) if (m.style == Style.CODE) spans += AnnotatedString.Range(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = (sizeOf(key, letters) * .9f).sp), m.start, m.end)
             return AnnotatedString(key.text, spans)
         }
 
         /** Shown, and not yet written in. */
-        private fun table(table: Table, look: Look, y: Float, left: Float, room: Int, colors: Colors, density: Density, measurer: TextMeasurer): Row {
+        private fun table(table: Table, look: Look, y: Float, left: Float, room: Int, colors: Colors, letters: Letters, density: Density, measurer: TextMeasurer): Row {
             val dp = density.density
             val across = look.rtl
             val wide = room.toFloat() / table.columns
@@ -181,7 +181,7 @@ class Page private constructor(
             for ((r, texts) in table.rows.withIndex()) {
                 val layouts = texts.map { t ->
                     val key = Key(t, Kind.PARAGRAPH, 0, false, t.firstNotNullOfOrNull(::isRtl) ?: across, null, emptyList(), 0)
-                    measurer.measure(lettersOf(key, colors), styleOf(key, colors).copy(fontSize = 16.sp, fontWeight = if (table.header && r == 0) FontWeight.SemiBold else FontWeight.Normal), constraints = Constraints.fixedWidth(maxOf(1, (wide - 20 * dp).toInt())), density = density)
+                    measurer.measure(lettersOf(key, colors, letters), styleOf(key, colors, letters).copy(fontSize = (16 * letters.scale(key.rtl)).sp, fontWeight = if (table.header && r == 0) FontWeight.SemiBold else FontWeight.Normal), constraints = Constraints.fixedWidth(maxOf(1, (wide - 20 * dp).toInt())), density = density)
                 }
                 val high = layouts.maxOf { it.size.height } + 12 * dp
                 layouts.forEachIndexed { c, text -> cells += Cell(text, Rect(Offset(if (across) room - (c + 1) * wide else c * wide, top), Size(wide, high))) }
@@ -350,7 +350,7 @@ class Page private constructor(
         when (marker) {
             Marker.Bullet -> drawCircle(colors.text, 2.8f * dp, Offset(x, y))
             is Marker.Number -> {
-                val number = measurer.measure(marker.text, TextStyle(colors.muted, text.layoutInput.style.fontSize, fontFamily = latinFont, textDirection = TextDirection.Ltr), density = this@Page.density)
+                val number = measurer.measure(marker.text, TextStyle(colors.muted, text.layoutInput.style.fontSize, fontFamily = letters.latin, textDirection = TextDirection.Ltr), density = this@Page.density)
                 drawText(number, topLeft = Offset(x - number.size.width / 2f, row.top + text.getLineBaseline(0) - number.firstBaseline))
             }
             is Marker.Check -> {

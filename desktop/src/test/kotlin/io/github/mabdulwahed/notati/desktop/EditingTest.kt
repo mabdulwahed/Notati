@@ -90,7 +90,7 @@ class EditingTest {
         val pieces = listOf("<p>نص <strong>عريض</strong></p>", "<ul><li><p>أ</p></li><li><p>ب</p></li></ul><p>ج</p>", "<h2>عنوان</h2>", "<table><tbody><tr><td><p>خلية</p></td></tr></tbody></table>", "<p>a</p><div data-attachment=\"p\"></div>", "<pre><code>x\ny</code></pre>", "<blockquote><p>ق</p></blockquote>").map { parseHtml(it) }
         for (seed in 0 until 150) {
             val r = Random(seed)
-            val e = Editing(Trial.sample()) { time += 300; time }
+            val e = Editing(parseHtml(SAMPLE)) { time += 300; time }
             repeat(60) { n ->
                 val before = e.doc
                 val size = e.doc.text.length

@@ -16,15 +16,21 @@ dependencies {
     implementation("org.jetbrains.compose.ui:ui:$composeVersion")
     implementation("org.jetbrains.compose.foundation:foundation:$composeVersion")
     implementation("org.jetbrains.skiko:skiko-awt-runtime-$system-$chip:$skikoVersion")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("androidx.sqlite:sqlite-bundled-jvm:2.6.2")
+    implementation("net.java.dev.jna:jna:5.17.0") // to colour the bar of the window
     testImplementation("junit:junit:4.13.2")
 }
 
 kotlin { jvmToolchain(21) }
 
-// The icons and fonts are those of the Android app.
+// The icons, fonts and words are those of the Android app.
 tasks.processResources {
     from("../app/src/main/res/drawable") { include("ic_*.xml"); exclude("ic_launcher*"); into("drawable") }
     from("../app/src/main/res/font") { into("font") }
+    from("../app/src/main/res/raw/font_licences.txt")
+    from("../app/src/main/res/values/strings.xml") { rename { "ar.xml" }; into("words") }
+    from("../app/src/main/res/values-en/strings.xml") { rename { "en.xml" }; into("words") }
 }
 
 tasks.test { systemProperty("java.awt.headless", "true") }
@@ -36,10 +42,10 @@ extensions.configure<org.jetbrains.compose.ComposeExtension> {
             nativeDistributions {
                 targetFormats(TargetFormat.Exe)
                 packageName = "Notati"
-                packageVersion = "0.1.0"
+                packageVersion = "0.2.0"
                 description = "Notati"
                 vendor = "Notati"
-                modules("jdk.unsupported", "jdk.accessibility")
+                modules("jdk.unsupported", "jdk.accessibility", "jdk.localedata", "java.logging") // the third knows the Arabic names of days and months
                 windows {
                     iconFile = file("icon/notati.ico")
                     menu = true

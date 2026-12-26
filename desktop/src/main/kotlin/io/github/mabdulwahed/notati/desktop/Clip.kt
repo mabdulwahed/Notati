@@ -1,5 +1,7 @@
 package io.github.mabdulwahed.notati.desktop
 
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
@@ -13,8 +15,8 @@ interface Clip {
     fun put(text: String, html: String)
     fun text(): String?
     fun html(): String?
-    /** The pictures on it, as PNG: one that was copied, or the picture files that were. */
-    fun pictures(): List<ByteArray>
+    /** The pictures on it: one that was copied, as PNG, or the picture files that were. */
+    fun pictures(): List<Picture>
 }
 
 object SystemClip : Clip {
@@ -32,10 +34,10 @@ object SystemClip : Clip {
     override fun text() = patiently { if (board.isDataFlavorAvailable(DataFlavor.stringFlavor)) board.getData(DataFlavor.stringFlavor) as String else null }
     override fun html() = patiently { listOf(PART, HTML).firstOrNull(board::isDataFlavorAvailable)?.let { board.getData(it) as String } }
 
-    override fun pictures(): List<ByteArray> = patiently {
+    override fun pictures(): List<Picture> = patiently {
         when {
             board.isDataFlavorAvailable(DataFlavor.javaFileListFlavor) -> (board.getData(DataFlavor.javaFileListFlavor) as List<*>).mapNotNull { (it as? File)?.let(::pictureIn) }
-            board.isDataFlavorAvailable(DataFlavor.imageFlavor) -> listOf(png(board.getData(DataFlavor.imageFlavor) as java.awt.Image))
+            board.isDataFlavorAvailable(DataFlavor.imageFlavor) -> listOf(Picture(null, "image/png", png(board.getData(DataFlavor.imageFlavor) as java.awt.Image)))
             else -> emptyList()
         }
     }.orEmpty()
@@ -52,5 +54,12 @@ object SystemClip : Clip {
     }
 }
 
-/** The bytes of a file if it is a picture that can be shown. */
-fun pictureIn(file: File): ByteArray? = runCatching { file.readBytes().takeIf { bytes -> org.jetbrains.skia.Codec.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes)).use { it.width > 0 } } }.getOrNull()
+/** One without a name was not in a file. */
+class Picture(val name: String?, val mime: String, val bytes: ByteArray)
+
+/** A file if it is a picture that can be shown. */
+fun pictureIn(file: File): Picture? = runCatching {
+    val bytes = file.readBytes()
+    val kind = Codec.makeFromData(Data.makeFromBytes(bytes)).use { it.encodedImageFormat }
+    Picture(file.name, "image/${kind.name.lowercase()}", bytes)
+}.getOrNull()

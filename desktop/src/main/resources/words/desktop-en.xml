@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_failed_what">Your notes were not deleted. Make sure that the computer has free space, then try again. Do not delete the “Notati Data” folder.</string>
+    <string name="save_failed">The last change was not saved. Make sure that the computer has free space.</string>
+    <string name="some_unread">Some notes on this computer could not be read. They were left as they are.</string>
+    <string name="search_hint">Search in titles, text, labels and folders.</string>
+
+    <string name="add_picture">Add a picture</string>
+    <string name="add_picture_failed">The picture could not be added</string>
+    <string name="note_text">Text of the note</string>
+    <string name="cut">Cut</string>
+    <string name="copy">Copy</string>
+    <string name="paste">Paste</string>
+    <string name="paste_text">Paste the text only</string>
+    <string name="select_all">Select all</string>
+    <string name="link_edit">Edit the link</string>
+    <string name="more_formats">More formats</string>
+    <string name="back_to_notes">Back to the notes</string>
+    <string name="pick_note">Choose a note to read it here</string>
+    <string name="font_and_size">Font and text size</string>
+    <string name="kept_here">The notes of this version are kept on this computer only and do not reach your phone yet. Sync comes in the next stage.</string>
+    <string name="data_folder">Folder of the notes on this computer</string>
+    <string name="picture_name">Picture %1$s</string>
+    <string name="sample_title">Try Notati from here</string>
+    <string name="chosen">Selected: %1$s</string>
+</resources>

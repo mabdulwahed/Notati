@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati.desktop
 
 import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
@@ -32,7 +33,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import io.github.mabdulwahed.notati.text.*
 import kotlinx.coroutines.Job
@@ -60,12 +63,14 @@ class BodyActions(
 fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewport: Int, actions: BodyActions, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
     val colors = LocalColors.current
     val density = LocalDensity.current
+    val letters = LocalLetters.current
+    val (name, hint) = t("note_text") to t("write_here")
     val measurer = rememberTextMeasurer(0)
     val margin = marginOf(constraints.maxWidth, density)
     val width = maxOf(1, constraints.maxWidth - 2 * margin)
     val doc = editing.doc
     val before = remember { arrayOfNulls<Page>(1) }
-    val page = remember(doc, width, colors, density, actions.pictureOf) { Page.of(doc, width, colors, density, measurer, actions.pictureOf, before[0]).also { before[0] = it } }
+    val page = remember(doc, width, colors, letters, density, actions.pictureOf) { Page.of(doc, width, colors, letters, density, measurer, actions.pictureOf, before[0]).also { before[0] = it } }
     val now by rememberUpdatedState(page)
     val act by rememberUpdatedState(actions)
     val keys = remember(editing) { Keys(editing) { now } }
@@ -76,7 +81,6 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
     val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
     var lit by remember { mutableStateOf(true) }
-    LaunchedEffect(focus) { focus.requestFocus() }
     LaunchedEffect(focused, editing.moves) { lit = true; while (focused) { delay(530); lit = !lit } }
 
     LaunchedEffect(editing.moves, page.height) {
@@ -94,7 +98,7 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
     val height = with(density) { maxOf(page.height, viewport - top).toDp() }
     Canvas(
         Modifier.fillMaxWidth().height(height)
-            .semantics { contentDescription = "نص الملاحظة" }
+            .semantics { contentDescription = name }
             .onGloballyPositioned { placed[0] = it; top = it.positionInParent().y + (it.parentLayoutCoordinates?.positionInParent()?.y ?: 0f) }
             .focusRequester(focus)
             .onFocusChanged { focused = it.isFocused }
@@ -165,17 +169,17 @@ fun NoteBody(editing: Editing, focus: FocusRequester, scroll: ScrollState, viewp
             },
     ) { inset(margin.toFloat(), 0f) {
         with(page) { draw(scroll.value - top - 200, scroll.value - top + viewport + 200, editing.start, editing.end, editing.composing) }
-        if (doc == Doc()) placeholder(this, measurer, colors, density)
-        if (focused && lit && editing.start == editing.end && editing.cursor <= page.doc.text.length) page.cursorAt(editing.cursor).let { drawRect(colors.accent, Offset(it.left - density.density, it.top), androidx.compose.ui.geometry.Size(2 * density.density, it.height)) }
+        if (doc == Doc() && !editing.readOnly) placeholder(this, hint, measurer, colors, letters, density)
+        if (focused && lit && !editing.readOnly && editing.start == editing.end && editing.cursor <= page.doc.text.length) page.cursorAt(editing.cursor).let { drawRect(colors.accent, Offset(it.left - density.density, it.top), androidx.compose.ui.geometry.Size(2 * density.density, it.height)) }
     } }
 }
 
 /** The room beside the text on each side: it is never wider than 720 dp. */
 fun marginOf(width: Int, density: Density) = with(density) { maxOf(32.dp.roundToPx(), (width - 720.dp.roundToPx()) / 2) }
 
-private fun placeholder(scope: androidx.compose.ui.graphics.drawscope.DrawScope, measurer: androidx.compose.ui.text.TextMeasurer, colors: Colors, density: androidx.compose.ui.unit.Density) {
-    val text = measurer.measure(paired("اكتب ملاحظتك"), androidx.compose.ui.text.TextStyle(colors.muted, androidx.compose.ui.unit.TextUnit(17f, androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = latinFont), density = density)
-    with(scope) { drawContext.canvas.save(); drawContext.canvas.translate(size.width - text.size.width - 6 * density.density, 0f); text.multiParagraph.paint(drawContext.canvas, colors.muted); drawContext.canvas.restore() }
+private fun placeholder(scope: androidx.compose.ui.graphics.drawscope.DrawScope, hint: String, measurer: androidx.compose.ui.text.TextMeasurer, colors: Colors, letters: Letters, density: Density) {
+    val text = measurer.measure(letters.paired(hint), androidx.compose.ui.text.TextStyle(colors.muted, 17.sp, fontFamily = letters.latin), density = density)
+    with(scope) { translate(if (letters.rtl) size.width - text.size.width - 6 * density.density else 6 * density.density, 0f) { drawText(text) } }
 }
 
 /** What one, two or three clicks select: a place, a word or a line. */
