@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -45,8 +46,10 @@ jobs:
           if-no-files-found: ignore
 
   # Install the release build on Android 15, the oldest it supports, write in it, and open a backup.
+  # Not for a draft, as it takes ten minutes: it runs when the pull request is marked ready, before the merge.
   smoke-test:
     needs: build
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
