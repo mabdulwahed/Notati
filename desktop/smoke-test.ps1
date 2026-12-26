@@ -183,7 +183,7 @@ $files = New-Object System.Collections.Specialized.StringCollection; [void]$file
 [System.Windows.Forms.Clipboard]::SetFileDropList($files); [Win]::Press($CTRL, [byte][char]'V'); Start-Sleep 1
 Expect 'a pasted file' '"name":"report.txt"'
 Shot '6-file'
-Click 0.77 360; Start-Sleep 5
+Click 0.77 403; Start-Sleep 5
 Shot '6-file-opened'
 $copy = Get-ChildItem "$data\lent\*\report.txt" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($copy) {
@@ -197,8 +197,9 @@ Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # Signing in opens Microsoft's page. No one signs in here, so the browser's answer is made up, and what Microsoft says to that is shown.
 # It goes the whole way: the link opens Notati by what was written in the registry, and the running one gets it.
+[void](New-Item -Force 'HKCU:\Software\Policies\Microsoft\Edge'); Set-ItemProperty 'HKCU:\Software\Policies\Microsoft\Edge' HideFirstRunExperience 1 -Type DWord
 Click 0.188 682; Shot '7-account'
-Click 0.75 115; Start-Sleep 8
+Click 0.75 115; Start-Sleep 12
 Shot '7-browser'
 $scheme = 'msal21cf10f9-cacd-4c41-aad1-da6b54245403'
 Write-Host "Registered: $((Get-ItemProperty "HKCU:\Software\Classes\$scheme\shell\open\command" -ErrorAction SilentlyContinue).'(default)')"

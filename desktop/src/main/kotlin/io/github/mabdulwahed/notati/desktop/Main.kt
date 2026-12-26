@@ -51,7 +51,8 @@ private fun placeOf(kept: List<String>): WindowState {
     return WindowState(position = WindowPosition((screen.x + (screen.width - width) / 2).dp, (screen.y + (screen.height - height) / 2).dp), size = DpSize(width.dp, height.dp))
 }
 
-private fun Frame.raise() { if (extendedState and Frame.ICONIFIED != 0) extendedState = extendedState and Frame.ICONIFIED.inv(); toFront(); requestFocus() }
+/** The keys go to what had them in the window, and not to its frame, where nobody hears them. */
+private fun Frame.raise() { if (extendedState and Frame.ICONIFIED != 0) extendedState = extendedState and Frame.ICONIFIED.inv(); toFront(); (mostRecentFocusOwner ?: this).requestFocus() }
 
 /** A note in its own window, which opens as large as the last one was left. */
 @Composable
