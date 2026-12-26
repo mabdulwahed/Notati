@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="768" android:viewportHeight="768">
+    <!-- The launcher shows the middle 512 of 768 -->
+    <group android:translateX="128" android:translateY="128">
+        <path android:fillColor="#FFFFFF" android:pathData="M150 112H362A54 54 0 0 1 416 166V378A54 54 0 0 1 362 432H150A54 54 0 0 1 96 378V166A54 54 0 0 1 150 112Z" />
+        <path android:strokeColor="#2B2210" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="26" android:pathData="M166 84V146" />
+        <path android:strokeColor="#2B2210" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="26" android:pathData="M226 84V146" />
+        <path android:strokeColor="#2B2210" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="26" android:pathData="M286 84V146" />
+        <path android:strokeColor="#2B2210" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="26" android:pathData="M346 84V146" />
+        <group android:translateX="92" android:translateY="128">
+            <group android:scaleX="0.64" android:scaleY="0.64">
+                <path android:strokeColor="#2B2210" android:strokeLineCap="round" android:strokeWidth="84" android:pathData="M112 244V262C112 352 174 408 256 408S400 352 400 262V228" />
+                <path android:fillColor="#2B2210" android:pathData="M200 212A56 56 0 1 1 312 212A56 56 0 1 1 200 212Z" />
+            </group>
+        </group>
+    </group>
+</vector>

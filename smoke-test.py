@@ -181,6 +181,8 @@ def run(apk):
 
     # The other font, then backups, which go through the phone's file picker.
     tap('الإعدادات')
+    scroll_to('خط الجهاز')
+    tap('خط الجهاز')
     tap('Inter + IBM Plex Sans Arabic')
     shot('8-font')
     scroll_to('حفظ نسخة احتياطية')
@@ -452,6 +454,22 @@ def run(apk):
     # The lock, with the code of the phone in place of a finger
     adb('shell', 'locksettings', 'set-pin', '1234')
     tap('الإعدادات')
+
+    # Another icon for the home screen, and the first one again. The app stays open, and the phone finds it by its new icon.
+    for number, name in ((13, 'Icon13'), (8, 'MainActivity')):
+        scroll_to('أيقونة التطبيق')
+        tap('أيقونة التطبيق')
+        tap(f'أيقونة {number}')
+        time.sleep(3)
+        wait_for('أيقونة التطبيق')
+        found = adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', APP)
+        assert found.strip().endswith(f'.{name}'), found
+        key('HOME')
+        time.sleep(2)
+        shot(f'16-icon-{number}')
+        adb('shell', 'monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1')
+        wait_for('أيقونة التطبيق')
+
     scroll_to('قفل التطبيق')
     tap('قفل التطبيق')
     time.sleep(3)

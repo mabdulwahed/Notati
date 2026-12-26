@@ -22,6 +22,24 @@
     <string name="yesterday_short">أمس</string>
     <string name="last_edit">آخر تعديل: %1$s</string>
     <string name="counts">الكلمات: %1$s • الأحرف: %2$s</string>
+    <plurals name="word_count">
+        <item quantity="zero">لا كلمات</item>
+        <item quantity="one">كلمة واحدة</item>
+        <item quantity="two">كلمتان</item>
+        <item quantity="few">%1$s كلمات</item>
+        <item quantity="many">%1$s كلمة</item>
+        <item quantity="other">%1$s كلمة</item>
+    </plurals>
+    <plurals name="letter_count">
+        <item quantity="zero">لا أحرف</item>
+        <item quantity="one">حرف واحد</item>
+        <item quantity="two">حرفان</item>
+        <item quantity="few">%1$s أحرف</item>
+        <item quantity="many">%1$s حرفًا</item>
+        <item quantity="other">%1$s حرف</item>
+    </plurals>
+    <string name="show_letters">إظهار عدد الأحرف</string>
+    <string name="show_words">إظهار عدد الكلمات</string>
     <string name="picture_in_note">صورة في الملاحظة</string>
     <string name="a_label">وسم</string>
     <string name="open">فتح</string>
@@ -286,10 +304,16 @@
     <string name="share_failed">تعذر الحفظ. تأكد من وجود مساحة على الهاتف.</string>
 
     <!-- Settings -->
+    <string name="general">عام</string>
+    <string name="light_or_dark">فاتح أو داكن</string>
+    <string name="font_and_size">الخط وحجمه</string>
     <string name="appearance">المظهر</string>
     <string name="as_phone">حسب الجهاز</string>
     <string name="light">فاتح</string>
     <string name="dark">داكن</string>
+    <string name="app_icon">أيقونة التطبيق</string>
+    <string name="app_icon_number">أيقونة %1$s</string>
+    <string name="app_icon_what">قد تنتقل الأيقونة من مكانها على الشاشة الرئيسية بعد تغييرها، ويتأخر ظهورها ثوانيَ.</string>
     <string name="language">اللغة</string>
     <string name="in_arabic" translatable="false">العربية</string>
     <string name="in_english" translatable="false">English</string>
@@ -387,7 +411,6 @@
     <!-- Drawing -->
     <string name="draw">رسم</string>
     <string name="drawing">رسم</string>
-    <string name="drawing_page">الرسم</string>
     <string name="pen">قلم</string>
     <string name="highlighter">قلم تظليل</string>
     <string name="eraser">ممحاة</string>

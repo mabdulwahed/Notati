@@ -20,6 +20,16 @@
     <string name="yesterday_short">Yesterday</string>
     <string name="last_edit">Edited: %1$s</string>
     <string name="counts">Words: %1$s • Characters: %2$s</string>
+    <plurals name="word_count">
+        <item quantity="one">%1$s word</item>
+        <item quantity="other">%1$s words</item>
+    </plurals>
+    <plurals name="letter_count">
+        <item quantity="one">%1$s character</item>
+        <item quantity="other">%1$s characters</item>
+    </plurals>
+    <string name="show_letters">Show the character count</string>
+    <string name="show_words">Show the word count</string>
     <string name="picture_in_note">Picture in the note</string>
     <string name="a_label">Label</string>
     <string name="open">Open</string>
@@ -276,10 +286,16 @@
     <string name="share_failed">Could not save. Check that the phone has free space.</string>
 
     <!-- Settings -->
+    <string name="general">General</string>
+    <string name="light_or_dark">Light or dark</string>
+    <string name="font_and_size">Font and size</string>
     <string name="appearance">Appearance</string>
     <string name="as_phone">Same as the phone</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
+    <string name="app_icon">App icon</string>
+    <string name="app_icon_number">Icon %1$s</string>
+    <string name="app_icon_what">The icon may move from its place on the home screen after a change, and take some seconds to show.</string>
     <string name="language">Language</string>
     <string name="font">Font</string>
     <string name="phone_font">Phone font</string>
@@ -363,7 +379,6 @@
     <!-- Drawing -->
     <string name="draw">Draw</string>
     <string name="drawing">Drawing</string>
-    <string name="drawing_page">Drawing</string>
     <string name="pen">Pen</string>
     <string name="highlighter">Highlighter</string>
     <string name="eraser">Eraser</string>

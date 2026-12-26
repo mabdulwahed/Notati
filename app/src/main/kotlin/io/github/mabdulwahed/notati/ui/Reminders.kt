@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -276,7 +277,7 @@ private fun ReminderRow(app: AppState, note: Note, reminder: Reminder, group: In
     val c = LocalColors.current
     val context = LocalContext.current
     val name = app.context.nameOf(note)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable { app.open(Screen.Editor(note.id)) }.heightIn(min = 68.dp).padding(start = 16.dp, end = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.noteCard).border(1.dp, c.noteEdge, RoundedCornerShape(18.dp)).clickable { app.open(Screen.Editor(note.id)) }.heightIn(min = 68.dp).padding(start = 16.dp, end = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Glyph(R.drawable.ic_bell, null, if (missed) c.red else c.accent, 22.dp)
         Column(Modifier.weight(1f).padding(vertical = 10.dp), Arrangement.spacedBy(2.dp)) {
             Text(name, Modifier.fillMaxWidth(), c.text, fontSize = sizeOf(name, 17), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = fromSide())

@@ -26,7 +26,7 @@ enum class Wish(val icon: Int, val label: Int) {
         private const val PREFIX = "io.github.mabdulwahed.notati."
         const val NOTE = "note"
         fun of(intent: Intent?) = entries.find { PREFIX + it.name == intent?.action }
-        fun intent(context: Context, wish: Wish?) = Intent(context, MainActivity::class.java).setAction(PREFIX + (wish?.name ?: "OPEN")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun intent(context: Context, wish: Wish?) = Intent(context, NotatiActivity::class.java).setAction(PREFIX + (wish?.name ?: "OPEN")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
 

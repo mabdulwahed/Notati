@@ -32,22 +32,25 @@ data class Colors(
     val accent: Color, val fill: Color, val onFill: Color, val soft: Color,
     val page: Color, val card: Color, val text: Color, val muted: Color, val line: Color, val field: Color,
     val red: Color, val redSoft: Color,
+    /** A note's card in a list, and the line around it that tells it apart from the next. */
+    val noteCard: Color, val noteEdge: Color,
     val editor: EditorColors,
 ) {
     /** A note's card, or its whole page when it is open. */
     fun note(color: String, page: Boolean = false): Color {
-        val tint = NOTE_COLORS[color]?.first ?: return card
+        // A tint stands on the darker of the two, or its grey text would be harder to read.
+        val tint = NOTE_COLORS[color]?.first ?: return if (page) card else noteCard
         return lerp(card, tint, if (page) { if (dark) .18f else .13f } else if (dark) .26f else .20f)
     }
 }
 
-private fun colors(dark: Boolean, accent: Long, fill: Long, onFill: Long, page: Long, card: Long, text: Long, muted: Long, line: Long, field: Long, red: Long, redSoft: Long, code: Long, highlight: Long) = Colors(
-    dark, Color(accent), Color(fill), Color(onFill), Color(fill).copy(alpha = .16f), Color(page), Color(card), Color(text), Color(muted), Color(line), Color(field), Color(red), Color(redSoft),
+private fun colors(dark: Boolean, accent: Long, fill: Long, onFill: Long, page: Long, card: Long, text: Long, muted: Long, line: Long, field: Long, red: Long, redSoft: Long, noteCard: Long, noteEdge: Long, code: Long, highlight: Long) = Colors(
+    dark, Color(accent), Color(fill), Color(onFill), Color(fill).copy(alpha = .16f), Color(page), Color(card), Color(text), Color(muted), Color(line), Color(field), Color(red), Color(redSoft), Color(noteCard), Color(noteEdge),
     EditorColors(Color(text).toArgb(), Color(muted).toArgb(), Color(accent).toArgb(), Color(fill).toArgb(), Color(onFill).toArgb(), Color(line).toArgb(), Color(code).toArgb(), Color(highlight).toArgb()),
 )
 
-val Light = colors(false, 0xff885d00, 0xffdc9f00, 0xff2a1e00, 0xfff2f2f7, 0xffffffff, 0xff1c1c1e, 0xff6a6a70, 0xffe4e4e9, 0xffe5e5ea, 0xffc9302c, 0xfffbe6e5, 0x0f000000, 0xffffe9a3)
-val Dark = colors(true, 0xfff2b71f, 0xfff2b71f, 0xff2a1e00, 0xff000000, 0xff1c1c1e, 0xfff4f4f6, 0xffa3a3aa, 0xff333337, 0xff1f1f22, 0xffff6b63, 0xff3d1f1e, 0x18ffffff, 0xff6b5200)
+val Light = colors(false, 0xff885d00, 0xffdc9f00, 0xff2a1e00, 0xfff2f2f7, 0xffffffff, 0xff1c1c1e, 0xff6a6a70, 0xffe4e4e9, 0xffe5e5ea, 0xffc9302c, 0xfffbe6e5, 0xffffffff, 0xffc9c9d1, 0x0f000000, 0xffffe9a3)
+val Dark = colors(true, 0xfff2b71f, 0xfff2b71f, 0xff2a1e00, 0xff000000, 0xff1c1c1e, 0xfff4f4f6, 0xffa3a3aa, 0xff333337, 0xff1f1f22, 0xffff6b63, 0xff3d1f1e, 0xff29292c, 0xff55555b, 0x18ffffff, 0xff6b5200)
 
 /** The colours and their names are those of the web version. */
 val NOTE_COLORS = mapOf(

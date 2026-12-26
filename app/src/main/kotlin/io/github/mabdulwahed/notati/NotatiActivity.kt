@@ -62,7 +62,7 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 
-class MainActivity : ComponentActivity() {
+class NotatiActivity : ComponentActivity() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         speak((base.applicationContext as App).prefs.english)

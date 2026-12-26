@@ -94,7 +94,7 @@ fun NotesScreen(app: AppState, place: Place) {
                 }
             }
             val card: @Composable (Note, Shape, Boolean, Modifier) -> Unit = { note, shape, small, modifier ->
-                NoteCard(app, note, note.id in selected, shape, small, modifier, onTask = if (chosen.isEmpty() && !note.trashed) ({ app.tick(note, it) }) else null, onLong = { selected = selected.toggled(note.id) }) {
+                NoteCard(app, note, note.id in selected, shape, small, modifier, showFolder = place !is Place.InFolder && place != Place.Inbox, onTask = if (chosen.isEmpty() && !note.trashed) ({ app.tick(note, it) }) else null, onLong = { selected = selected.toggled(note.id) }) {
                     if (chosen.isEmpty()) app.open(Screen.Editor(note.id)) else selected = selected.toggled(note.id)
                 }
             }
@@ -121,7 +121,7 @@ fun NotesScreen(app: AppState, place: Place) {
                     items(group, { it.id }) { note ->
                         val shape = RoundedCornerShape(18.dp)
                         // Space between the notes, since a line inside one card did not tell them apart.
-                        Box(Modifier.animateItem().padding(bottom = 10.dp)) {
+                        Box(Modifier.animateItem().padding(bottom = 12.dp)) {
                             Swipe(note, chosen.isEmpty() && place != Place.Trash, shape, onArchive = { app.archive(listOf(note), !note.archived) }) { card(note, shape, false, Modifier) }
                         }
                     }
@@ -248,7 +248,8 @@ private fun Swipe(note: Note, on: Boolean, shape: Shape, onArchive: () -> Unit, 
     // Not the state that is kept with the list: a note brought back by undoing would leave again.
     val state = remember(note.archived) { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { it * .35f } }
     SwipeToDismissBox(state, {
-        Row(Modifier.fillMaxSize().clip(shape).background(c.fill).padding(horizontal = 22.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        // Only while it is swiped: at rest its yellow showed as a thin line at the card's corners.
+        if (state.dismissDirection != SwipeToDismissBoxValue.Settled) Row(Modifier.fillMaxSize().clip(shape).background(c.fill).padding(horizontal = 22.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             val icon = if (note.archived) R.drawable.ic_archive_restore else R.drawable.ic_archive
             Glyph(icon, null, c.onFill); Glyph(icon, null, c.onFill)
         }
@@ -259,7 +260,7 @@ private const val TASKS_SHOWN = 3
 
 /** What a list shows of a note. `words` are those searched for. */
 @Composable
-fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, below: (@Composable () -> Unit)? = null, onTask: ((Task) -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: Boolean, modifier: Modifier = Modifier, words: List<String> = emptyList(), showFolder: Boolean = false, showArchived: Boolean = false, below: (@Composable () -> Unit)? = null, onTask: ((Task) -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -278,10 +279,15 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
     val others = note.attachments.size - pictures.size
     val frame =
         modifier.fillMaxWidth().clip(shape).background(c.note(note.color)).background(if (selected) c.soft else Color.Transparent)
-            .then(if (selected) Modifier.border(2.dp, c.fill, shape) else Modifier)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c.fill else c.noteEdge, shape)
             .combinedClickable(onClick = onClick, onLongClick = onLong?.let { { haptic.performHapticFeedback(HapticFeedbackType.LongPress); it() } })
             .semantics { this.selected = selected }
     val text: @Composable (Modifier) -> Unit = { m -> Column(m.padding(16.dp, 12.dp), Arrangement.spacedBy(4.dp)) {
+        val folder = if (showFolder) app.store.folders.find { it.id == note.folderId } else null
+        if (folder != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(folderIcon(folder.icon), null, c.accent, 14.dp)
+            Text(folder.name, Modifier.weight(1f), c.muted, fontSize = sizeOf(folder.name, 14), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
+        }
         Row(verticalAlignment = if (small) Alignment.Top else Alignment.CenterVertically) {
             Text(
                 marked(named, words), Modifier.weight(1f), c.text,
@@ -309,11 +315,9 @@ fun NoteCard(app: AppState, note: Note, selected: Boolean, shape: Shape, small: 
         }
         if (contents.tasks.size > TASKS_SHOWN) Text(stringResource(R.string.more_tasks, "${contents.tasks.size - TASKS_SHOWN}"), color = c.muted, fontSize = 14.sp)
         if (page != null) LinkCard(page, preview, Modifier.padding(top = 4.dp), titled = contents.title.isNotEmpty(), more = links.size - 1, narrow = small)
-        val folder = if (showFolder) app.store.folders.find { it.id == note.folderId } else null
         val reminder = note.reminder?.takeIf { !note.trashed }
-        if (reminder != null || labels.isNotEmpty() || folder != null || (showFolder && note.archived)) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
-            if (folder != null) Chip(folderIcon(folder.icon), folder.name, c.accent, c.soft)
-            if (showFolder && note.archived) Chip(R.drawable.ic_archive, stringResource(R.string.archive), c.muted, c.field)
+        if (reminder != null || labels.isNotEmpty() || (showArchived && note.archived)) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+            if (showArchived && note.archived) Chip(R.drawable.ic_archive, stringResource(R.string.archive), c.muted, c.field)
             for (label in labels) Chip(R.drawable.ic_tag, label.name, c.labelText(label.color), labelColor(label.color).copy(alpha = .16f))
             if (reminder != null) ReminderChip(reminder)
         }
