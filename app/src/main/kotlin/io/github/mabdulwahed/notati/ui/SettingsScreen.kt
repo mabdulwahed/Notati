@@ -68,47 +68,20 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
 
             AccountCard(app)
 
-            GroupTitle(stringResource(R.string.appearance))
-            CardColumn {
-                PickRow(R.drawable.ic_smartphone, stringResource(R.string.as_phone), prefs.dark == null) { prefs.chooseDark(null) }
-                Line()
-                PickRow(R.drawable.ic_sun, stringResource(R.string.light), prefs.dark == false) { prefs.chooseDark(false) }
-                Line()
-                PickRow(R.drawable.ic_moon, stringResource(R.string.dark), prefs.dark == true) { prefs.chooseDark(true) }
-            }
-
-            GroupTitle(stringResource(R.string.language))
-            CardColumn {
-                // The page is made again in the other language, with everything where it was.
-                fun speak(english: Boolean) { if (prefs.english != english) { prefs.chooseEnglish(english); (context as Activity).recreate() } }
-                PickRow(null, stringResource(R.string.in_arabic), !prefs.english) { speak(false) }
-                Line(16)
-                PickRow(null, stringResource(R.string.in_english), prefs.english) { speak(true) }
-            }
-
-            GroupTitle(stringResource(R.string.font))
-            CardColumn {
-                FontRow(stringResource(R.string.phone_font), FontFamily.Default, !look.paired) { prefs.chooseText(look.copy(paired = false)) }
-                Line(16)
-                FontRow(stringResource(R.string.paired_font), PairedFonts, look.paired) { prefs.chooseText(look.copy(paired = true)) }
-            }
-
-            GroupTitle(stringResource(R.string.text_size))
-            CardColumn {
-                SizeRow(stringResource(R.string.arabic_size), stringResource(R.string.arabic_sample), look.arabic, TextDirection.Rtl) { prefs.chooseText(prefs.text.copy(arabic = it)) }
-                Line(16)
-                SizeRow(stringResource(R.string.english_size), stringResource(R.string.english_sample), look.english, TextDirection.Ltr) { prefs.chooseText(prefs.text.copy(english = it)) }
-            }
-
-            GroupTitle(stringResource(R.string.start_and_folders))
             var picking by remember { mutableStateOf<Int?>(null) }
             fun folderName(id: String?) = app.nameOf(app.folderFor(id)?.let(Place::InFolder) ?: Place.Inbox).orEmpty()
+            var choice by remember { mutableStateOf<Int?>(null) }
+            GroupTitle(stringResource(R.string.general))
             CardColumn {
+                MenuRow(R.drawable.ic_languages, stringResource(R.string.language), value = stringResource(if (prefs.english) R.string.in_english else R.string.in_arabic), leads = true) { choice = R.string.language }
+                Line()
                 MenuRow(prefs.start.icon, stringResource(R.string.start_with), value = stringResource(prefs.start.label), leads = true) { picking = R.string.start_with }
                 Line()
                 MenuRow(R.drawable.ic_square_pen, stringResource(R.string.new_notes_in), value = folderName(prefs.newFolder), leads = true) { picking = R.string.new_notes_in }
                 Line()
                 MenuRow(R.drawable.ic_share, stringResource(R.string.shared_in), value = folderName(prefs.shareFolder), leads = true) { picking = R.string.shared_in }
+                // Only Samsung's phones tell when their pen is pulled out.
+                if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) { Line(); SwitchRow(R.drawable.ic_pen_line, stringResource(R.string.pen_opens), stringResource(R.string.pen_opens_what), prefs.penOpens, prefs::choosePenOpens) }
             }
             when (val what = picking) {
                 null -> Unit
@@ -119,10 +92,43 @@ fun SettingsScreen(app: AppState, onSaveBackup: () -> Unit, onOpenBackup: () -> 
                 else -> FolderPicker(app, stringResource(what), setOf(app.folderFor(prefs.shareFolder)), { picking = null }, onChoose = prefs::chooseShareFolder)
             }
 
-            // Only Samsung's phones tell when their pen is pulled out.
-            if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
-                GroupTitle(stringResource(R.string.drawing_page))
-                CardColumn { SwitchRow(R.drawable.ic_pen_line, stringResource(R.string.pen_opens), stringResource(R.string.pen_opens_what), prefs.penOpens, prefs::choosePenOpens) }
+            GroupTitle(stringResource(R.string.appearance))
+            var icon by remember { mutableStateOf(AppIcon.chosen(context)) }
+            val shades = listOf(Triple(null, R.drawable.ic_smartphone, R.string.as_phone), Triple(false, R.drawable.ic_sun, R.string.light), Triple(true, R.drawable.ic_moon, R.string.dark))
+            CardColumn {
+                MenuRow(R.drawable.ic_sun_moon, stringResource(R.string.light_or_dark), value = stringResource(shades.first { it.first == prefs.dark }.third), leads = true) { choice = R.string.light_or_dark }
+                Line()
+                MenuRow(R.drawable.ic_palette, stringResource(R.string.app_icon), value = "${icon.number}", leads = true) { choice = R.string.app_icon }
+            }
+
+            GroupTitle(stringResource(R.string.font_and_size))
+            CardColumn {
+                LeadRow(R.drawable.ic_type, stringResource(R.string.font), stringResource(if (look.paired) R.string.paired_font else R.string.phone_font)) { choice = R.string.font }
+                Line()
+                SizeRow(stringResource(R.string.arabic_size), stringResource(R.string.arabic_sample), look.arabic, TextDirection.Rtl) { prefs.chooseText(prefs.text.copy(arabic = it)) }
+                Line(16)
+                SizeRow(stringResource(R.string.english_size), stringResource(R.string.english_sample), look.english, TextDirection.Ltr) { prefs.chooseText(prefs.text.copy(english = it)) }
+            }
+            fun done() { choice = null }
+            when (val what = choice) {
+                null -> Unit
+                R.string.app_icon -> AppIconSheet(icon, ::done) { if (it != icon) { it.choose(context); icon = it }; done() }
+                else -> Sheet(stringResource(what), ::done) {
+                    CardColumn {
+                        when (what) {
+                            R.string.light_or_dark -> for ((dark, glyph, name) in shades) { if (dark != null) Line(); PickRow(glyph, stringResource(name), prefs.dark == dark) { prefs.chooseDark(dark); done() } }
+                            R.string.font -> for (paired in listOf(false, true)) {
+                                if (paired) Line(16)
+                                FontRow(stringResource(if (paired) R.string.paired_font else R.string.phone_font), if (paired) PairedFonts else FontFamily.Default, look.paired == paired) { prefs.chooseText(look.copy(paired = paired)); done() }
+                            }
+                            // The page is made again in the other language, with everything where it was.
+                            else -> for (english in listOf(false, true)) {
+                                if (english) Line(16)
+                                PickRow(null, stringResource(if (english) R.string.in_english else R.string.in_arabic), prefs.english == english) { done(); if (prefs.english != english) { prefs.chooseEnglish(english); (context as Activity).recreate() } }
+                            }
+                        }
+                    }
+                }
             }
 
             LockCard(app)

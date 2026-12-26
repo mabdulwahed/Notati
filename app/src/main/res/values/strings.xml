@@ -286,10 +286,16 @@
     <string name="share_failed">تعذر الحفظ. تأكد من وجود مساحة على الهاتف.</string>
 
     <!-- Settings -->
+    <string name="general">عام</string>
+    <string name="light_or_dark">فاتح أو داكن</string>
+    <string name="font_and_size">الخط وحجمه</string>
     <string name="appearance">المظهر</string>
     <string name="as_phone">حسب الجهاز</string>
     <string name="light">فاتح</string>
     <string name="dark">داكن</string>
+    <string name="app_icon">أيقونة التطبيق</string>
+    <string name="app_icon_number">أيقونة %1$s</string>
+    <string name="app_icon_what">قد تنتقل الأيقونة من مكانها على الشاشة الرئيسية بعد تغييرها، ويتأخر ظهورها ثوانيَ.</string>
     <string name="language">اللغة</string>
     <string name="in_arabic" translatable="false">العربية</string>
     <string name="in_english" translatable="false">English</string>
@@ -387,7 +393,6 @@
     <!-- Drawing -->
     <string name="draw">رسم</string>
     <string name="drawing">رسم</string>
-    <string name="drawing_page">الرسم</string>
     <string name="pen">قلم</string>
     <string name="highlighter">قلم تظليل</string>
     <string name="eraser">ممحاة</string>

@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="768" android:viewportHeight="768">
+    <!-- The launcher shows the middle 512 of 768 -->
+    <group android:translateX="128" android:translateY="128">
+        <path android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeWidth="82" android:pathData="M112 244V262C112 352 174 408 256 408S400 352 400 262V228" />
+        <group android:rotation="45" android:pivotX="256" android:pivotY="160">
+            <path android:fillColor="#FFFFFF" android:pathData="M224 112H288A16 16 0 0 1 304 128V192A16 16 0 0 1 288 208H224A16 16 0 0 1 208 192V128A16 16 0 0 1 224 112Z" />
+        </group>
+    </group>
+</vector>

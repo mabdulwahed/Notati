@@ -17,7 +17,7 @@ class RecordingService : Service() {
         val app = application as App
         val words = inAppLanguage(app.prefs.english)
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("recording", words.getString(R.string.record), NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, NotatiActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val note = Notification.Builder(this, "recording").setSmallIcon(R.drawable.ic_mic).setContentTitle(words.getString(R.string.recording)).setContentIntent(open).setOngoing(true).build()
         startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         running = this

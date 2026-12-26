@@ -2,6 +2,7 @@ package io.github.mabdulwahed.notati.ui
 
 import androidx.activity.ComponentActivity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -95,7 +96,7 @@ class ScreensTest {
     private fun row(name: String) = rule.onAllNodes(hasText(name) and hasClickAction()).onFirst()
     private fun openMeetings() { row("اجتماعات").performClick(); rule.waitForIdle() }
 
-    private fun start() { ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle() }
+    private fun start() { ActivityScenario.launch(NotatiActivity::class.java).onActivity { activity = it }; rule.waitForIdle() }
 
     private fun shot(name: String) { rule.waitForIdle(); picture(name) }
     /** Without waiting for a page that never rests. */
@@ -137,7 +138,7 @@ class ScreensTest {
         val link = "https://x.com/a/status/20"; val asked = "https://publish.x.com/oembed?omit_script=1&dnt=true&url=$link"
         pages[asked] = Loaded("<html>busy</html>".toByteArray(), "text/html", asked)
         app.store.save(Note("post", "", "<p>$link</p>", link))
-        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        ActivityScenario.launch(NotatiActivity::class.java).onActivity(::activity); rule.waitForIdle()
         fun wait(done: () -> Boolean) { val until = System.currentTimeMillis() + 3000; while (!done() && System.currentTimeMillis() < until) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() } }
         rule.runOnUiThread { app.titles.want("post") }
         wait { false }
@@ -149,7 +150,7 @@ class ScreensTest {
     }
 
     @Test fun `a drawing that can't be stored stays on its page`() {
-        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        ActivityScenario.launch(NotatiActivity::class.java).onActivity(::activity); rule.waitForIdle()
         rule.onAllNodes(hasText("كل الملاحظات") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
         rule.onNodeWithText("Design review notes").performClick(); rule.waitForIdle()
         button("إرفاق").performClick(); rule.waitForIdle()
@@ -193,7 +194,7 @@ class ScreensTest {
     }
 
     @Test fun `a file goes on into its note when the note is closed or its page made anew`() {
-        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        ActivityScenario.launch(NotatiActivity::class.java).onActivity(::activity); rule.waitForIdle()
         rule.onAllNodes(hasText("كل الملاحظات") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
         rule.onNodeWithText("Design review notes").performClick(); rule.waitForIdle()
         fun files() = app.store.note("en")!!.attachments.size
@@ -215,7 +216,7 @@ class ScreensTest {
     }
 
     @Test fun `a new note is kept for the file that is on its way to it`() {
-        ActivityScenario.launch(MainActivity::class.java).onActivity(::activity); rule.waitForIdle()
+        ActivityScenario.launch(NotatiActivity::class.java).onActivity(::activity); rule.waitForIdle()
         val before = app.store.notes.map { it.id }.toSet()
         button("ملاحظة جديدة").performClick(); rule.waitForIdle()
         pickSlowly("new.mp4")
@@ -469,12 +470,44 @@ class ScreensTest {
         assertNull(note.folderId)
     }
 
+    @Test fun `the icon on the home screen is chosen in the settings`() {
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(app.packageName)
+        fun shown() = app.packageManager.queryIntentActivities(main, 0).map { it.activityInfo.name.substringAfterLast('.') to it.activityInfo.targetActivity?.substringAfterLast('.') }
+        assertEquals("the icon that is on the home screen since before the choice", listOf("MainActivity" to "NotatiActivity"), shown())
+        start(); button("الإعدادات").performClick()
+        for ((number, name) in listOf(13 to "Icon13", 20 to "Icon20", 8 to "MainActivity")) {
+            rule.onNodeWithText("أيقونة التطبيق").performScrollTo().performClick(); rule.waitForIdle()
+            if (number == 13) shot("settings-icons")
+            button("أيقونة $number").performScrollTo().performClick(); rule.waitForIdle()
+            assertEquals(listOf(name to "NotatiActivity"), shown()); assertEquals(number, AppIcon.chosen(app).number)
+        }
+        shot("settings-icon")
+    }
+
+    /** Every icon as a launcher would show it, and in one colour */
+    @Test fun `every icon can be drawn`() {
+        val icons = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_ACTIVITIES or PackageManager.MATCH_DISABLED_COMPONENTS).activities!!.filter { it.targetActivity != null }
+        assertEquals(APP_ICONS.size, icons.size)
+        val sheet = Bitmap.createBitmap(10 * 160, 4 * 160, Bitmap.Config.ARGB_8888); val canvas = Canvas(sheet); canvas.drawColor(0xff7090a0.toInt())
+        for ((i, icon) in APP_ICONS.withIndex()) {
+            val own = icons.single { it.name.endsWith(if (icon == AppIcon.OWN) ".MainActivity" else ".Icon${icon.number}") }
+            val whole = app.getDrawable(own.iconResource) as android.graphics.drawable.AdaptiveIconDrawable
+            for ((k, layers) in listOf(listOf(whole.background, whole.foreground), listOf(whole.monochrome!!)).withIndex()) {
+                canvas.save(); canvas.translate(i % 10 * 160f + 10, (i / 10 * 2 + k) * 160f + 10); canvas.clipRect(0, 0, 140, 140)
+                for (layer in layers) { layer.setBounds(-35, -35, 175, 175); layer.draw(canvas) }
+                canvas.restore()
+            }
+        }
+        File("build/screens").mkdirs(); File("build/screens/icons.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test fun `text follows the settings`() {
         val note = pictured()
         start()
         button("الإعدادات").performClick()
         shot("settings")
-        rule.onNodeWithText("Inter + IBM Plex Sans Arabic").performClick()
+        rule.onNodeWithText("الخط").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Inter + IBM Plex Sans Arabic").performClick(); rule.waitForIdle()
         shot("settings-font")
         rule.onNodeWithContentDescription("النص العربي").performSemanticsAction(SemanticsActions.SetProgress) { it(125f) }
         rule.onNodeWithContentDescription("النص الإنجليزي").performSemanticsAction(SemanticsActions.SetProgress) { it(90f) }
@@ -487,10 +520,12 @@ class ScreensTest {
         shot("licences")
         rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst().performSemanticsAction(SemanticsActions.Dismiss)
         rule.waitForIdle()
-        rule.onNodeWithText("داكن").performScrollTo().performClick()
+        rule.onNodeWithText("فاتح أو داكن").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("داكن").performClick(); rule.waitForIdle()
         assertEquals(true, app.prefs.dark)
         shot("settings-dark")
-        rule.onNodeWithText("حسب الجهاز").performScrollTo().performClick()
+        rule.onNodeWithText("فاتح أو داكن").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("حسب الجهاز").performClick(); rule.waitForIdle()
         assertEquals(null, app.prefs.dark)
         rule.onNodeWithText("نوتاتي").performClick()
         shot("home-font"); openMeetings(); shot("notes-font")
@@ -549,7 +584,8 @@ class ScreensTest {
         rule.onNodeWithText("اجتماعات").performClick(); rule.waitForIdle()
 
         rule.onNodeWithText("نوتاتي", useUnmergedTree = true).performClick()
-        row("كل الملاحظات").performClick()
+        row("كل الملاحظات").performClick(); rule.waitForIdle()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(sample.title))
         row(sample.title).performClick(); rule.waitForIdle()
         val open = editor()!!
         rule.runOnUiThread { open.change { d, _, _ -> d.setSectionOpen(d.lines.indexOfFirst { it.kind == io.github.mabdulwahed.notati.text.Kind.SUMMARY }, false) } }
@@ -561,9 +597,10 @@ class ScreensTest {
 
     @Test fun `the interface can be in English, and stays so`() {
         val note = pictured()
-        val scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
+        val scenario = ActivityScenario.launch(NotatiActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
         button("الإعدادات").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("English").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("اللغة").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("English").performClick(); rule.waitForIdle()
         scenario.onActivity { activity = it }; rule.waitForIdle()
         // Still on the settings page
         rule.onNodeWithText("Appearance").assertExists()
@@ -1229,6 +1266,17 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers = "ar-w400dp-h840dp-night-xhdpi")
+    fun `a list of all notes says the folder of each`() {
+        pictured(); start()
+        rule.onNodeWithText("كل الملاحظات").performClick(); rule.waitForIdle(); shot("all-notes")
+        assertTrue(rule.onAllNodesWithText("اجتماعات").fetchSemanticsNodes().isNotEmpty())
+        button("عرض شبكي").performClick(); rule.waitForIdle(); shot("all-grid")
+        rule.onNodeWithText("نوتاتي").performClick(); rule.waitForIdle()
+        openMeetings()
+        assertEquals("its own list has it as the title alone, and in the path", 2, rule.onAllNodesWithText("اجتماعات").fetchSemanticsNodes().size)
+    }
+
+    @Test @Config(qualifiers = "ar-w400dp-h840dp-night-xhdpi")
     fun `dark`() {
         val note = pictured()
         start(); shot("home-dark"); openMeetings(); shot("notes-dark")
@@ -1399,7 +1447,7 @@ class ScreensTest {
     }
 
     @Test fun `a page starts from its top when it is opened again`() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
+        val scenario = ActivityScenario.launch(NotatiActivity::class.java).onActivity { activity = it }; rule.waitForIdle()
         button("الإعدادات").performClick()
         rule.onNodeWithText("رخص الخطوط").performScrollTo(); rule.onNodeWithText("تسجيل الدخول بحساب Microsoft").assertIsNotDisplayed()
         // Another app is opened meanwhile, and all pages are kept for coming back.
