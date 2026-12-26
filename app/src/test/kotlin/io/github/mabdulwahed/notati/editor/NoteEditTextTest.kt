@@ -3,6 +3,12 @@ package io.github.mabdulwahed.notati.editor
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.HardwareRenderer
+import android.graphics.PixelFormat
+import android.graphics.RenderNode
+import android.media.ImageReader
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -11,6 +17,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import io.github.mabdulwahed.notati.text.*
 import io.github.mabdulwahed.notati.ui.Light
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,8 +25,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 import kotlin.random.Random
+
+private const val WIDE = 800
 
 /** The editor's view, typed in the way a keyboard does it. */
 @RunWith(RobolectricTestRunner::class)
@@ -42,6 +53,76 @@ class NoteEditTextTest {
     private fun html() = view.doc.write().html
     private fun same(html: String) = assertTrue(html(), sameHtml(html, html()))
     private fun looks() = view.doc.lines.indices.map { i -> view.text.getSpans(view.doc.startOf(i), view.doc.endOf(i) + 1, LineSpan::class.java).single { view.text.getSpanStart(it) == view.doc.startOf(i) }.look }
+
+    /** Lives as long as a window does: closing it would throw away what is kept of the drawn text. */
+    private val screen = lazy { HardwareRenderer().apply { start() } }
+    @After fun closeScreen() { if (screen.isInitialized()) screen.value.destroy() }
+
+    /** What the screen shows. It keeps the drawn text in blocks, which a bitmap's canvas does not. */
+    private fun onScreen(height: Int): Bitmap {
+        val node = RenderNode("note").apply { setPosition(0, 0, WIDE, height) }
+        val canvas = node.beginRecording(WIDE, height)
+        canvas.drawColor(Color.WHITE)
+        view.draw(canvas)
+        node.endRecording()
+        return ImageReader.newInstance(WIDE, height, PixelFormat.RGBA_8888, 1).use { reader ->
+            screen.value.setSurface(reader.surface)
+            screen.value.setContentRoot(node)
+            screen.value.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+            reader.acquireNextImage().use { image ->
+                val plane = image.planes[0]
+                Bitmap.createBitmap(plane.rowStride / plane.pixelStride, height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(plane.buffer) }
+            }.also { screen.value.setSurface(null) }
+        }
+    }
+    /** As wide as the activity, which lays its page out by itself too. */
+    private fun fill() { view.measure(View.MeasureSpec.makeMeasureSpec(WIDE, View.MeasureSpec.EXACTLY), 0); view.layout(0, 0, WIDE, view.measuredHeight) }
+    private fun onPaper(height: Int) = Bitmap.createBitmap(WIDE, height, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(Color.WHITE); view.draw(this) } }
+    /** The rows of a picture that have something dark on them. */
+    private fun inked(b: Bitmap) = (0 until b.height).filter { y -> (0 until WIDE).count { x -> Color.red(b.getPixel(x, y)) < 128 } > 3 }
+    private fun assertShownInPlace(name: String) {
+        val height = view.height
+        val (screen, paper) = onScreen(height) to onPaper(height)
+        File("build/screens").mkdirs()
+        for ((kind, b) in listOf("screen" to screen, "paper" to paper)) File("build/screens/$name-$kind.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val (a, b) = inked(screen).toSet() to inked(paper).toSet()
+        assertTrue(b.size > 100)
+        val apart = (a - b).size + (b - a).size
+        assertTrue("$apart rows of ${b.size} differ", apart < b.size / 20)
+    }
+
+    private val pasted = "<table><tbody><tr><td>MACHINE MODEL</td><td>KDT KE-396JC</td></tr><tr><td>DESCRIPTION</td><td>Soft-Forming Edge Bander</td></tr><tr><td>ORIGIN</td><td>China</td></tr><tr><td></td><td></td></tr></tbody></table><p></p>" +
+        "<table><tbody><tr><td>OVERVIEW &amp; FUNCTIONS</td><td></td></tr></tbody></table><p></p>" +
+        "<table><tbody><tr><td>The KE-396JC Soft-Forming Edge Bander features servo-controlled profile milling, tape scoring and gluing, servo-controlled pressing, fine trimming, end cutting, scraping, flat scraping, and buffing.</td></tr></tbody></table><p></p>" +
+        "<table><tbody><tr><td>GENERAL FEATURES</td><td></td></tr></tbody></table><ul>" +
+        listOf("Four edge profiles" to "It can process four edge profiles: full arc, beveled straight, duckbill arc, and beveled arc.", "One-touch profile switching" to "It features servo control and supports one-touch profile switching for higher efficiency.",
+            "Servo profile milling" to "The servo profile milling unit features four servo axes for precise cutter control and supports quick profile switching. Two counter-rotating cutters for each profile minimize edge chipping and tape lifting.",
+            "Servo pressing" to "The servo pressing unit supports one-touch profile switching for precise pressing.", "Tape grooving" to "The tape grooving unit features servo-controlled grooving height adjustment, with a position indicator for quick grooving depth adjustment.",
+        ).joinToString("") { (a, b) -> "<li><p><strong>$a:</strong> $b</p></li>" }.repeat(8) + "</ul>" // long enough for many blocks
+
+    /** A note that is on the screen, as it is after it was opened. */
+    private fun open(html: String) { view.load(parseHtml(html)); fill(); shadowOf(Looper.getMainLooper()).idle(); fill(); onScreen(view.height) }
+
+    @Test fun `the text after a table stays below it when a note is opened`() {
+        view.load(parseHtml(pasted))
+        fill()
+        onScreen(view.height) // the tables come only after this frame
+        shadowOf(Looper.getMainLooper()).idle()
+        fill()
+        assertShownInPlace("pasted-from-word")
+    }
+
+    @Test fun `the text after a table moves down when a cell gets longer`() {
+        open(pasted)
+        view.writeCell(Cell(view.doc.tables[0].id, 3, 1), "a long text in the last cell ".repeat(8)); fill()
+        assertShownInPlace("longer-cell")
+    }
+
+    @Test fun `the text below a line moves down when it becomes a heading`() {
+        open("<p>abc</p>" + pasted)
+        view.edit { _, _, _ -> Edited(parseHtml("<h1>abc</h1>$pasted"), 0) }; fill()
+        assertShownInPlace("higher-line")
+    }
 
     @Test fun `a list goes on with enter and ends with a second one`() {
         load("<ul><li><p>أول</p></li></ul>")
