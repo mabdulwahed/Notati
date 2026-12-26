@@ -1,17 +1,11 @@
 package io.github.mabdulwahed.notati.data
 
-import android.content.ContentResolver
-import android.graphics.Bitmap
-import io.github.mabdulwahed.notati.ui.readPicture
-import android.database.sqlite.SQLiteException
-import android.net.Uri
-import android.provider.OpenableColumns
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
@@ -21,6 +15,48 @@ import java.io.InputStream
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Executors
+import java.util.logging.Level
+import java.util.logging.Logger
+
+private val log = Logger.getLogger("Store")
+
+/** What the store keeps in its database. Called on the store's own thread, one after another. */
+interface Records {
+    fun noteIds(): List<String>
+    fun note(id: String): Note?
+    fun put(notes: List<Note>)
+    fun deleteNotes(ids: List<String>)
+
+    fun folders(): List<Folder>
+    fun putFolders(folders: List<Folder>)
+    fun deleteFolder(id: String)
+
+    fun labels(): List<Label>
+    fun putLabels(labels: List<Label>)
+    fun deleteLabel(id: String)
+
+    /** Newest first. */
+    fun versionIds(noteId: String): List<String>
+    fun versions(noteId: String): List<Version>
+    fun lastVersionAt(noteId: String): String?
+    fun hasVersion(noteId: String, title: String, body: String): Boolean
+    /** Whether an earlier text has this in it. */
+    fun inVersions(part: String): Boolean
+    fun add(version: Version)
+    fun deleteVersions(ids: List<String>)
+    fun deleteVersionsOf(noteIds: List<String>)
+
+    fun gone(): List<String>
+    fun putGone(ids: List<Gone>)
+    fun dropGone(ids: List<String>)
+}
+
+/** The database: Room's on Android, and SQLite itself on Windows. */
+interface Shelf {
+    fun records(): Records
+    /** Does all of the work or nothing of it. */
+    fun together(work: () -> Unit)
+}
 
 const val TRASH_DAYS = 30L
 const val MAX_VERSIONS = 50
@@ -29,7 +65,7 @@ const val MAX_VERSIONS = 50
  * Every note, folder and label, in memory for the screens and in the database for good. Changes show at once; one thread writes them,
  * in the order they were made. Called on the main thread.
  */
-class Store(private val database: NotesDatabase, private val folder: File, private val deviceId: String, private val main: (() -> Unit) -> Unit) {
+class Store(private val database: Shelf, private val folder: File, private val deviceId: String, private val main: (() -> Unit) -> Unit) {
     var notes by mutableStateOf<List<Note>>(emptyList())
         private set
     var folders by mutableStateOf<List<Folder>>(emptyList())
@@ -47,14 +83,14 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     var fetched by mutableIntStateOf(0)
 
     private val writer = Executors.newSingleThreadExecutor()
-    internal val records get() = database.records()
+    val records get() = database.records()
 
     /** `report` is off for work whose own screen says how it went. */
-    internal fun <T> write(report: Boolean = true, work: () -> T): Deferred<T> {
+    fun <T> write(report: Boolean = true, work: () -> T): Deferred<T> {
         val done = CompletableDeferred<T>()
         writer.execute {
             try { done.complete(work()) } catch (e: Exception) {
-                Log.e("Store", "a change was not saved", e)
+                log.log(Level.SEVERE, "a change was not saved", e)
                 if (report) main { failed = true }
                 done.completeExceptionally(e)
             }
@@ -66,10 +102,10 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     @Volatile private var unsaved = false
 
     /** Writes a change of notes, folders or labels, all of it or nothing. */
-    private fun keep(work: () -> Unit) = write { try { database.runInTransaction(work) } catch (e: Exception) { unsaved = true; throw e } }
+    private fun keep(work: () -> Unit) = write { try { database.together(work) } catch (e: Exception) { unsaved = true; throw e } }
 
     /** Another try for what could not be written, as the phone may have room again. */
-    suspend fun retry() { if (unsaved) try { secure() } catch (e: SQLiteException) { Log.i("Store", "still not saved", e) } }
+    suspend fun retry() { if (unsaved) try { secure() } catch (e: CancellationException) { throw e } catch (e: Exception) { log.log(Level.INFO, "still not saved", e) } }
 
     /** Returns once everything is in the database, after another try for what failed before. Fails if that can't be written either. */
     suspend fun secure() {
@@ -78,7 +114,7 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         val (n, f, l) = Triple(notes, folders, labels)
         val g = gone.toList()
         write(report = false) {
-            database.runInTransaction { records.put(n); records.putFolders(f); records.putLabels(l); records.deleteNotes(g); g.forEach { records.deleteFolder(it); records.deleteLabel(it) }; records.putGone(g.map(::Gone)) }
+            database.together { records.put(n); records.putFolders(f); records.putLabels(l); records.deleteNotes(g); g.forEach { records.deleteFolder(it); records.deleteLabel(it) }; records.putGone(g.map(::Gone)) }
             unsaved = false
         }.await()
     }
@@ -114,7 +150,7 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         }
         // Read one by one, because Android hands over at most 2 MB of a query at a time, and one long note can fill much of that.
         val ids = records.noteIds()
-        val read = ids.map { id -> runCatching { records.note(id) }.onFailure { Log.e("Store", "a note can't be read", it) } }
+        val read = ids.map { id -> runCatching { records.note(id) }.onFailure { log.log(Level.SEVERE, "a note can't be read", it) } }
         val (n, f, l) = Triple(read.mapNotNull { it.getOrNull() }, records.folders(), records.labels())
         val g = records.gone().toSet()
         if (read.none { it.isFailure }) runCatching { dropKept(n) }
@@ -192,7 +228,7 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     }
 
     /** Puts a note's text in its history unless it is there already. Returns whether it was added. */
-    internal fun keepVersion(note: Note): Boolean {
+    fun keepVersion(note: Note): Boolean {
         if (note.title.isBlank() && note.text.isBlank()) return false
         if (records.hasVersion(note.id, note.title, note.body)) return false
         val all = records.versionIds(note.id)
@@ -279,32 +315,30 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     /** Whether the file was removed to make room, so that it comes back only when it is wanted. */
     fun isFreed(att: Attachment) = freedMark(att).exists()
 
-    /** Removes the file from the phone. The caller has made sure that OneDrive has it. Not for the main thread. */
-    internal fun free(att: Attachment) {
-        if (att.isPicture) runCatching { readPicture(fileOf(att), 480)?.let { small -> smallOf(att).outputStream().use { small.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it) } } }
+    /** Removes the file from the phone. `shrink` makes the small copy of a picture. The caller has made sure that OneDrive has it. Not for the main thread. */
+    fun free(att: Attachment, shrink: (from: File, to: File) -> Unit) {
+        if (att.isPicture) runCatching { shrink(fileOf(att), smallOf(att)) }
         check(freedMark(att).createNewFile() || freedMark(att).exists())
         fileOf(att).delete()
     }
 
     /** The file is here again. */
-    internal fun brought(att: Attachment) { freedMark(att).delete(); smallOf(att).delete() }
+    fun brought(att: Attachment) { freedMark(att).delete(); smallOf(att).delete() }
 
     /** The day a file was last opened decides when a large one may go. */
     fun used(att: Attachment) { fileOf(att).setLastModified(System.currentTimeMillis()) }
 
     private fun safeName(name: String) = name.replace(Regex("""[\\/:*?"<>|%#\u0000-\u001f]"""), "_").trimStart('.').takeLast(80).ifEmpty { "file" }
 
-    /** Copies a picked file into the app. Not for the main thread. */
-    fun add(resolver: ContentResolver, uri: Uri): Attachment {
-        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "file"
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
+    /** Copies a file into the app. Not for the main thread. */
+    fun add(name: String, mime: String, from: InputStream): Attachment {
         val att = Attachment(buildJsonObject {
             put("id", newKey()); put("name", name)
             put("type", if (mime.startsWith("image/")) "image" else if (mime.startsWith("video/")) "video" else "file")
             put("mime", mime); put("size", 0); put("driveItemId", ""); put("uploaded", false); put("hasThumb", false)
         })
         val to = fileOf(att)
-        resolver.openInputStream(uri)!!.use { copy(it, to) }
+        copy(from, to)
         return Attachment(JsonObject(att.json + ("size" to JsonPrimitive(to.length()))))
     }
 
@@ -352,7 +386,7 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
         }
     }
 
-    internal fun copy(from: InputStream, to: File) {
+    fun copy(from: InputStream, to: File) {
         to.parentFile!!.mkdirs()
         val part = File(to.path + ".part")
         part.outputStream().use { from.copyTo(it) }
@@ -360,7 +394,7 @@ class Store(private val database: NotesDatabase, private val folder: File, priva
     }
 
     /** Shows what a backup brought. */
-    internal fun reload() {
+    fun reload() {
         val (n, f, l) = Triple(records.noteIds().mapNotNull { records.note(it) }, records.folders(), records.labels())
         val back = (n.map { it.id } + f.map { it.id } + l.map { it.id }).toSet()
         records.dropGone(back.toList())

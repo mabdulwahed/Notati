@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mabdulwahed.notati.data.Place
 import io.github.mabdulwahed.notati.data.NotABackup
 import io.github.mabdulwahed.notati.data.reminder
 import io.github.mabdulwahed.notati.data.restoreBackup

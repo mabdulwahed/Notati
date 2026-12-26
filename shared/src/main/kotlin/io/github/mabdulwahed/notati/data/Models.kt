@@ -122,10 +122,13 @@ data class Label(@PrimaryKey val id: String = newKey(), val name: String, val co
     }
 }
 
-/** An earlier text of a note, on this phone only. */
+/** A note, folder or label that was deleted here for good. Without this, one that is not here is only missing, and OneDrive keeps it. */
+@Entity(tableName = "gone") data class Gone(@PrimaryKey val id: String)
+
+/** An earlier text of a note, on this device only. */
 @Entity(tableName = "versions", indices = [Index("noteId")])
 data class Version(@PrimaryKey val id: String = newKey(), val noteId: String, val at: String, val title: String, val body: String, val text: String)
 
-internal fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.flag(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 private fun JsonObject.without(keys: Set<String>) = JsonObject(filterKeys { it !in keys })

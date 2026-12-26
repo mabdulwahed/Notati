@@ -1,6 +1,7 @@
 package io.github.mabdulwahed.notati.sync
 
 import android.util.Log
+import io.github.mabdulwahed.notati.data.free
 import io.github.mabdulwahed.notati.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred

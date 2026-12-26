@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.data.Place
 import io.github.mabdulwahed.notati.data.Folder
 import io.github.mabdulwahed.notati.data.Label
 import io.github.mabdulwahed.notati.data.byName

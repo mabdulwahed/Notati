@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
+import io.github.mabdulwahed.notati.data.Place
 import io.github.mabdulwahed.notati.data.flatten
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment

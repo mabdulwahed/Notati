@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mabdulwahed.notati.App
 import io.github.mabdulwahed.notati.R
+import io.github.mabdulwahed.notati.data.add
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Link
 import io.github.mabdulwahed.notati.data.Note
