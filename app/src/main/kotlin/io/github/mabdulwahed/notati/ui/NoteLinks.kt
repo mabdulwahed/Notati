@@ -36,25 +36,10 @@ import io.github.mabdulwahed.notati.data.*
 import io.github.mabdulwahed.notati.editor.LinkedNote
 import io.github.mabdulwahed.notati.text.*
 
-/** What a note is called where another speaks of it: its title, or its first words. */
-fun Context.nameOf(note: Note) = note.title.ifBlank {
-    // The words can hold the name of a locked note.
-    if (NOTE_LINK in note.body) "" else note.text.replace(ATOM, ' ').replace("\t", " · ").lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
-}.trim().take(120).ifEmpty { note.attachments.firstOrNull()?.name ?: getString(R.string.untitled) }
-
-/** The name that a link to a note shows. `hidden` are the folders that are locked now. Null for a note that is not here. */
-fun Context.nameOfLinked(store: Store, id: String, hidden: Set<String>): String? {
-    val note = store.note(id) ?: return null
-    return if (note.folderId in hidden) getString(R.string.locked_note) else nameOf(note)
-}
-
-/** The note with the names that the notes it links to have now, for a place that only shows it. */
-fun Context.named(store: Store, note: Note, hidden: Set<String>): Note {
-    if (NOTE_LINK !in note.body) return note
-    val doc = parseHtml(note.body)
-    val now = doc.nameLinks { nameOfLinked(store, it, hidden) }
-    return if (now == doc) note else now.write().let { note.copy(body = it.html, text = it.text) }
-}
+private val Context.names get() = Names(getString(R.string.untitled), getString(R.string.locked_note))
+fun Context.nameOf(note: Note) = names.of(note)
+fun Context.nameOfLinked(store: Store, id: String, hidden: Set<String>): String? = names.ofLinked(store, id, hidden)
+fun Context.named(store: Store, note: Note, hidden: Set<String>): Note = names.named(store, note, hidden)
 
 fun AppState.named(note: Note) = context.named(store, note, hidden)
 
@@ -73,12 +58,8 @@ fun AppState.linked(id: String): LinkedNote {
     }
 }
 
-/** A note that links to another, with the words around the link and where its name is in them. */
-class Mention(val note: Note, val around: Pair<String, IntRange>?)
-
-/** The notes that may be seen now and link to this one, the last edited first. */
-fun AppState.mentions(id: String): List<Mention> = notes.filter { !it.trashed && it.id != id && "${noteHref(id)}\"" in it.body }.sortedByDescending { it.updatedAt }
-    .map { Mention(it, parseHtml(named(it).body).aroundLink(id)) }
+/** The notes that may be seen now and link to this one. */
+fun AppState.mentions(id: String): List<Mention> = mentionsOf(id, notes, ::named)
 
 @Composable
 fun Mentions(app: AppState, id: String, onOpen: (String) -> Unit) {
@@ -112,8 +93,6 @@ private fun NoteRow(name: String, about: @Composable () -> Unit, onClick: () -> 
     }
 }
 
-private const val MOST = 50
-
 /** The notes to link to, but not `except`: those edited last, or those with the words that are typed, first in their names. */
 @Composable
 fun NotePicker(app: AppState, except: String, onClose: () -> Unit, onChoose: (Note) -> Unit) = Sheet(stringResource(R.string.link_note), onClose) {
@@ -122,13 +101,7 @@ fun NotePicker(app: AppState, except: String, onClose: () -> Unit, onChoose: (No
     val query = field.text.toString()
     val words = remember(query) { searchWords(query) }
     val names = remember(app.notes) { app.notes.filter { !it.trashed && it.id != except && !it.isEmpty }.sortedByDescending { it.updatedAt }.map { it to normalize(app.context.nameOf(it)) } }
-    val list = remember(names, words) {
-        if (words.isEmpty()) names.take(MOST).map { it.first }
-        else {
-            val (named, others) = names.partition { (_, name) -> words.all { it in name } }
-            (named + others.filter { (note, name) -> normalize(app.named(note).text).let { text -> words.all { it in text || it in name } } }).take(MOST).map { it.first }
-        }
-    }
+    val list = remember(names, words) { linkable(names, words, app::named) }
     val hint = stringResource(R.string.search)
     Row(Modifier.fillMaxWidth().height(48.dp).background(c.field, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Glyph(R.drawable.ic_search, null, c.muted, 20.dp)

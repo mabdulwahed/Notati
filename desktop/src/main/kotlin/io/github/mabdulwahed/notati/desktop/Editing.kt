@@ -28,11 +28,15 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
     var moves by mutableIntStateOf(0)
         private set
 
+    /** The tables, whose cells are written in one at a time. */
+    val cells = Cells(this)
+
     /** A note in the trash is only read. */
     var readOnly = false
 
-    private class Snapshot(val doc: Doc, val anchor: Int, val cursor: Int)
-    private enum class Run { TYPING, DELETING }
+    private class Snapshot(val doc: Doc, val anchor: Int, val cursor: Int, val cell: Cell?)
+    private fun here() = Snapshot(doc, anchor, cursor, cells.open)
+    private enum class Run { TYPING, DELETING, CELL }
     private val undo = ArrayDeque<Snapshot>()
     private val redo = ArrayDeque<Snapshot>()
     private var steps by mutableIntStateOf(0) // so that the buttons hear of the two above
@@ -52,7 +56,7 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
     }
 
     fun load(new: Doc) {
-        doc = new; anchor = 0; cursor = 0; composing = null; typing = null; run = null
+        doc = new; anchor = 0; cursor = 0; composing = null; typing = null; run = null; cells.close()
         undo.clear(); redo.clear(); steps++
     }
 
@@ -70,7 +74,7 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
 
     fun select(anchor: Int, cursor: Int = anchor) {
         this.anchor = allowed(anchor); this.cursor = allowed(cursor)
-        composing = null; typing = null; run = null; moves++
+        composing = null; typing = null; run = null; cells.close(); moves++
     }
 
     /** Moves the cursor. With `extend` the selection grows to it. */
@@ -129,7 +133,7 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
 
     private fun remember() {
         if (readOnly) return
-        undo.addLast(Snapshot(doc, anchor, cursor))
+        undo.addLast(here())
         while (undo.size > 200) undo.removeFirst()
         redo.clear(); steps++
     }
@@ -173,6 +177,30 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
         if (a < b) for (m in doc.noteLinks) if (m.start < b && m.end > a) { from = minOf(from, m.start); to = maxOf(to, m.end) }
         return from to to
     }
+
+    private var lastCell: Cell? = null
+    /** Letters typed in a cell one after another are undone together. */
+    fun writeCell(at: Cell, text: String) {
+        val new = doc.changeTable(at.table) { it.with(at.row, at.column, text) }
+        if (new == doc || readOnly) return
+        goOn(Run.CELL, lastCell != at)
+        lastCell = at; doc = new
+    }
+    fun leaveTable(line: Int, after: Boolean) = select(doc.startOf(line) + if (after) 1 else 0)
+
+    /** Gives the links to notes the names they have now, which is no edit. The cursor stays between the same letters. */
+    fun nameLinks(name: (String) -> String?) {
+        val new = doc.nameLinks(name)
+        if (new == doc) return
+        val pairs = doc.noteLinks.zip(new.noteLinks)
+        fun moved(p: Int) = (p + pairs.filter { (old, _) -> old.end <= p }.sumOf { (old, now) -> (now.end - now.start) - (old.end - old.start) }).coerceIn(0, new.text.length)
+        val (a, b) = moved(anchor) to moved(cursor)
+        doc = new; anchor = a; cursor = b; composing = null; run = null
+    }
+
+    /** Puts a link to a note in the text, or leads one that is there to it. */
+    fun linkTo(id: String, name: String, instead: Mark?) =
+        edit { d, a, b -> if (instead != null && instead in d.marks) Edited(d.relink(instead, id, name), minOf(a, instead.start)) else d.insertNoteLink(id, name, b) }
 
     fun type(text: String) {
         if (text == "\n") return enter()
@@ -313,8 +341,9 @@ class Editing(doc: Doc = Doc(), private val clock: () -> Long = System::currentT
     fun redo() = step(redo, undo)
     private fun step(from: ArrayDeque<Snapshot>, to: ArrayDeque<Snapshot>) {
         val last = from.removeLastOrNull() ?: return
-        to.addLast(Snapshot(doc, anchor, cursor))
+        to.addLast(here())
         doc = last.doc; anchor = last.anchor; cursor = last.cursor
-        composing = null; typing = null; run = null; steps++; moves++
+        composing = null; typing = null; run = null; steps++
+        if (last.cell == null) { cells.close(); moves++ } else cells.open(last.cell)
     }
 }

@@ -62,6 +62,8 @@ class Tongue private constructor(val english: Boolean) {
         }
     }
 
+    fun day(at: LocalDate = LocalDate.now()): String = at.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
+
     companion object {
         private val arabic by lazy { Tongue(false) }
         private val latin by lazy { Tongue(true) }

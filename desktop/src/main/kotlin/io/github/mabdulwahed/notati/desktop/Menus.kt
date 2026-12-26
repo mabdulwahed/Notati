@@ -44,6 +44,8 @@ fun Desk.noteChoices(notes: List<Note>, red: Color, inList: Boolean = true): Lis
         Choice("tag", words.say("labels")) { askLabels(notes) },
         Choice("palette", words.say("note_color")) { askColor(notes) },
         Choice("folder_input", words.say("move")) { askFolder(notes) },
+        one?.takeIf { store.note(it.id) != null }?.let { Choice("history", words.say("versions")) { askVersions(it) } },
+        one?.takeIf { store.note(it.id) != null }?.let { Choice("file_text", words.say("save_pdf")) { savePdf(it) } },
         one?.let { Choice("copy", words.say("copy_note")) { duplicate(it) } },
         Choice(if (archived) "archive_restore" else "archive", words.say(if (archived) "do_unarchive" else "do_archive")) { archive(notes, !archived) },
     ) + listOf(null, Choice("trash_2", words.say("delete"), if (inList) "Delete" else "", tint = red) { trash(notes) })
@@ -78,7 +80,7 @@ private fun Dots(colors: Map<String, Color>, chosen: String?, onChoose: (String)
 
 fun Desk.askFolder(notes: List<Note>) = ask(Sheet(words.say("move")) {
     val now = notes.map { n -> n.folderId?.takeIf { id -> store.folders.any { it.id == id } } }.toSet()
-    FolderRows(this, now.takeIf { it.size == 1 }.orEmpty()) { move(notes, it); closeSheet() }
+    FolderRows(this@askFolder, now.takeIf { it.size == 1 }.orEmpty()) { move(notes, it); closeSheet() }
 })
 
 /** Null is the inbox. */
@@ -184,7 +186,8 @@ fun Desk.folderChoices(folder: Folder, red: Color): List<Choice?> {
         Choice("pencil", words.say("rename")) { askName("folder_name", folder.name, { taken(it, folder.parentId, folder.id) }) { store.save(folder.copy(name = it)) } },
         Choice(folderIcon(folder.icon), words.say("change_icon")) { ask(Sheet(words.say("change_icon")) { Icons(folder.icon) { store.save(folder.copy(icon = it)); closeSheet() } }) },
         if (up == null && room.isEmpty()) null else Choice("folder_input", words.say("move_to")) { askParent(folder, room, up) },
-        if (siblings.size < 2) null else Choice("arrow_up_down", words.say("arrange")) { ask(Sheet(words.say("arrange"), ::closeSheet) { Arrange(this, siblings) }) },
+        lockChoice(folder),
+        if (siblings.size < 2) null else Choice("arrow_up_down", words.say("arrange")) { ask(Sheet(words.say("arrange"), ::closeSheet) { Arrange(this@folderChoices, siblings) }) },
     ) + listOf(null, Choice("trash_2", words.say("delete"), tint = red) {
         confirm(words.say("delete_folder", folder.name), words.say("delete_folder_hint", inboxName), words.say("delete")) { saveOpen(); store.delete(folder) }
     })

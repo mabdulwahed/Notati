@@ -58,8 +58,9 @@ private fun Follow(desk: Desk) {
     val open = desk.open
     LaunchedEffect(open) { if (open != null) snapshotFlow { open.title.text to open.editing.doc }.collect { delay(400); open.save() } }
     LaunchedEffect(open, desk.store.notes) { desk.follow() }
-    LaunchedEffect(desk.wanted, desk.sheet == null, desk.section) {
-        if (desk.sheet != null || desk.section != null || !desk.store.loaded) return@LaunchedEffect
+    LaunchedEffect(open, desk.store.notes, desk.hidden) { open?.nameLinks() }
+    LaunchedEffect(desk.wanted, desk.sheet == null, desk.section, desk.lock.appOpen) {
+        if (!desk.lock.appOpen || desk.sheet != null || desk.section != null || !desk.store.loaded) return@LaunchedEffect
         withFrameNanos { } // what it goes to is on the page by then
         val to = when (desk.zone) { Zone.LIST -> desk.listKeys; Zone.SEARCH -> desk.searchKeys; Zone.TITLE -> desk.titleKeys; Zone.TEXT -> desk.textKeys }
         if (runCatching { to.requestFocus() }.isFailure) runCatching { desk.listKeys.requestFocus() } // it has left the page
@@ -79,6 +80,7 @@ private fun BoxScope.Over(desk: Desk) {
 fun NoteShell(desk: Desk) = Chosen(desk.prefs) {
     Follow(desk)
     Box(Modifier.fillMaxSize().background(LocalColors.current.card)) {
+        if (!desk.lock.appOpen) return@Box LockPage(desk, null, t("app_locked"), Modifier.fillMaxWidth(), asks = false, desk::openApp)
         desk.open?.let { key(it) { NotePage(desk, it, Modifier.fillMaxSize()) } }
         Over(desk)
     }
@@ -92,11 +94,19 @@ fun Shell(desk: Desk, folder: File? = null, onOpenFolder: () -> Unit = {}) = Cho
     LaunchedEffect(store.loaded) { if (store.loaded) { if (desk.sync?.signedIn != true) store.emptyTrash(Instant.now()); desk.start() } }
     LaunchedEffect(desk.sync?.leftBehind) { if ((desk.sync?.leftBehind ?: 0) > 0) desk.section = Part.ACCOUNT }
     LaunchedEffect(store.folders, store.labels) { if (store.loaded) desk.leaveMissing() }
+    LaunchedEffect(store.loaded) { if (store.loaded) desk.titles.look() }
+    LaunchedEffect(desk.hidden, store.notes) { if (store.loaded) desk.hideLocked() }
+    LaunchedEffect(desk.lock.closings) { if (desk.lock.closings > 0) desk.closeOver() }
     val open = desk.open
     Follow(desk)
     Box(Modifier.fillMaxSize().background(c.page).doubled(desk)) {
         if (store.unopened) return@Box Unopened { store.load() }
         if (!store.loaded) return@Box
+        if (!desk.lock.appOpen) {
+            LockPage(desk, null, t("app_locked"), Modifier.fillMaxWidth(), onOpen = desk::openApp)
+            desk.said?.takeIf { it.undo == null }?.let { Undo(it, Modifier.align(Alignment.BottomCenter)) {} }
+            return@Box
+        }
         Column {
             if (store.failed) Warning(t("save_failed")) { store.failed = false }
             if (store.unread) Warning(t("some_unread")) { store.unread = false }
@@ -116,7 +126,8 @@ fun Shell(desk: Desk, folder: File? = null, onOpenFolder: () -> Unit = {}) = Cho
                     if (desk.section != null) {
                         SettingsList(desk, minOf(list, 300.dp)); Edge()
                         SettingsPage(desk, Modifier.weight(1f), folder, onOpenFolder)
-                    } else {
+                    } else if (desk.lockedPlace) key(desk.place) { LockPage(desk, desk.nameOf(desk.place), t("folder_locked"), Modifier.weight(1f)) { desk.whenOpen(true) { desk.go(desk.place) } } }
+                    else {
                         NoteList(desk, if (grid) Modifier.weight(1f) else Modifier.width(list), grid)
                         if (!grid || open != null) Edge()
                         if (open != null) key(open) { NotePage(desk, open, if (grid) Modifier.width(beside) else Modifier.weight(1f)) }
@@ -125,7 +136,8 @@ fun Shell(desk: Desk, folder: File? = null, onOpenFolder: () -> Unit = {}) = Cho
                     }
                 }
                 Grip(t("resize_side"), side, 3.dp, onSide) { desk.prefs.sideWidth = it }
-                if (desk.section == null && grid) { if (open != null) Grip(t("resize_list"), maxWidth - beside, 1.dp, { onBeside(it?.let { at -> maxWidth - at }) }) { desk.prefs.besideWidth = if (it == 0) 0 else maxWidth.value.roundToInt() - it } }
+                if (desk.lockedPlace) Unit
+                else if (desk.section == null && grid) { if (open != null) Grip(t("resize_list"), maxWidth - beside, 1.dp, { onBeside(it?.let { at -> maxWidth - at }) }) { desk.prefs.besideWidth = if (it == 0) 0 else maxWidth.value.roundToInt() - it } }
                 else if (desk.section == null) Grip(t("resize_list"), side + list, 1.dp, { onList(it?.minus(side)) }) { desk.prefs.listWidth = if (it == 0) 0 else it - side.value.roundToInt() }
             }
         }
@@ -211,7 +223,7 @@ private fun Undo(said: Said, modifier: Modifier, onUndo: () -> Unit) {
     Row(modifier.padding(20.dp).shadow(8.dp, shape).background(if (c.dark) androidx.compose.ui.graphics.Color(0xff2a2a2d) else c.card, shape).border(1.dp, c.line, shape).heightIn(min = 46.dp).padding(start = 18.dp, end = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         if (said.icon != null) Glyph(said.icon, c.muted, 18.dp)
         Words(said.text, Modifier.padding(end = 12.dp))
-        if (said.undo != null) Button(t("undo"), icon = "undo_2", back = c.soft, front = c.accent, onClick = onUndo)
+        if (said.undo != null) Button(t(said.button.second), icon = said.button.first, back = c.soft, front = c.accent, onClick = onUndo)
     }
 }
 

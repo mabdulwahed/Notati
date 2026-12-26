@@ -141,7 +141,7 @@ fun SheetOver(desk: Desk, sheet: Sheet) {
         e.changes.forEach { it.consume() }
     } } }, Alignment.Center) {
         Column(
-            Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().heightIn(max = 640.dp).clip(RoundedCornerShape(16.dp)).background(if (c.dark) Color(0xff242427) else c.page).border(1.dp, c.line, RoundedCornerShape(16.dp))
+            Modifier.padding(24.dp).widthIn(max = sheet.width).fillMaxWidth().heightIn(max = 640.dp).clip(RoundedCornerShape(16.dp)).background(if (c.dark) Color(0xff242427) else c.page).border(1.dp, c.line, RoundedCornerShape(16.dp))
                 .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().let { if (it.type == PointerEventType.Press) it.changes.forEach { c -> c.consume() } } } }.padding(18.dp),
             Arrangement.spacedBy(14.dp),
         ) {
@@ -149,7 +149,7 @@ fun SheetOver(desk: Desk, sheet: Sheet) {
                 Words(sheet.title, Modifier.weight(1f), size = 18, weight = FontWeight.Bold, lines = 2)
                 Tool("x", t("close")) { desk.closeSheet() }
             }
-            sheet.content()
+            with(sheet) { content() }
         }
     }
 }

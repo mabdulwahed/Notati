@@ -234,6 +234,8 @@ $before = Read-Notes
 if (Get-Process Notati -ErrorAction SilentlyContinue) { Write-Host 'WRONG  it did not close'; $script:wrong += 'closing' }
 $prefs = Get-Content -Raw -Encoding utf8 "$data\prefs.json" | ConvertFrom-Json
 $prefs | Add-Member -Force dark $true
+# The lock asks Windows Hello. Here it is not set up, so there is nothing to ask for and the notes show.
+$prefs | Add-Member -Force lockApp $true
 [IO.File]::WriteAllText("$data\prefs.json", ($prefs | ConvertTo-Json))
 $app = Open-App
 Shot '8-again-dark'

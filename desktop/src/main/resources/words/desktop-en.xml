@@ -57,4 +57,27 @@
     <string name="file_missing">The file of this attachment is not on the computer</string>
     <string name="no_app">The file did not open. There may be no program for it on this computer.</string>
     <string name="file_updated">Your changes to %1$s are in the note</string>
+
+    <string name="row_below">Add a row below</string>
+    <string name="column_after">Add a column after it</string>
+
+    <string name="ctrl_click">Ctrl+click</string>
+    <string name="locked_note_open">Press to unlock it with Windows Hello</string>
+    <string name="linked_in_trash">The note that this link leads to is in Recently deleted.</string>
+
+    <string name="versions_what">Restoring a version does not lose the present text, which is kept as a version too. Versions are on this computer only.</string>
+
+    <string name="save_pdf">Save as PDF</string>
+    <string name="pdf_making">Making the PDF…</string>
+    <string name="pdf_no_browser">Saving a PDF needs Microsoft Edge or Chrome, and neither was found on this computer.</string>
+
+    <string name="backup_what">One file with all your notes, their folders, labels and attachments, which the phone can open too. Opening a backup deletes nothing and does not change the text of a note that is here. The file is not locked: whoever has it can read it.</string>
+    <string name="backup_not_saved">The backup could not be saved: %1$s</string>
+    <string name="backup_in_history">Here with a different text: %1$s. The text on the computer was kept, and that of the backup is among the earlier versions.</string>
+
+    <string name="lock_app_what">With the face, a finger or the PIN, through Windows Hello</string>
+    <string name="lock_what">Notes in a locked folder do not show in All notes or in search until you open it. The lock is on this computer only, and does not change your files in OneDrive.\n\nIt keeps someone at your computer from reading your notes in Notati, but does not encrypt their files on the disk.</string>
+    <string name="no_screen_lock">First set up Windows Hello in Windows Settings, under Accounts, Sign-in options.</string>
+    <string name="hello_failed">Windows Hello did not answer. Try again.</string>
+    <string name="cell">Cell</string>
 </resources>

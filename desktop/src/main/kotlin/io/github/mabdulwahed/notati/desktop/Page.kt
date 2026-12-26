@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -43,17 +44,27 @@ data class Look(val indent: Int, val marker: Marker?, val bars: List<Int>, val f
 /** What a line shows. One with the same words and look as before is not measured again. */
 private data class Key(val text: String, val kind: Kind, val level: Int, val done: Boolean, val rtl: Boolean, val align: String?, val marks: List<Mark>, val width: Int)
 
-class Cell(val text: TextLayoutResult, val at: Rect)
-
-class Row(val look: Look, val top: Float, val height: Float, val left: Float, val width: Float, val text: TextLayoutResult?, val picture: ImageBitmap?, val cells: List<Cell>) {
+class Row(val look: Look, val top: Float, val height: Float, val left: Float, val width: Float, val text: TextLayoutResult?, val picture: ImageBitmap? = null, val grid: Grid? = null, val card: LaidCard? = null) {
     val bottom get() = top + height
 }
+
+/** What the card of a link says: about a page on the web, or another note. `faint` is for a note in the trash. */
+data class Carded(val title: String, val about: String, val picture: ImageBitmap?, val icon: String, val note: Boolean = false, val faint: Boolean = false)
+class LaidCard(val said: Carded, val title: TextLayoutResult?, val about: TextLayoutResult, val side: Float)
+
+/** How the links of a note are shown: those with a card, which has a line of its own, and those to notes that are gone. */
+data class Links(val cards: Map<Mark, Carded> = emptyMap(), val gone: Set<Mark> = emptySet())
 
 /** What is under the mouse. */
 sealed interface Spot {
     data class Check(val line: Int) : Spot
     data class Fold(val line: Int) : Spot
     data class Atom(val line: Int) : Spot
+    data class Card(val line: Int, val link: Mark) : Spot
+    /** `place` is where in its text. */
+    data class InCell(val cell: Cell, val place: Int) : Spot
+    /** The bar under a wide table. */
+    data class Bar(val grid: Grid) : Spot
     data class Letters(val at: Int, val link: Mark?) : Spot
 }
 
@@ -62,17 +73,17 @@ sealed interface Spot {
  */
 class Page private constructor(
     val doc: Doc, private val rows: List<Row>, val height: Float, private val width: Int, private val colors: Colors, private val letters: Letters, private val density: Density,
-    private val measurer: TextMeasurer, private val measured: Map<Key, TextLayoutResult>,
+    private val measurer: TextMeasurer, private val measured: Map<Key, TextLayoutResult>, private val links: Links, private val slides: Slides,
 ) {
     private val dp = density.density
 
     companion object {
-        fun of(doc: Doc, width: Int, colors: Colors, letters: Letters, density: Density, measurer: TextMeasurer, pictureOf: (String) -> ImageBitmap?, before: Page? = null): Page {
+        fun of(doc: Doc, width: Int, colors: Colors, letters: Letters, density: Density, measurer: TextMeasurer, pictureOf: (String) -> ImageBitmap?, links: Links = Links(), slides: Slides = Slides(), before: Page? = null): Page {
             val old = before?.takeIf { it.colors == colors && it.letters == letters && it.density == density && it.measurer === measurer }?.measured.orEmpty()
             val measured = HashMap<Key, TextLayoutResult>()
             val dp = density.density
             val marks = arrayOfNulls<MutableList<Mark>>(doc.lines.size)
-            for (m in doc.marks + doc.addresses) for (i in doc.lineAt(m.start)..doc.lineAt(m.end)) {
+            for (m in doc.marks + doc.addresses) if (m !in links.gone) for (i in doc.lineAt(m.start)..doc.lineAt(m.end)) {
                 val from = doc.startOf(i)
                 val (a, b) = maxOf(m.start, from) to minOf(m.end, doc.endOf(i))
                 if (a < b) (marks[i] ?: mutableListOf<Mark>().also { marks[i] = it }) += m.copy(start = a - from, end = b - from)
@@ -83,31 +94,38 @@ class Page private constructor(
                 val words = doc.textOf(i)
                 words.firstNotNullOfOrNull(::isRtl)?.let { rtl = it }
                 val look = lookOf(doc, i, rtl)
-                if (look.folded) return@mapIndexed Row(look, y, 0f, 0f, 0f, null, null, emptyList())
+                if (look.folded) return@mapIndexed Row(look, y, 0f, 0f, 0f, null)
                 val gap = when { line.joined || i == 0 -> 0f; line.kind == Kind.HEADING -> 10f; line.kind == Kind.CODE -> 6f; line.item != null || line.kind == Kind.SUMMARY -> 1f; else -> 3f } * dp
                 y += gap
                 val room = maxOf(1, (width - look.indent * dp).toInt())
                 val left = if (rtl) 0f else look.indent * dp
-                val row = when (line.kind) {
-                    Kind.RULE -> Row(look, y, 24 * dp, left, room.toFloat(), null, null, emptyList())
+                val card = links.cards[doc.cardOf(i)]
+                val row = if (card != null) laid(card, room, colors, letters, density, measurer).let { Row(look, y, (if (card.note) 72 else 92) * dp + 12 * dp, left, room.toFloat(), null, card = it) } else when (line.kind) {
+                    Kind.RULE -> Row(look, y, 24 * dp, left, room.toFloat(), null)
                     Kind.ATTACHMENT -> {
                         val picture = pictureOf(line.attachment!!)
                         val full = picture?.let { minOf(room.toFloat(), it.width * dp, 520 * dp * it.width / it.height) } ?: room.toFloat()
                         val high = picture?.let { full * it.height / it.width } ?: (120 * dp)
-                        Row(look, y, high + 12 * dp, if (rtl) left + room - full else left, full, null, picture, emptyList())
+                        Row(look, y, high + 12 * dp, if (rtl) left + room - full else left, full, null, picture)
                     }
-                    Kind.TABLE -> table(line.table!!, look, y, left, room, colors, letters, density, measurer)
+                    Kind.TABLE -> {
+                        val grid = Grid(line.table!!, room, rtl, dp) { words, head, wide ->
+                            val key = Key(words, Kind.TABLE, if (head) 1 else 0, false, words.firstNotNullOfOrNull(::isRtl) ?: rtl, null, emptyList(), wide ?: 0)
+                            measured[key] ?: (old[key] ?: measurer.measure(letters.paired(words), cellStyle(key.rtl, head, colors, letters), constraints = if (wide == null) Constraints() else Constraints.fixedWidth(wide), density = density)).also { measured[key] = it }
+                        }
+                        Row(look, y, grid.height + (if (grid.reach > 0) 24 else 12) * dp, left, room.toFloat(), null, grid = grid)
+                    }
                     else -> {
                         val key = Key(words, line.kind, line.level, look.done, rtl, line.align, marks[i].orEmpty(), room)
                         val text = measured[key] ?: old[key] ?: measurer.measure(lettersOf(key, colors, letters), styleOf(key, colors, letters), constraints = Constraints.fixedWidth(room), density = density)
                         measured[key] = text
-                        Row(look, y, text.size.height.toFloat(), left, room.toFloat(), text, null, emptyList())
+                        Row(look, y, text.size.height.toFloat(), left, room.toFloat(), text)
                     }
                 }
                 y += row.height
                 row
             }
-            return Page(doc, rows, y, width, colors, letters, density, measurer, measured)
+            return Page(doc, rows, y, width, colors, letters, density, measurer, measured, links, slides)
         }
 
         private fun lookOf(doc: Doc, i: Int, rtl: Boolean): Look {
@@ -171,23 +189,26 @@ class Page private constructor(
             return AnnotatedString(key.text, spans)
         }
 
-        /** Shown, and not yet written in. */
-        private fun table(table: Table, look: Look, y: Float, left: Float, room: Int, colors: Colors, letters: Letters, density: Density, measurer: TextMeasurer): Row {
+        /** The letters in a cell, also in the field that lies over it. */
+        fun cellStyle(rtl: Boolean, head: Boolean, colors: Colors, letters: Letters) = TextStyle(
+            colors.text, (16 * letters.scale(rtl)).sp, if (head) FontWeight.SemiBold else FontWeight.Normal, fontFamily = letters.latin, lineHeight = (25 * letters.scale(rtl)).sp,
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None), textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr, textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
+        )
+
+        private fun laid(card: Carded, room: Int, colors: Colors, letters: Letters, density: Density, measurer: TextMeasurer): LaidCard {
             val dp = density.density
-            val across = look.rtl
-            val wide = room.toFloat() / table.columns
-            val cells = mutableListOf<Cell>()
-            var top = 6 * dp
-            for ((r, texts) in table.rows.withIndex()) {
-                val layouts = texts.map { t ->
-                    val key = Key(t, Kind.PARAGRAPH, 0, false, t.firstNotNullOfOrNull(::isRtl) ?: across, null, emptyList(), 0)
-                    measurer.measure(lettersOf(key, colors, letters), styleOf(key, colors, letters).copy(fontSize = (16 * letters.scale(key.rtl)).sp, fontWeight = if (table.header && r == 0) FontWeight.SemiBold else FontWeight.Normal), constraints = Constraints.fixedWidth(maxOf(1, (wide - 20 * dp).toInt())), density = density)
-                }
-                val high = layouts.maxOf { it.size.height } + 12 * dp
-                layouts.forEachIndexed { c, text -> cells += Cell(text, Rect(Offset(if (across) room - (c + 1) * wide else c * wide, top), Size(wide, high))) }
-                top += high
-            }
-            return Row(look, y, top + 6 * dp, left, room.toFloat(), null, null, cells)
+            val side = minOf((if (card.note) 64 else 92) * dp, room * .3f)
+            val wide = maxOf(1, (room - side - 28 * dp).toInt())
+            // The site is on the side its title starts from.
+            val rtl = card.title.firstNotNullOfOrNull(::isRtl) ?: letters.rtl
+            fun measure(words: String, size: Int, weight: FontWeight, color: Color, lines: Int, own: Boolean?) = measurer.measure(
+                letters.paired(words), TextStyle(color, (size * letters.scale(own ?: letters.rtl)).sp, weight, fontFamily = letters.latin, textAlign = if (rtl) TextAlign.Right else TextAlign.Left, textDirection = if (own ?: letters.rtl) TextDirection.Rtl else TextDirection.Ltr),
+                TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints.fixedWidth(wide), density = density,
+            )
+            return LaidCard(
+                card, card.title.takeIf { it.isNotEmpty() }?.let { measure(it, if (card.note) 16 else 15, if (card.note) FontWeight.SemiBold else FontWeight.Medium, if (card.faint) colors.muted else colors.text, if (card.note) 1 else 2, rtl) },
+                measure(card.about, 13, FontWeight.Normal, colors.muted, 1, card.about.firstNotNullOfOrNull(::isRtl) ?: false), side,
+            )
         }
     }
 
@@ -220,7 +241,7 @@ class Page private constructor(
         val i = rowAt(y)
         val row = rows[i]
         val from = doc.startOf(i)
-        val text = row.text ?: return from + if ((x < row.left + row.width / 2) == row.look.rtl) 1 else 0
+        val text = row.text ?: return if ((x < row.left + row.width / 2) == row.look.rtl) doc.endOf(i) else from
         return from + placeIn(text, doc.textOf(i), x - row.left, text.getLineForVerticalPosition((y - row.top).coerceIn(0f, row.height - 1)), row.look.rtl, seen)
     }
 
@@ -274,6 +295,13 @@ class Page private constructor(
             is Marker.Fold -> return Spot.Fold(i)
             else -> Unit
         }
+        row.card?.let { if (y in row.top + 6 * dp..row.bottom - 6 * dp && x in row.left..row.left + row.width) return Spot.Card(i, doc.cardOf(i)!!) }
+        row.grid?.let { grid ->
+            val (inX, inY) = x - row.left to y - row.top - 6 * dp
+            val moved = slides.of(grid)
+            grid.cellAt(inX, inY, moved)?.let { (r, c) -> grid.words(r, c, moved).let { at -> return Spot.InCell(Cell(grid.table.id, r, c), grid.textOf(r, c).getOffsetForPosition(Offset(inX - at.left, inY - at.top))) } }
+            if (grid.bar(moved)?.inflate(5 * dp)?.contains(Offset(inX, inY)) == true) return Spot.Bar(grid)
+        }
         if (row.text == null) { if (y < row.bottom && x in row.left..row.left + row.width) return Spot.Atom(i) else return Spot.Letters(offsetAt(x, y), null) }
         val at = offsetAt(x, y)
         val link = (doc.marks + doc.addresses).find { it.style == Style.LINK && it.start <= at && it.end >= at }?.takeIf { m ->
@@ -284,9 +312,22 @@ class Page private constructor(
         return Spot.Letters(at, link)
     }
 
+    private fun rowOf(table: Int) = rows.find { it.grid?.table?.id == table && !it.look.folded }
+    /** The table under a point. */
+    fun gridAt(x: Float, y: Float): Grid? = rows[rowAt(y)].let { row -> row.grid?.takeIf { y < row.bottom && x in row.left..row.left + row.width } }
+    /** The table a cell is in: where it lies, and in it the letters of the cell. */
+    fun placeOf(cell: Cell): Pair<Rect, Rect>? {
+        val row = rowOf(cell.table) ?: return null
+        val grid = row.grid!!
+        if (cell.row >= grid.table.rows.size || cell.column >= grid.table.columns) return null
+        return Rect(row.left, row.top + 6 * dp, row.left + row.width, row.top + 6 * dp + grid.height) to grid.words(cell.row, cell.column, slides.of(grid))
+    }
+    /** Moves a wide table so that a cell is seen. */
+    fun bring(cell: Cell) { rowOf(cell.table)?.grid?.let { if (cell.column < it.table.columns) slides.to(it, it.toShow(cell.column, slides.of(it))) } }
+
     // ---- Drawing ----
 
-    fun DrawScope.draw(from: Float, to: Float, start: Int, end: Int, composing: IntRange?) {
+    fun DrawScope.draw(from: Float, to: Float, start: Int, end: Int, composing: IntRange?, open: Cell? = null, icons: Map<String, Painter> = emptyMap()) {
         for ((i, row) in rows.withIndex()) {
             if (row.look.folded || row.bottom < from) continue
             if (row.top > to) break
@@ -313,11 +354,39 @@ class Page private constructor(
                 if (composing != null && composing.first >= a && composing.last <= b && composing.first < composing.last) drawPath(text.getPathForRange(composing.first - a, composing.last - a).let { p ->
                     val r = p.getBounds(); Path().apply { addRect(Rect(r.left, r.bottom - 5 * dp, r.right, r.bottom - 4 * dp)) }
                 }, colors.accent)
-            } else atom(line, row, selected && start <= a && end > a)
+            } else if (row.card != null) card(row.card, row, selected && start < b && end > a, icons)
+            else atom(line, row, selected && start <= a && end > a, open)
         }
     }
 
-    private fun DrawScope.atom(line: Line, row: Row, selected: Boolean) {
+    /** The picture is at the side where the interface starts, then come the title and the site. */
+    private fun DrawScope.card(card: LaidCard, row: Row, selected: Boolean, icons: Map<String, Painter>) {
+        val box = Rect(row.left, row.top + 6 * dp, row.left + row.width, row.bottom - 6 * dp)
+        val round = CornerRadius(14 * dp)
+        val tile = Rect(if (letters.rtl) box.right - card.side else box.left, box.top, if (letters.rtl) box.right else box.left + card.side, box.bottom)
+        clipPath(Path().apply { addRoundRect(RoundRect(box, round)) }) {
+            drawRect(colors.code, box.topLeft, box.size)
+            val picture = card.said.picture
+            if (picture != null) {
+                // The middle of the picture, as much of it as fills its place.
+                val scale = maxOf(tile.width / picture.width, tile.height / picture.height)
+                val (w, h) = minOf(picture.width, (tile.width / scale).roundToInt()) to minOf(picture.height, (tile.height / scale).roundToInt())
+                drawImage(picture, IntOffset((picture.width - w) / 2, (picture.height - h) / 2), IntSize(w, h), IntOffset(tile.left.roundToInt(), tile.top.roundToInt()), IntSize(tile.width.roundToInt(), tile.height.roundToInt()), filterQuality = FilterQuality.High)
+            } else {
+                drawRect(if (card.said.note && !card.said.faint) colors.soft else colors.code, tile.topLeft, tile.size)
+                val side = 26 * dp
+                icons[card.said.icon]?.let { icon -> translate(tile.center.x - side / 2, tile.center.y - side / 2) { with(icon) { draw(Size(side, side), colorFilter = ColorFilter.tint(if (card.said.note && !card.said.faint) colors.accent else colors.muted)) } } }
+            }
+        }
+        val left = if (letters.rtl) box.left + 14 * dp else tile.right + 14 * dp
+        val between = if (card.title == null) 0f else 4 * dp
+        val top = box.center.y - ((card.title?.size?.height ?: 0) + between + card.about.size.height) / 2
+        card.title?.let { drawText(it, topLeft = Offset(left, top)) }
+        drawText(card.about, topLeft = Offset(left, top + (card.title?.size?.height ?: 0) + between))
+        drawRoundRect(if (selected) colors.fill else colors.line, box.topLeft + Offset(dp / 2, dp / 2), Size(box.width - dp, box.height - dp), round, Stroke(if (selected) 3 * dp else dp))
+    }
+
+    private fun DrawScope.atom(line: Line, row: Row, selected: Boolean, open: Cell?) {
         val box = Rect(row.left, row.top + 6 * dp, row.left + row.width, row.bottom - 6 * dp)
         val round = CornerRadius(14 * dp)
         when (line.kind) {
@@ -325,14 +394,7 @@ class Page private constructor(
                 if (selected) drawRect(colors.selection, box.topLeft, box.size)
                 drawRect(colors.line, Offset(box.left, box.center.y - .75f * dp), Size(box.width, 1.5f * dp))
             }
-            Kind.TABLE -> {
-                for (cell in row.cells) {
-                    val at = cell.at.translate(row.left, row.top)
-                    if (selected) drawRect(colors.selection, at.topLeft, at.size)
-                    drawRect(colors.line, at.topLeft, at.size, style = Stroke(dp))
-                    drawText(cell.text, topLeft = at.topLeft + Offset(10 * dp, 6 * dp))
-                }
-            }
+            Kind.TABLE -> row.grid?.let { grid -> translate(box.left, box.top) { with(grid) { draw(slides.of(grid), open?.takeIf { it.table == grid.table.id }, selected, colors) } } }
             else -> {
                 val picture = row.picture
                 if (picture == null) drawRoundRect(colors.code, box.topLeft, box.size, round)

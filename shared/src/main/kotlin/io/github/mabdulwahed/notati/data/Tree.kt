@@ -3,7 +3,8 @@ package io.github.mabdulwahed.notati.data
 import java.text.Collator
 import java.util.Locale
 
-private val collator: Collator = Collator.getInstance(Locale.forLanguageTag("ar"))
+/** Android's is that of ICU, with Arabic names before English ones. Java's own is another, so the app for Windows puts ICU's here. */
+var collator: Comparator<Any> = Collator.getInstance(Locale.forLanguageTag("ar"))
 val byName = Comparator<String> { a, b -> collator.compare(a, b) }
 
 data class Branch(val folder: Folder, val depth: Int, val hasChildren: Boolean)
@@ -48,4 +49,14 @@ fun ancestors(id: String, folders: List<Folder>): List<Folder> {
     var at = byId[byId[id]?.parentId]
     while (at != null && at !in out && at.id != id) { out.addFirst(at); at = byId[at.parentId] }
     return out
+}
+
+/** These folders with all that is in them. */
+fun within(ids: Collection<String>, folders: List<Folder>): Set<String> {
+    if (ids.isEmpty()) return emptySet()
+    val inside = childrenOf(folders)
+    val all = HashSet<String>()
+    fun add(id: String) { if (all.add(id)) inside[id].orEmpty().forEach { add(it.id) } }
+    folders.forEach { if (it.id in ids) add(it.id) }
+    return all
 }

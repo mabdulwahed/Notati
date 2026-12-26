@@ -2,8 +2,10 @@ package io.github.mabdulwahed.notati.desktop
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
@@ -20,6 +22,12 @@ class Pictures(private val most: Int, private val kept: Int) {
         if (file == null || !file.exists()) return null
         return read(file, most)?.also { synchronized(this) { made[id] = it } }
     }
+}
+
+/** A small copy for the card of a link. */
+fun shrinkPicture(from: File, to: File) {
+    val small = read(from, 480) ?: return
+    Image.makeFromBitmap(small.asSkiaBitmap()).use { image -> image.encodeToData(EncodedImageFormat.JPEG, 82)?.let { to.writeBytes(it.bytes) } }
 }
 
 /** Null for a file that is no picture. */

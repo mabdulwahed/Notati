@@ -48,6 +48,8 @@ fun SettingsPage(desk: Desk, modifier: Modifier, folder: File?, onOpenFolder: ()
             when (desk.section) {
                 Part.ACCOUNT -> desk.sync?.let { AccountPart(desk, it) }
                 Part.STORAGE -> StoragePart(desk, folder)
+                Part.LOCK -> LockPart(desk)
+                Part.BACKUP -> BackupPart(desk)
                 Part.LOOK -> {
                     Group(t("appearance")) {
                         PickRow("monitor", t("as_phone"), prefs.dark == null) { prefs.dark = null }; Between()

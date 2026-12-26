@@ -92,7 +92,7 @@ fun AccountPart(desk: Desk, sync: Syncer) {
     if (sync.refused.isNotEmpty()) Said(t("refused_what") + "\n" + sync.refused.take(5).joinToString("\n") { "\u2068$it\u2069" })
 }
 
-private class Room(val whole: Long, val notes: Long, val files: Long)
+private class Room(val whole: Long, val notes: Long, val files: Long, val links: Long)
 private class Placed(val note: Note, val att: Attachment)
 
 @Composable
@@ -100,21 +100,23 @@ fun StoragePart(desk: Desk, folder: File?) {
     val c = LocalColors.current
     val store = desk.store
     val words = LocalTongue.current
-    val room by produceState<Room?>(null, store.notes, store.fetched) {
+    var cleared by remember { mutableIntStateOf(0) }
+    val room by produceState<Room?>(null, store.notes, store.fetched, cleared) {
         if (folder != null) value = withContext(desk.io) {
             val all = folder.walk().filter { it.isFile }.map { it to it.length() }.toList()
-            Room(all.sumOf { it.second }, all.filter { it.first.name.startsWith("notes.db") }.sumOf { it.second }, all.filter { it.first.startsWith(File(folder, "files")) }.sumOf { it.second })
+            Room(all.sumOf { it.second }, all.filter { it.first.name.startsWith("notes.db") }.sumOf { it.second }, all.filter { it.first.startsWith(File(folder, "files")) }.sumOf { it.second }, desk.previews.size())
         }
     }
     fun size(of: (Room) -> Long) = room?.let { r -> of(r).let { if (it == 0L) words.say("size_none") else sizeText(words, it) } }.orEmpty()
     Group(t("storage")) {
         InfoRow("hard_drive", t("whole_size"), size { it.whole }); Between()
         InfoRow("database", t("database_size"), size { it.notes }); Between()
-        InfoRow("paperclip", t("attachments_size"), size { it.files })
+        InfoRow("paperclip", t("attachments_size"), size { it.files }); Between()
+        PickRow("brush_cleaning", t("clear_previews"), false, end = { Words(size { it.links }, color = c.muted) }) { desk.previews.clear(); cleared++ }
     }
     if (desk.sync != null) Said(t("large_files"))
     var most by remember { mutableIntStateOf(60) }
-    val all = remember(store.notes) { store.notes.sortedByDescending { it.updatedAt }.flatMap { n -> n.attachments.map { Placed(n, it) } } }
+    val all = remember(desk.visible) { desk.visible.sortedByDescending { it.updatedAt }.flatMap { n -> n.attachments.map { Placed(n, it) } } }
     if (all.isEmpty()) return
     GroupTitle(t("attachment"), modifier = Modifier.padding(start = 10.dp, top = 14.dp, bottom = 4.dp))
     Column(Modifier.padding(bottom = 20.dp), Arrangement.spacedBy(8.dp)) {

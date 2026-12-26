@@ -58,4 +58,27 @@
     <string name="file_missing">ملف هذا المرفق غير موجود على الحاسوب</string>
     <string name="no_app">لم يُفتح الملف. قد لا يوجد برنامج يفتحه على الحاسوب.</string>
     <string name="file_updated">حُفظ تعديلك على %1$s في الملاحظة</string>
+
+    <string name="row_below">إضافة صف تحته</string>
+    <string name="column_after">إضافة عمود بعده</string>
+
+    <string name="ctrl_click">Ctrl مع نقرة</string>
+    <string name="locked_note_open">اضغط لفتحها عبر Windows Hello</string>
+    <string name="linked_in_trash">الملاحظة التي يؤدي إليها هذا الرابط في المحذوفات.</string>
+
+    <string name="versions_what">استعادة نسخة لا تضيّع النص الحالي، فهو يُحفظ مع النسخ. النسخ على هذا الحاسوب فقط.</string>
+
+    <string name="save_pdf">حفظ بصيغة PDF</string>
+    <string name="pdf_making">جارٍ إنشاء ملف PDF…</string>
+    <string name="pdf_no_browser">يحتاج حفظ PDF إلى متصفح Microsoft Edge أو Chrome، ولم يوجد أحدهما على الحاسوب.</string>
+
+    <string name="backup_what">ملف واحد فيه كل ملاحظاتك ومجلداتها ووسومها ومرفقاتها، يُفتح في الهاتف أيضاً. فتح نسخة لا يحذف شيئاً ولا يغيّر نص ملاحظة موجودة. الملف غير مقفل، ومن يصل إليه يقرأ ما فيه.</string>
+    <string name="backup_not_saved">تعذر حفظ النسخة: %1$s</string>
+    <string name="backup_in_history">موجودة بنص مختلف: %1$s. بقي نص الحاسوب كما هو، وأُضيف نص النسخة إلى «النسخ السابقة».</string>
+
+    <string name="lock_app_what">بالوجه أو البصمة أو رمز PIN عبر Windows Hello</string>
+    <string name="lock_what">ملاحظات المجلد المقفل لا تظهر في «كل الملاحظات» ولا في البحث حتى تفتحه. القفل على هذا الحاسوب فقط، ولا يغيّر ملفاتك في OneDrive.\n\nالقفل يمنع من يجلس إلى حاسوبك من قراءة ملاحظاتك في نوتاتي، لكنه لا يشفّر ملفاتها على القرص.</string>
+    <string name="no_screen_lock">اضبط أولاً Windows Hello من إعدادات Windows، ثم الحسابات، ثم خيارات تسجيل الدخول.</string>
+    <string name="hello_failed">لم يستجب Windows Hello. حاول مرة أخرى.</string>
+    <string name="cell">خلية</string>
 </resources>

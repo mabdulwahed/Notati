@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.text.NOTE_LINK
 import io.github.mabdulwahed.notati.text.isRtl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,9 +59,9 @@ fun NoteList(desk: Desk, modifier: Modifier, grid: Boolean) {
                 }
                 if (inside.isNotEmpty()) FlowRow(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                     for (f in inside) Row(
-                        Modifier.hovered(RoundedCornerShape(12.dp)).border(1.dp, c.accent.copy(alpha = .45f), RoundedCornerShape(12.dp)).mouse(f.name, { desk.menu = Menu(it, desk.folderChoices(f, c.red)) }) { _, _ -> desk.go(Place.InFolder(f.id)) }.heightIn(min = 36.dp).padding(horizontal = 12.dp),
+                        Modifier.hovered(RoundedCornerShape(12.dp)).border(1.dp, c.accent.copy(alpha = .45f), RoundedCornerShape(12.dp)).mouse(f.name, { desk.whenOpen(f.id in desk.hidden) { desk.menu = Menu(it, desk.folderChoices(f, c.red)) } }) { _, _ -> desk.go(Place.InFolder(f.id)) }.heightIn(min = 36.dp).padding(horizontal = 12.dp),
                         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-                    ) { Glyph(folderIcon(f.icon), c.accent, 18.dp); Words(f.name, Modifier.weight(1f, fill = false)); Words("${desk.counts[f.id] ?: 0}", color = c.muted, size = 14) }
+                    ) { Glyph(folderIcon(f.icon), c.accent, 18.dp); Words(f.name, Modifier.weight(1f, fill = false)); if (f.id in desk.hidden) Glyph("lock", c.muted, 14.dp) else Words("${desk.counts[f.id] ?: 0}", color = c.muted, size = 14) }
                 }
                 if (search != null) when { search.isEmpty -> EmptyText(t("search_hint")); notes.isEmpty() -> EmptyText(t("search_none")); else -> GroupTitle(t("search_results") + ": " + notes.size) }
                 else if (notes.isEmpty()) EmptyText(t(emptyOf(desk.place)))
@@ -187,7 +188,7 @@ private fun SearchBar(desk: Desk, search: Search, modifier: Modifier) = Column(m
         Filter("image", if (search.pictures) t("images") else null, t("images")) { change(search.copy(pictures = !search.pictures)) }
     }
 }
-private fun Desk.askFilter(title: String, content: @Composable () -> Unit) = ask(Sheet(words.say(title), content = content))
+private fun Desk.askFilter(title: String, content: @Composable ColumnScope.() -> Unit) = ask(Sheet(words.say(title), content = content))
 
 @Composable
 private fun RowScope.Filter(icon: String, chosen: String?, name: String, onClick: () -> Unit) {
@@ -218,8 +219,14 @@ private val reading = Dispatchers.IO.limitedParallelism(2)
 private fun NoteCard(desk: Desk, note: Note, small: Boolean, words: List<String>) {
     val c = LocalColors.current
     val store = desk.store
-    val contents = remember(note, words) { contentsOf(note, words) }
-    val name = contents.title.ifEmpty { note.attachments.firstOrNull()?.name ?: t("untitled") }
+    val said = remember(note, if (NOTE_LINK in note.body) store.notes else null, desk.hidden) { desk.named(note) }
+    val contents = remember(said, words) { contentsOf(said, words) }
+    val links = remember(note.title, note.body) { linksOf(note) }
+    val page = links.firstOrNull()
+    LaunchedEffect(page) { desk.previews.want(listOfNotNull(page)) }
+    val preview = page?.let { desk.previews[it] }
+    // A note with nothing but a link is named after its page.
+    val name = contents.title.ifEmpty { page?.let { desk.words.nameOfPage(it, preview).ifEmpty { it.host } } ?: note.attachments.firstOrNull()?.name ?: t("untitled") }
     val on = if (desk.chosen.isEmpty()) note.id == desk.shown else note.id in desk.chosen
     val pictures = note.attachments.filter { it.isPicture }
     val filesName = t("files")
@@ -250,6 +257,7 @@ private fun NoteCard(desk: Desk, note: Note, small: Boolean, words: List<String>
                 Words(task.text, Modifier.weight(1f, fill = false), if (task.done) c.muted else c.text, 14, own = true, marks = marks(task.text), through = task.done)
             }
             if (contents.tasks.size > TASKS_SHOWN) Words(t("more_tasks", contents.tasks.size - TASKS_SHOWN), color = c.muted, size = 13)
+            if (page != null) LinkCard(desk, page, preview, titled = contents.title.isNotEmpty(), more = links.size - 1, narrow = small)
             val labels = store.labels.filter { it.id in note.labels }
             val folder = if (desk.search != null) store.folders.find { it.id == note.folderId } else null
             val archived = desk.search != null && note.archived

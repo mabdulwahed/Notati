@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mabdulwahed.notati.data.Note
+import io.github.mabdulwahed.notati.data.Untitled
 import io.github.mabdulwahed.notati.data.byName
 import io.github.mabdulwahed.notati.data.newKey
 import io.github.mabdulwahed.notati.data.string
@@ -84,6 +85,18 @@ class Prefs(private val file: File) {
     var inboxIcon by word("inboxIcon")
     /** Where notes go that are made outside a folder. Null is the inbox. */
     var newFolder by word("newFolder")
+
+    /** The lock: of the whole app, of these folders, and how many minutes after leaving it closes. */
+    var lockApp by flag("lockApp", false)
+    var lockedFolders by words("lockedFolders")
+    var lockAfter by number("lockAfter", 5)
+
+    /** What `LinkTitles` remembers. Notes from before the computer had them were named on the phone. */
+    val untitled = object : Untitled {
+        private var ids by words("untitled")
+        override var waiting: Set<String> get() = ids.toSet(); set(to) { ids = to.toList() }
+        override var old: Boolean get() = true; set(_) = Unit
+    }
 
     /** Where the window was: left, top, width, height, and "max" if it filled the screen. */
     var window by words("window")

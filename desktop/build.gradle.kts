@@ -19,6 +19,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.sqlite:sqlite-bundled-jvm:2.6.2")
     implementation("net.java.dev.jna:jna:5.17.0") // to colour the bar of the window
+    implementation("com.ibm.icu:icu4j:78.1") // names in the same order as on the phone
     testImplementation(testFixtures(project(":shared")))
     testImplementation("junit:junit:4.13.2")
 }
@@ -46,7 +47,7 @@ extensions.configure<org.jetbrains.compose.ComposeExtension> {
             nativeDistributions {
                 targetFormats(TargetFormat.Exe)
                 packageName = "Notati"
-                packageVersion = "0.3.0"
+                packageVersion = "0.4.0"
                 description = "Notati"
                 vendor = "Notati"
                 modules("jdk.unsupported", "jdk.accessibility", "jdk.localedata", "java.logging", "java.naming", "jdk.crypto.ec", "jdk.crypto.mscapi") // the third knows the Arabic names of days and months

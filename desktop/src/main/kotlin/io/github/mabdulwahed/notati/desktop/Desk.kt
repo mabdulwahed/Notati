@@ -1,11 +1,15 @@
 package io.github.mabdulwahed.notati.desktop
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import io.github.mabdulwahed.notati.data.*
+import io.github.mabdulwahed.notati.text.NOTE_LINK
 import io.github.mabdulwahed.notati.text.parseHtml
 import io.github.mabdulwahed.notati.text.toggleTask
 import io.github.mabdulwahed.notati.text.withoutPicture
@@ -17,33 +21,69 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
 
 /** A row of a menu, or a line between two with a null in its place. */
 class Choice(val icon: String?, val name: String, val keys: String = "", val on: Boolean = false, val enabled: Boolean = true, val tint: Color? = null, val run: () -> Unit)
 /** `under` puts it below a button in place of beside the mouse. */
 class Menu(val at: IntOffset, val rows: List<Choice?>, val under: Boolean = false)
 /** A window over the page. `onEnter` is for one without a field to write in, which has the Enter key itself. */
-class Sheet(val title: String, val onEnter: (() -> Unit)? = null, val writes: Boolean = false, val content: @Composable () -> Unit)
-class Said(val text: String, val icon: String?, val undo: (() -> Unit)?)
+class Sheet(val title: String, val onEnter: (() -> Unit)? = null, val writes: Boolean = false, val width: Dp = 420.dp, val content: @Composable ColumnScope.() -> Unit)
+/** `undo` is what its button does, which can also be something else than undoing. */
+class Said(val text: String, val icon: String?, val undo: (() -> Unit)?, val button: Pair<String, String> = "undo_2" to "undo")
 enum class Zone { LIST, SEARCH, TITLE, TEXT }
-enum class Part(val icon: String, val title: String) { ACCOUNT("circle_user", "account"), LOOK("sun", "appearance"), FONT("type", "font_and_size"), START("folder", "start_and_folders"), STORAGE("hard_drive", "storage"), ABOUT("notebook_text", "about") }
+enum class Part(val icon: String, val title: String) { ACCOUNT("circle_user", "account"), LOOK("sun", "appearance"), FONT("type", "font_and_size"), START("folder", "start_and_folders"), LOCK("lock", "lock"), STORAGE("hard_drive", "storage"), BACKUP("save", "backup"), ABOUT("notebook_text", "about") }
 
 /** What is searched for. An empty folder is the inbox. */
 data class Search(val query: String = "", val folder: String? = null, val label: String? = null, val pictures: Boolean = false) {
     val isEmpty get() = searchWords(query).isEmpty() && folder == null && label == null && !pictures
 }
 
+/** The phone's order of names: numbers, then Arabic, then Latin letters. Java's own is another. */
+private val nameOrder by lazy { com.ibm.icu.text.Collator.getInstance(Locale.forLanguageTag("ar")) }
+
 /** What is on the window, and what the person does to the notes. One with an `owner` is the window of a single note that was opened from there. */
 @Stable
-class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope, private val owner: Desk? = null, val sync: Syncer? = owner?.sync, val io: CoroutineDispatcher = owner?.io ?: Dispatchers.IO) {
+class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope: CoroutineScope, private val owner: Desk? = null, val sync: Syncer? = owner?.sync, val io: CoroutineDispatcher = owner?.io ?: Dispatchers.IO, val lock: Lock = owner?.lock ?: Lock(prefs)) {
+    init { collator = nameOrder }
     /** What is open in other programs. */
     val lent: Lent = owner?.lent ?: Lent(store)
     /** The windows of Windows itself, over the one that this is on. */
     var picker = Picker()
+    /** The window that this is on, for what lies over it. */
+    var window: () -> Long = { 0 }
     fun work(what: suspend CoroutineScope.() -> Unit) { scope.launch(block = what) }
     val words get() = Tongue.of(prefs.english)
     val pictures: Pictures = owner?.pictures ?: Pictures(1600, 30)
     val thumbs: Pictures = owner?.thumbs ?: Pictures(480, 300)
+
+    // ---- What others say of notes ----
+
+    /** Reads a page on the web. Tests put another in its place. */
+    var loadPage: (String, Int) -> Loaded = { url, limit -> download(url, limit, BROWSER) }
+    val previews: Previews = owner?.previews ?: Previews(File(store.folder, "links"), scope, ::shrinkPicture) { url, limit -> loadPage(url, limit) }
+    val titles: LinkTitles = owner?.titles ?: LinkTitles(store, previews, prefs.untitled, scope, ::saveNote) { link, page -> words.titleOf(link, page) }
+    val names get() = Names(words.say("untitled"), words.say("locked_note"))
+    fun named(note: Note) = names.named(store, note, hidden)
+
+    /** The folders whose notes are out of sight until they are unlocked. */
+    val hidden: Set<String> by derivedStateOf { if (lock.foldersOpen) emptySet() else within(prefs.lockedFolders, store.folders) }
+    /** The notes that may be seen now. */
+    val visible: List<Note> by derivedStateOf { hidden.let { h -> if (h.isEmpty()) store.notes else store.notes.filter { it.folderId !in h } } }
+    /** The page is of a folder that is locked now. */
+    val lockedPlace get() = search == null && (place as? Place.InFolder)?.id in hidden
+    /** Closes the notes that were locked while they were open. */
+    fun hideLocked() {
+        owner?.let { return it.hideLocked() }
+        if (hidden.isEmpty()) return
+        fun isHidden(id: String?) = id?.let(::current)?.folderId in hidden
+        windows.filter { w -> w.open?.let { w.current(it.id) }?.folderId in hidden }.forEach { windows.remove(it); it.close() }
+        chosen = chosen.filterNotTo(HashSet(), ::isHidden)
+        if (isHidden(shown)) { close(); if (!lockedPlace && search == null) openFirst() }
+    }
+    /** What lies over the page may be of a note that is locked now. */
+    fun closeOver() { saveOpen(); for (d in all) { d.menu = null; d.sheet = null } }
 
     var place by mutableStateOf<Place>(Place.All)
         private set
@@ -96,6 +136,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         owner?.let { return it.pop(id) }
         windowOf(id)?.let { return it.toFront() }
         menu = null; chosen = emptySet()
+        if (store.note(id)?.folderId in hidden) return whenOpen(true) { pop(id) }
         val here = open?.takeIf { it.id == id }?.also { it.save() }
         val note = store.note(id)?.takeIf { !it.trashed } ?: return
         val window = Desk(store, prefs, clip, scope, this).apply { zone = Zone.TEXT }
@@ -141,12 +182,12 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     val grid get() = owner == null && place.key in prefs.grids
     /** Pinned ones first, but not where notes are only gathered. */
     val notes: List<Note> by derivedStateOf {
-        val all = store.notes.inPlace(place, store.folders).sortedWith(prefs.sort.order)
+        val all = visible.inPlace(place, store.folders).sortedWith(prefs.sort.order)
         if (gathered) all else all.sortedBy { !it.pinned }
     }
     val gathered get() = place == Place.Archive || place == Place.Trash
-    val counts by derivedStateOf { countByFolder(store.notes.inPlace(Place.All, store.folders), store.folders) }
-    fun count(place: Place) = store.notes.inPlace(place, store.folders).size
+    val counts by derivedStateOf { countByFolder(visible.inPlace(Place.All, store.folders), store.folders) }
+    fun count(place: Place) = visible.inPlace(place, store.folders).size
 
     private val normalized = Normalized()
     val found: List<Note> by derivedStateOf { search?.let { if (it.isEmpty) emptyList() else find(it) }.orEmpty() }
@@ -155,9 +196,9 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         val folders = store.folders.associate { it.id to normalize(it.name) }
         val labels = store.labels.associate { it.id to normalize(it.name) }
         val inbox = normalize(inboxName)
-        return store.notes.filter { n ->
+        return visible.filter { n ->
             !n.trashed && (s.label == null || s.label in n.labels) && (s.folder == null || if (s.folder == "") n.folderId !in folders else n.folderId == s.folder) && (!s.pictures || n.attachments.any { it.isPicture }) &&
-                asked.all { w -> w in normalized.of(n) || n.labels.any { w in labels[it].orEmpty() } || w in (folders[n.folderId] ?: inbox) }
+                asked.all { w -> w in normalized.of(n, ::named) || n.labels.any { w in labels[it].orEmpty() } || w in (folders[n.folderId] ?: inbox) }
         }.sortedWith(prefs.sort.order)
     }
     /** What the list has now. */
@@ -173,7 +214,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     }
 
     fun start() {
-        val last = prefs.openedNote?.takeIf { prefs.start == Start.LAST }?.let(store::note)?.takeIf { !it.trashed }
+        val last = prefs.openedNote?.takeIf { prefs.start == Start.LAST }?.let(store::note)?.takeIf { !it.trashed && it.folderId !in hidden }
         if (last != null) { if (last.archived) place = Place.Archive; show(last.id) } else openFirst()
         keysTo(Zone.LIST)
     }
@@ -194,10 +235,11 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     private fun openFirst() { if (grid) close() else notes.firstOrNull().let { if (it == null) close() else show(it.id) } }
 
     fun show(id: String) {
-        chosen = emptySet(); from = id
-        if (shown == id) return
-        close()
+        if (shown == id) { chosen = emptySet(); from = id; return }
         val note = store.note(id) ?: return
+        if (note.folderId in hidden) return whenOpen(true) { show(id) }
+        chosen = emptySet(); from = id
+        close()
         val window = windowOf(id)
         if (window == null) open = Open(this, note) else if (grid && search == null) window.toFront() else away = id
         prefs.openedNote = id
@@ -208,9 +250,11 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
         section = null; search = null; menu = null
         if (gathered) go(Place.All)
         val at = place
+        val folder = when (at) { is Place.InFolder -> at.id; Place.Inbox -> null; else -> prefs.newFolder?.takeIf { id -> store.folders.any { it.id == id } } }
+        if (folder in hidden) return whenOpen(true) { newNote() }
         close()
         val note = Note(
-            folderId = when (at) { is Place.InFolder -> at.id; Place.Inbox -> null; else -> prefs.newFolder?.takeIf { id -> store.folders.any { it.id == id } } },
+            folderId = folder,
             labels = listOfNotNull((at as? Place.WithLabel)?.id), quick = at == Place.Quick, deviceId = prefs.deviceId,
         )
         fresh = note; chosen = emptySet(); from = note.id
@@ -238,11 +282,12 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     var said by mutableStateOf<Said?>(null)
         private set
     private var showing: Job? = null
-    fun say(text: String, icon: String? = null, undo: (() -> Unit)? = null) {
+    fun say(text: String, icon: String? = null, button: Pair<String, String> = "undo_2" to "undo", undo: (() -> Unit)? = null) {
         showing?.cancel()
-        val new = Said(text, icon, undo).also { said = it }
+        val new = Said(text, icon, undo, button).also { said = it }
         showing = scope.launch { delay(if (undo == null) 4000 else 8000); if (said === new) said = null }
     }
+    fun unsay() { said = null }
     fun undoSaid() { val undo = said?.undo; said = null; undo?.invoke() }
 
     /** Does something to notes that may leave the page with it. What was open there is followed by the note after it. */
@@ -347,6 +392,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     /** Whether the key was for the app and not for what has the cursor. */
     fun onKey(e: KeyEvent): Boolean {
         val down = e.type == KeyEventType.KeyDown
+        if (!lock.appOpen) { if (down && (e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.Spacebar)) openApp(); return !e.isAltPressed }
         sheet?.let { s ->
             if (down && e.key == Key.Escape) { closeSheet(); return true }
             if (s.writes) return false
@@ -369,6 +415,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     /** The keys while the list has them. */
     fun onListKey(e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown || section != null) return false
+        if (lockedPlace) { if (e.key == Key.Enter || e.key == Key.NumPadEnter) whenOpen(true) {}; return false }
         val list = listed
         fun step(by: Int): Boolean {
             if (list.isEmpty()) return true
@@ -392,8 +439,9 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     }
 }
 
-/** Normalising a long note takes time, so the result is kept for as long as the note stays the same. */
+/** Normalising a long note takes time, so the result is kept for as long as the note stays the same. One with the names of others in it is read anew. */
 private class Normalized {
     private val kept = HashMap<String, Pair<Note, String>>()
-    fun of(note: Note) = kept[note.id]?.takeIf { it.first === note }?.second ?: normalize("${note.title}\n${note.text}\n${note.attachments.joinToString("\n") { it.name }}").also { kept[note.id] = note to it }
+    private fun read(note: Note) = normalize("${note.title}\n${note.text}\n${note.attachments.joinToString("\n") { it.name }}")
+    fun of(note: Note, named: (Note) -> Note) = if (NOTE_LINK in note.body) read(named(note)) else kept[note.id]?.takeIf { it.first === note }?.second ?: read(note).also { kept[note.id] = note to it }
 }

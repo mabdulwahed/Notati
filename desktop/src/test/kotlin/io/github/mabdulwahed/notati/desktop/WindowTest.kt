@@ -46,13 +46,22 @@ abstract class WindowTest {
     protected val here = object : kotlinx.coroutines.CoroutineDispatcher() { override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { main += { block.run() } } }
     protected var syncer: ((Store) -> Syncer)? = null
     protected var time = 0L
+    /** Who is at the computer, and the time on its clock. */
+    protected inner class Asked : Hello {
+        var setUp = true; var answer = Answer.YES; val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override fun isSetUp() = setUp
+        override fun ask(window: Long, why: String): Answer { asked += why; return answer }
+    }
+    protected val hello = Asked()
+    protected var minutes = 0L
+    protected var loadPage: (String, Int) -> Loaded = { _, _ -> throw java.io.IOException("no web in tests") }
 
     /** Opens the app on what is in the folder. The first time that is `notes`. */
     protected fun start(notes: List<Note> = emptyList(), folders: List<Folder> = emptyList(), labels: List<Label> = emptyList(), width: Int = 1440, height: Int = 880, prefs: (Prefs) -> Unit = {}) {
         val chosen = Prefs(File(folder.root, "prefs.json")).also { if (it.dark == null) it.dark = false }.also(prefs)
         shelf = NotesFile(File(folder.root, "notes.db"))
         val store = Store(shelf, folder.root, chosen.deviceId) { main += it }
-        desk = Desk(store, chosen, clip, CoroutineScope(here), sync = syncer?.invoke(store))
+        desk = Desk(store, chosen, clip, CoroutineScope(here), sync = syncer?.invoke(store), lock = Lock(chosen, hello) { minutes * 60_000 }).also { it.loadPage = { url, limit -> loadPage(url, limit) } }
         runBlocking { store.load { notes }.await() }
         while (true) main.poll()?.invoke() ?: break
         store.saveFolders(folders); labels.forEach(store::save)

@@ -30,7 +30,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Folder
-import io.github.mabdulwahed.notati.data.childrenOf
+import io.github.mabdulwahed.notati.data.within
 
 /**
  * Whether the app and the locked folders are open now. What is locked is chosen on this phone alone, and it keeps eyes out, no more:
@@ -62,14 +62,7 @@ class Lock(private val prefs: Prefs, private val clock: () -> Long = SystemClock
     fun openFolders(activity: Activity, then: () -> Unit = {}) = ask(activity, activity.getString(R.string.unlock_folders)) { foldersOpen = true; then() }
 
     /** The locked folders and all that is in them, whether they are open now or not. */
-    fun locked(folders: List<Folder>): Set<String> {
-        if (prefs.lockedFolders.isEmpty()) return emptySet()
-        val inside = childrenOf(folders)
-        val all = HashSet<String>()
-        fun add(id: String) { if (all.add(id)) inside[id].orEmpty().forEach { add(it.id) } }
-        folders.forEach { if (it.id in prefs.lockedFolders) add(it.id) }
-        return all
-    }
+    fun locked(folders: List<Folder>): Set<String> = within(prefs.lockedFolders, folders)
 
     fun lock(folder: Folder, on: Boolean) {
         if ((folder.id in prefs.lockedFolders) != on) prefs.toggleLocked(folder.id)

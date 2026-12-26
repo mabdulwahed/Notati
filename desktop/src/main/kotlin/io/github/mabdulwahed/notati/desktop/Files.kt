@@ -27,7 +27,7 @@ import java.util.logging.Logger
 private val log = Logger.getLogger("Files")
 
 /** Windows' own windows for choosing files. Tests put others in their place. */
-class Picker(val pictures: () -> List<File> = { emptyList() }, val files: () -> List<File> = { emptyList() }, val saveAs: (name: String) -> File? = { null }, val open: (File) -> Unit = { Desktop.getDesktop().open(it) })
+class Picker(val pictures: () -> List<File> = { emptyList() }, val files: () -> List<File> = { emptyList() }, val saveAs: (name: String) -> File? = { null }, val zip: () -> File? = { null }, val open: (File) -> Unit = { Desktop.getDesktop().open(it) })
 
 private val MIMES = mapOf(
     "pdf" to "application/pdf", "txt" to "text/plain", "csv" to "text/csv", "zip" to "application/zip", "doc" to "application/msword", "xls" to "application/vnd.ms-excel", "ppt" to "application/vnd.ms-powerpoint",

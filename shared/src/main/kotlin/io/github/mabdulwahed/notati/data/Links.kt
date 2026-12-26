@@ -1,10 +1,7 @@
 package io.github.mabdulwahed.notati.data
 
-import android.graphics.Bitmap
-import android.util.Log
 import androidx.compose.runtime.mutableStateMapOf
 import io.github.mabdulwahed.notati.text.*
-import io.github.mabdulwahed.notati.ui.readPicture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,6 +15,10 @@ import java.net.URI
 import java.net.URL
 import java.nio.charset.Charset
 import java.security.MessageDigest
+import java.util.logging.Level
+import java.util.logging.Logger
+
+private val log = Logger.getLogger("Previews")
 
 /** A web page that a note leads to. The same page with and without a place in it, or by http and https, has one `key`. */
 data class Link(val key: String, val url: String) {
@@ -96,8 +97,8 @@ fun readPage(bytes: ByteArray, contentType: String?, url: String): Page {
 /** `by` is who wrote it, for a post. */
 data class Preview(val title: String, val picture: File?, val by: String? = null)
 
-/** What the cards of links show. It is read from the pages themselves and kept in the phone's cache. Called on the main thread. */
-class Previews(private val folder: File, private val scope: CoroutineScope, private val load: (String, Int) -> Loaded) {
+/** What the cards of links show. It is read from the pages themselves and kept in `folder`. `shrink` makes a small JPEG of a picture. Called on the main thread. */
+class Previews(private val folder: File, private val scope: CoroutineScope, private val shrink: (from: File, to: File) -> Unit, private val load: (String, Int) -> Loaded) {
     private val found = mutableStateMapOf<String, Preview>()
     private val tried = HashSet<String>() // one that fails is tried again the next time the app starts
     private val reading = Dispatchers.IO.limitedParallelism(3)
@@ -106,7 +107,7 @@ class Previews(private val folder: File, private val scope: CoroutineScope, priv
 
     fun want(links: List<Link>) {
         for (link in links) if (link.key !in found && tried.add(link.key)) scope.launch {
-            runCatching { page(link) }.onFailure { Log.i("Previews", "no preview", it) }
+            runCatching { page(link) }.onFailure { log.log(Level.INFO, "no preview", it) }
         }
     }
 
@@ -142,9 +143,9 @@ class Previews(private val folder: File, private val scope: CoroutineScope, priv
             val whole = File(folder, picture.name + ".part")
             try {
                 whole.writeBytes(load(page.image, 6 shl 20).bytes)
-                readPicture(whole, 480)?.let { small -> picture.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 82, it) } }
+                shrink(whole, picture)
             } finally { whole.delete() }
-        }.onFailure { Log.i("Previews", "no picture", it) }
+        }.onFailure { log.log(Level.INFO, "no picture", it) }
         return Preview(page.title, picture.takeIf { it.exists() }).also { keep(link, it) }
     }
 
@@ -162,13 +163,12 @@ class Refused(message: String) : IOException(message)
 
 class Loaded(val bytes: ByteArray, val type: String?, val url: String)
 
-/** The start of what is at an address, up to `limit`. */
-internal fun download(url: String, limit: Int): Loaded {
+/** The start of what is at an address, up to `limit`. Some sites answer an unknown visitor with an empty page, so `browser` says what this one is. */
+fun download(url: String, limit: Int, browser: String): Loaded {
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = 10_000; connection.readTimeout = 10_000
-        // Some sites answer an unknown visitor with an empty page.
-        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36")
+        connection.setRequestProperty("User-Agent", browser)
         connection.setRequestProperty("Accept-Language", "ar,en;q=0.8")
         val code = connection.responseCode
         if (code != 200) "$code from ${connection.url.host}".let { throw if (code in 400..499 && code != 429 && code != 408) Refused(it) else IOException(it) }

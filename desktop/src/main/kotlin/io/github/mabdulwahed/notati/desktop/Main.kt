@@ -32,11 +32,12 @@ private var looked = System.nanoTime()
 private fun dataFolder() = File(System.getProperty("notati.folder") ?: System.getenv("LOCALAPPDATA")?.let { "$it\\Notati Data" } ?: (System.getProperty("user.home") + "/.notati"))
 
 /** Windows' own windows for choosing files. */
-private fun pickerOf(window: Frame, words: () -> Tongue): Picker {
-    fun choose(title: String, only: String?) = FileDialog(window, title, FileDialog.LOAD).run { isMultipleMode = true; file = only; isVisible = true; files.toList() }
+private fun pickerOf(window: Frame, lock: Lock, words: () -> Tongue): Picker {
+    fun choose(title: String, only: String?, many: Boolean = true) = lock.during { FileDialog(window, title, FileDialog.LOAD).run { isMultipleMode = many; file = only; isVisible = true; files.toList() } }
     return Picker(
         { choose(words().say("add_picture"), "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp") }, { choose(words().say("attach_files"), null) },
-        { name -> FileDialog(window, words().say("save_as"), FileDialog.SAVE).run { file = name; isVisible = true; files.firstOrNull() } },
+        { name -> lock.during { FileDialog(window, words().say("save_as"), FileDialog.SAVE).run { file = name; isVisible = true; files.firstOrNull() } } },
+        { choose(words().say("backup_open"), "*.zip", many = false).firstOrNull() },
     )
 }
 
@@ -66,13 +67,13 @@ private fun NoteWindow(desk: Desk, icon: Painter) {
         delay(300)
         prefs.noteWindow = if (placement == WindowPlacement.Floating) listOf("${size.width.value.toInt()}", "${size.height.value.toInt()}") else (prefs.noteWindow - "max").ifEmpty { listOf("960", "720") } + "max"
     } }
-    val title = desk.open?.title?.text.orEmpty().ifBlank { desk.words.say("untitled") }
+    val title = if (!desk.lock.appOpen) desk.words.say("app_title") else desk.open?.title?.text.orEmpty().ifBlank { desk.words.say("untitled") }
     Window(desk::leaveWindow, state, title = title, icon = icon, onPreviewKeyEvent = desk::onKey) {
         val dark = isDark(prefs)
         LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(460, 360) }
         LaunchedEffect(desk.front) { if (desk.front > 0) window.raise() }
         LaunchedEffect(dark) { colorBar(window.windowHandle, dark, (if (dark) Dark else Light).side.toArgb()) }
-        remember { desk.picker = pickerOf(window) { desk.words }; true }
+        remember { desk.picker = pickerOf(window, desk.lock) { desk.words }; desk.window = { window.windowHandle }; true }
         NoteShell(desk)
     }
 }
@@ -98,6 +99,14 @@ fun main(args: Array<String>) {
             Desk(store, prefs, SystemClip, scope, sync = sync).also { desk = it }
         }
         val sync = desk.sync!!
+        LaunchedEffect(Unit) { launch { desk.lock.watch() } }
+        DisposableEffect(Unit) {
+            // Any window of Notati, and not another program's.
+            val focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            val heard = java.beans.PropertyChangeListener { desk.lock.use(it.newValue != null) }
+            desk.lock.use(focus.activeWindow != null)
+            focus.addPropertyChangeListener("activeWindow", heard); onDispose { focus.removePropertyChangeListener("activeWindow", heard) }
+        }
         fun returned(link: String) { if (sync.returned(link)) desk.section = Part.ACCOUNT }
         LaunchedEffect(Unit) { launch { desk.lent.watch(desk) }; store.awaitLoaded(); link?.let(::returned); keepSyncing(sync) }
         /** Closed by the person, but with something that is still on its way to OneDrive. */
@@ -133,7 +142,7 @@ fun main(args: Array<String>) {
                 val look = object : WindowAdapter() { override fun windowActivated(e: WindowEvent) { if (System.nanoTime() - looked > 30_000_000_000) { looked = System.nanoTime(); sync.sync() } } }
                 window.addWindowListener(look); onDispose { window.removeWindowListener(look) }
             }
-            remember { desk.picker = pickerOf(window) { desk.words }; true }
+            remember { desk.picker = pickerOf(window, desk.lock) { desk.words }; desk.window = { window.windowHandle }; true }
             LaunchedEffect(desk.front) { if (desk.front > 0) window.raise() }
             LaunchedEffect(dark) { colorBar(window.windowHandle, dark, (if (dark) Dark else Light).side.toArgb()) }
             Shell(desk, folder) { runCatching { Desktop.getDesktop().open(folder) } }

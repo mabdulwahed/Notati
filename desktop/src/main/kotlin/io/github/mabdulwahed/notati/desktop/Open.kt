@@ -59,6 +59,15 @@ class Open(var desk: Desk, note: Note, private val isNew: Boolean = false) {
         pictures++
     }
 
+    /** The links to other notes show the names those have now, which is no edit of this one. */
+    fun nameLinks() {
+        save()
+        val was = editing.doc
+        val names = desk.names
+        editing.nameLinks { names.ofLinked(store, it, desk.hidden) }
+        if (editing.doc !== was) stored = editing.doc
+    }
+
     private fun picturesIn(doc: Doc) = doc.lines.mapNotNull { it.attachment }
 
     fun save() {
@@ -94,6 +103,7 @@ class Open(var desk: Desk, note: Note, private val isNew: Boolean = false) {
         save()
         val now = store.note(id) ?: return
         if (isNew && now.isEmpty) store.deleteForever(listOf(now))
+        if (onlyLink(now) != null) desk.titles.want(id)
         store.deleteFiles(files.values.filter { file -> now.attachments.none { it.id == file.id } })
     }
 
@@ -141,6 +151,8 @@ class Open(var desk: Desk, note: Note, private val isNew: Boolean = false) {
     }
 
     fun copy() {
+        val cells = editing.cells
+        if (cells.open != null) { cells.selected.let { if (it.isNotEmpty()) desk.clip.put(it, Doc(it).write().html) }; return }
         if (editing.start == editing.end) return
         val written = editing.doc.piece(editing.start, editing.end).write()
         desk.clip.put(written.text, written.html)
@@ -156,6 +168,7 @@ class Open(var desk: Desk, note: Note, private val isNew: Boolean = false) {
     fun paste(plain: Boolean) {
         if (editing.readOnly) return
         val text = desk.clip.text()
+        if (editing.cells.open != null) { text?.let { editing.cells.put(it.replace("\r", "")) }; return }
         val styled = if (plain) null else desk.clip.html()?.let { runCatching { readPasted(it, ::known) }.getOrNull() }?.takeIf { it.text.isNotBlank() }
         when {
             styled != null && (!styled.isPlain || text == null) -> editing.insert(styled)

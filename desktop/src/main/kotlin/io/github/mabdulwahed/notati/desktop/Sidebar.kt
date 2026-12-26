@@ -30,8 +30,8 @@ fun Sidebar(desk: Desk, width: Dp) {
             PlaceRow(desk, Place.Inbox, desk.inboxIcon) { desk.menu = Menu(it, desk.inboxChoices()) }
             val counts = desk.counts
             for ((folder, depth, hasChildren) in remember(store.folders, desk.prefs.folded) { flatten(store.folders, desk.prefs.folded.toSet()) }) {
-                PlaceRow(desk, Place.InFolder(folder.id), folderIcon(folder.icon), folder.name, counts[folder.id] ?: 0, depth, fold = if (hasChildren) folder.id in desk.prefs.folded else null, onFold = { desk.prefs.folded = desk.prefs.folded.toggled(folder.id) }) {
-                    desk.menu = Menu(it, desk.folderChoices(folder, c.red))
+                PlaceRow(desk, Place.InFolder(folder.id), folderIcon(folder.icon), folder.name, counts[folder.id] ?: 0, depth, fold = if (hasChildren) folder.id in desk.prefs.folded else null, onFold = { desk.prefs.folded = desk.prefs.folded.toggled(folder.id) }, locked = folder.id in desk.hidden) {
+                    desk.whenOpen(folder.id in desk.hidden) { desk.menu = Menu(it, desk.folderChoices(folder, c.red)) }
                 }
             }
             GroupTitle(t("labels"), modifier = Modifier.padding(start = 10.dp, top = 10.dp)) { Tool("plus", t("new_label"), tint = c.accent) { desk.askNewLabel() } }
@@ -44,8 +44,8 @@ fun Sidebar(desk: Desk, width: Dp) {
 }
 
 @Composable
-private fun PlaceRow(desk: Desk, place: Place, icon: String, name: String = desk.nameOf(place), count: Int = desk.count(place), depth: Int = 0, tint: Color = LocalColors.current.accent, fold: Boolean? = null, onFold: () -> Unit = {}, onMenu: ((IntOffset) -> Unit)? = null) =
-    SideRow(icon, name, desk.section == null && desk.search == null && desk.place == place, count, depth, tint, fold, onFold, onMenu, onClick = { desk.go(place) })
+private fun PlaceRow(desk: Desk, place: Place, icon: String, name: String = desk.nameOf(place), count: Int = desk.count(place), depth: Int = 0, tint: Color = LocalColors.current.accent, fold: Boolean? = null, onFold: () -> Unit = {}, locked: Boolean = false, onMenu: ((IntOffset) -> Unit)? = null) =
+    SideRow(icon, name, desk.section == null && desk.search == null && desk.place == place, count.takeIf { !locked }, depth, tint, fold, onFold, onMenu, end = { if (locked) Glyph("lock", LocalColors.current.muted, 16.dp) }, onClick = { desk.go(place) })
 
 @Composable
 private fun SideRow(icon: String, name: String, on: Boolean, count: Int? = null, depth: Int = 0, tint: Color = LocalColors.current.accent, fold: Boolean? = null, onFold: () -> Unit = {}, onMenu: ((IntOffset) -> Unit)? = null, end: @Composable () -> Unit = {}, onClick: () -> Unit) {

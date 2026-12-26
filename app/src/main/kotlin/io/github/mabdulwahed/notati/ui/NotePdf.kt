@@ -17,6 +17,7 @@ import io.github.mabdulwahed.notati.App
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Attachment
 import io.github.mabdulwahed.notati.data.Store
+import io.github.mabdulwahed.notati.data.fileNameOf
 import io.github.mabdulwahed.notati.editor.NoteEditText
 import io.github.mabdulwahed.notati.text.Doc
 import io.github.mabdulwahed.notati.text.Kind
@@ -117,9 +118,6 @@ fun pagesOf(ends: List<Int>, height: Int): List<IntRange> {
     if (last > from || pages.isEmpty()) pages += from..last
     return pages
 }
-
-/** What a note is called as a file. */
-fun fileNameOf(title: String, otherwise: String) = title.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]+"""), " ").trim().trimStart('.').take(80).trim().ifEmpty { otherwise } + ".pdf"
 
 /** Sends the note to another app as a PDF. Pictures that are only in OneDrive are brought first. */
 suspend fun Context.sharePdf(app: AppState, title: String, doc: Doc, attachments: List<Attachment>) {
