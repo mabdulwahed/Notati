@@ -78,7 +78,7 @@ fun Desk.act(act: Act): Boolean {
         Act.GRID -> if (alone || section != null || search != null) return false else turnGrid()
         Act.SIDES -> if (alone) return false else if (section == null) keysTo(if (zone == Zone.TEXT || zone == Zone.TITLE || open == null) Zone.LIST else Zone.TEXT)
         Act.SYNC -> sync?.sync()
-        Act.LOCK -> if (prefs.lockApp || prefs.lockedFolders.isNotEmpty()) { saveOpen(); lock.close() } else main.run { menu = null; section = Part.LOCK; toFront() }
+        Act.LOCK -> if (prefs.lockApp || store.folders.any(lock::isLocked)) { saveOpen(); lock.close() } else main.run { menu = null; section = Part.LOCK; toFront() }
         Act.KEYS -> askKeys()
         Act.WINDOW -> if (alone) return false else one { if (store.note(it.id) != null) pop(it.id) }
         Act.LEAVE -> if (alone) leaveWindow() else return false

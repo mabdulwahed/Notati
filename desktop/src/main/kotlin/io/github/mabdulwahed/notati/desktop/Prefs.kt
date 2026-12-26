@@ -86,7 +86,7 @@ class Prefs(private val file: File) {
     /** Where notes go that are made outside a folder. Null is the inbox. */
     var newFolder by word("newFolder")
 
-    /** The lock: of the whole app, of these folders, and how many minutes after leaving it closes. */
+    /** The lock: of the whole app, of the folders that had one before it went along to other devices, and how many minutes after leaving it closes. */
     var lockApp by flag("lockApp", false)
     var lockedFolders by words("lockedFolders")
     var lockAfter by number("lockAfter", 5)

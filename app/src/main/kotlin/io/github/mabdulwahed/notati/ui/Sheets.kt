@@ -173,11 +173,11 @@ fun FolderSheet(app: AppState, folder: Folder, onClose: () -> Unit) {
                 MenuRow(folderIcon(folder.icon), stringResource(R.string.change_icon)) { step = Step.LOOK }
                 MenuRow(R.drawable.ic_folder_plus, stringResource(R.string.new_subfolder)) { step = Step.SUBFOLDER }
                 if (up != null || room.isNotEmpty()) MenuRow(R.drawable.ic_folder_input, stringResource(R.string.move_to)) { step = Step.MOVE }
-                val locked = folder.id in app.prefs.lockedFolders
+                val locked = app.lock.isLocked(folder)
                 // One in a locked folder is locked with it.
                 if (locked || folder.id !in app.lock.locked(app.store.folders)) MenuRow(if (locked) R.drawable.ic_lock_open else R.drawable.ic_lock, stringResource(if (locked) R.string.unlock_folder else R.string.lock_folder)) {
-                    if (!locked && !context.hasScreenLock()) context.toast(R.string.no_screen_lock)
-                    else app.lock.ask(context as Activity, folder.name) { app.lock.lock(folder, !locked); if (!locked) app.lock.close(); context.toast(if (locked) R.string.folder_unlocked else R.string.folder_now_locked) }
+                    if (!context.hasScreenLock()) context.toast(R.string.no_screen_lock)
+                    else app.lock.ask(context as Activity, folder.name) { app.lock.lock(app.store, folder, !locked); if (!locked) app.lock.close(); context.toast(if (locked) R.string.folder_unlocked else R.string.folder_now_locked) }
                     onClose()
                 }
                 if (siblings.size > 1) MenuRow(R.drawable.ic_arrow_up_down, stringResource(R.string.arrange)) { step = Step.ARRANGE }

@@ -405,6 +405,8 @@ class Engine(private val store: Store, private val database: MarksShelf, private
     private abstract inner class Shared(val name: String) {
         abstract fun list(): List<Entry>
         abstract fun replace(with: List<JsonObject>)
+        /** The one that wins, with what must not be lost of the other. */
+        open fun join(winner: JsonObject, other: JsonObject) = winner
         fun hash() = hashOf(JsonArray(list().sortedBy { it.id }.map { it.json }).toString())
 
         private fun deletedOf(json: JsonObject?) = (json?.get("deleted") as? JsonObject).orEmpty().mapNotNull { (id, at) -> (at as? JsonPrimitive)?.contentOrNull?.let { id to it } }.toMap()
@@ -418,7 +420,10 @@ class Engine(private val store: Store, private val database: MarksShelf, private
 
         private fun merge(a: List<Entry>, b: List<Entry>, deleted: Map<String, String>): List<Entry> {
             val all = LinkedHashMap<String, Entry>()
-            for (e in b + a) { val old = all[e.id]; if (old == null || e.at > old.at) all[e.id] = e }
+            for (e in b + a) {
+                val old = all[e.id]
+                all[e.id] = if (old == null) e else { val (won, lost) = if (e.at > old.at) e to old else old to e; Entry(won.id, won.at, join(won.json, lost.json)) }
+            }
             return all.values.filter { e -> deleted[e.id]?.let { it < e.at } ?: true }.sortedBy { it.id }
         }
 
@@ -453,6 +458,7 @@ class Engine(private val store: Store, private val database: MarksShelf, private
     private inner class Folders : Shared("folders") {
         override fun list() = store.folders.map { Entry(it.id, it.updatedAt, it.toJson()) }
         override fun replace(with: List<JsonObject>) = store.replaceFolders(with.map(Folder::of))
+        override fun join(winner: JsonObject, other: JsonObject) = withLock(winner, other)
     }
     private inner class Labels : Shared("labels") {
         override fun list() = store.labels.map { Entry(it.id, it.updatedAt, it.toJson()) }

@@ -76,7 +76,7 @@
     <string name="backup_in_history">Here with a different text: %1$s. The text on the computer was kept, and that of the backup is among the earlier versions.</string>
 
     <string name="lock_app_what">With the face, a finger or the PIN, through Windows Hello</string>
-    <string name="lock_what">Notes in a locked folder do not show in All notes or in search until you open it. The lock is on this computer only, and does not change your files in OneDrive.\n\nIt keeps someone at your computer from reading your notes in Notati, but does not encrypt their files on the disk.</string>
+    <string name="lock_what">Notes in a locked folder do not show in All notes or in search until you open it. The lock of a folder syncs to your other devices, and each opens it in its own way. The lock of the app is on this computer only.\n\nIt keeps someone at your computer from reading your notes in Notati, but does not encrypt their files on the disk or in OneDrive.</string>
     <string name="no_screen_lock">First set up Windows Hello in Windows Settings, under Accounts, Sign-in options.</string>
     <string name="hello_failed">Windows Hello did not answer. Try again.</string>
     <string name="cell">Cell</string>

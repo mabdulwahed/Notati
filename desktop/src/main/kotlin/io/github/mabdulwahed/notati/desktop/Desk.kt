@@ -71,7 +71,7 @@ class Desk(val store: Store, val prefs: Prefs, val clip: Clip, private val scope
     fun named(note: Note) = names.named(store, note, hidden)
 
     /** The folders whose notes are out of sight until they are unlocked. */
-    val hidden: Set<String> by derivedStateOf { if (lock.foldersOpen) emptySet() else within(prefs.lockedFolders, store.folders) }
+    val hidden: Set<String> by derivedStateOf { if (lock.foldersOpen) emptySet() else lock.locked(store.folders) }
     /** The notes that may be seen now. */
     val visible: List<Note> by derivedStateOf { hidden.let { h -> if (h.isEmpty()) store.notes else store.notes.filter { it.folderId !in h } } }
     /** The page is of a folder that is locked now. */

@@ -102,7 +102,7 @@ class Prefs(private val store: SharedPreferences) {
         private set
     fun chooseKeepUnder(size: Int) { keepUnder = size; store.edit { putInt("keepUnder", size) } }
 
-    /** The lock. After how many minutes away it closes, and the folders that have one of their own. */
+    /** The lock. After how many minutes away it closes, and the folders that were locked before that went along to other devices: see `takeLocks`. */
     var lockApp by mutableStateOf(store.getBoolean("lockApp", false))
         private set
     var lockAfter by mutableIntStateOf(store.getInt("lockAfter", 1))
@@ -111,7 +111,7 @@ class Prefs(private val store: SharedPreferences) {
         private set
     fun chooseLockApp(on: Boolean) { lockApp = on; store.edit { putBoolean("lockApp", on) } }
     fun chooseLockAfter(minutes: Int) { lockAfter = minutes; store.edit { putInt("lockAfter", minutes) } }
-    fun toggleLocked(id: String) { lockedFolders = lockedFolders.toggled(id); store.edit { putStringSet("lockedFolders", lockedFolders) } }
+    fun dropLocked(ids: Set<String>) { if (lockedFolders.none { it in ids }) return; lockedFolders = lockedFolders - ids; store.edit { putStringSet("lockedFolders", lockedFolders) } }
 
     // ---- The drawing page: which colour and width each tool had last ----
     var penColor by mutableIntStateOf(store.getInt("penColor", 0))

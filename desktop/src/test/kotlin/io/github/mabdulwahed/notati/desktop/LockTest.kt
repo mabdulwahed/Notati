@@ -37,6 +37,14 @@ class LockTest : WindowTest() {
         desk.section = null; desk.newNote(); settle(); assertNotNull(desk.open)
     }
 
+    @Test fun `locks of before they went along are given to the folders, and one that comes closes`() {
+        start(notes, folders, prefs = { it.lockedFolders = listOf("home", "elsewhere") }); hello.answer = Answer.NO
+        until("the folder") { desk.prefs.lockedFolders == listOf("elsewhere") }; assertTrue(store.folders.single { it.id == "home" }.isLocked); assertEquals(setOf("home", "deep"), desk.hidden)
+        desk.show("a"); settle(); store.save(store.note("a")!!.copy(folderId = "work")); settle(); assertEquals("a", desk.shown)
+        store.lock("work", true); settle(); assertTrue("work" in desk.hidden); assertNull(desk.shown) // as when it comes from the phone
+        saved(); close(); start(); assertEquals(setOf("home", "deep", "work"), desk.hidden)
+    }
+
     @Test fun `the whole app is locked`() {
         hello.answer = Answer.NO
         start(notes, folders, prefs = { it.lockApp = true })

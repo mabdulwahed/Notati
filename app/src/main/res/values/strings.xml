@@ -145,7 +145,7 @@
     <string name="no_folders">لا توجد مجلدات بعد.</string>
     <string name="lock_after">يُقفل بعد الخروج</string>
     <string name="lock_at_once">فوراً</string>
-    <string name="lock_what">ملاحظات المجلد المقفل لا تظهر في «كل الملاحظات» ولا في البحث حتى تفتحه. القفل على هذا الهاتف فقط، ولا يغيّر ملفاتك في OneDrive.</string>
+    <string name="lock_what">ملاحظات المجلد المقفل لا تظهر في «كل الملاحظات» ولا في البحث حتى تفتحه. ينتقل قفل المجلد مع المزامنة إلى أجهزتك الأخرى، ويفتحه كل جهاز بطريقته. أما قفل التطبيق فعلى هذا الهاتف فقط. والقفل لا يشفّر ملفاتك في OneDrive.</string>
     <string name="app_locked">نوتاتي مقفل</string>
     <string name="folder_locked">هذا المجلد مقفل</string>
     <string name="unlock_folders">فتح المجلدات المقفلة</string>

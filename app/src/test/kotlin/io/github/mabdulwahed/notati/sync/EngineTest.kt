@@ -217,6 +217,49 @@ class EngineTest {
         assertEquals(listOf("second"), two.titles())
     }
 
+    private fun Phone.locked() = store.folders.filter { it.isLocked }.map { it.id }
+    private fun Phone.edit(id: String, how: (Folder) -> Folder) { Thread.sleep(3); store.save(how(store.folders.single { it.id == id })) }
+
+    @Test fun `the lock of a folder goes along, and so does taking it off`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.store.save(Folder("f", "folder")); one.store.save(Folder("g", "other")); one.sync(); two.sync()
+        one.store.lock("f", true); assertTrue("the lock alone is news", one.news()); one.sync(); two.sync(); assertEquals(listOf("f"), two.locked())
+        assertFalse(two.news()); val calls = drive.files.values.single { it.path == "folders.json" }.eTag; one.sync(); two.sync(); assertEquals("nothing is sent back and forth", calls, drive.files.values.single { it.path == "folders.json" }.eTag)
+        two.store.lock("f", false); two.sync(); one.sync(); assertEquals(emptyList<String>(), one.locked())
+    }
+
+    @Test fun `a folder edited elsewhere keeps its lock, and one that is locked its new name`() {
+        val one = Phone("one"); val two = Phone("two")
+        one.store.save(Folder("f", "folder")); one.sync(); two.sync()
+        // Renamed later, by one who had not heard of the lock
+        one.store.lock("f", true); two.edit("f") { it.copy(name = "new") }; one.sync(); two.sync(); one.sync()
+        for (p in listOf(one, two)) assertEquals("new" to listOf("f"), p.store.folders.single().name to p.locked())
+        // Renamed first, and locked later under the old name
+        two.edit("f") { it.copy(name = "newer") }; Thread.sleep(3); one.store.lock("f", false); one.store.lock("f", true); two.sync(); one.sync(); two.sync()
+        for (p in listOf(one, two)) assertEquals("newer" to listOf("f"), p.store.folders.single().name to p.locked())
+        // By a page that was open since before the lock
+        val old = Folder("f", "newest"); two.store.save(old); two.sync(); one.sync()
+        for (p in listOf(one, two)) assertEquals("newest" to listOf("f"), p.store.folders.single().name to p.locked())
+    }
+
+    @Test fun `a version that knows no locks does not open a folder`() {
+        val one = Phone("one")
+        one.store.save(Folder("f", "folder")); one.store.lock("f", true); one.sync()
+        drive.spoil("folders.json", """{"items":[{"id":"f","name":"by an old one","parentId":null,"updatedAt":"2099-01-01T00:00:00Z"}],"deleted":{}}""")
+        one.sync(); assertEquals("by an old one" to listOf("f"), one.store.folders.single().name to one.locked())
+        val two = Phone("two"); two.sync(); assertEquals(listOf("f"), two.locked())
+    }
+
+    @Test fun `what was locked on either device before ends locked on both`() {
+        val one = Phone("one"); val two = Phone("two")
+        for (id in listOf("a", "b", "c")) one.store.save(Folder(id, id)); one.sync(); two.sync()
+        assertEquals(setOf("a"), wait { one.store.takeLocks(setOf("a", "gone")) }); one.sync()
+        // The other one is updated later: what it hears first must not open what it has locked itself.
+        one.store.lock("b", true); one.store.lock("b", false); one.sync(); two.sync()
+        assertEquals(setOf("b"), wait { two.store.takeLocks(setOf("b")) }); two.sync(); one.sync()
+        for (p in listOf(one, two)) assertEquals(listOf("a", "b"), p.locked().sorted())
+    }
+
     @Test fun `a new phone reads several notes at a time`() {
         val one = Phone("one")
         one.store.save(List(60) { Note(newKey(), "note $it") }); one.sync()

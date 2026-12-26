@@ -243,7 +243,7 @@ private fun LockCard(app: AppState) {
     CardColumn {
         SwitchRow(R.drawable.ic_fingerprint, stringResource(R.string.lock_app), stringResource(R.string.lock_app_what), prefs.lockApp) { on -> guarded(R.string.lock_app) { prefs.chooseLockApp(on) } }
         Line()
-        val names = app.store.folders.filter { it.id in prefs.lockedFolders }.joinToString(if (prefs.english) ", " else "، ") { it.name }
+        val names = app.store.folders.filter(lock::isLocked).joinToString(if (prefs.english) ", " else "، ") { it.name }
         LeadRow(R.drawable.ic_lock, stringResource(R.string.locked_folders), names.ifEmpty { stringResource(R.string.locked_none) }) { if (app.store.folders.isEmpty()) activity.toast(R.string.no_folders) else guarded(R.string.locked_folders) { folders = true } }
         if (prefs.lockApp || names.isNotEmpty()) { Line(); LeadRow(R.drawable.ic_history, stringResource(R.string.lock_after), afterText(prefs.lockAfter)) { after = true } }
     }
@@ -254,9 +254,9 @@ private fun LockCard(app: AppState) {
     if (folders) Sheet(stringResource(R.string.locked_folders), { folders = false; lock.close() }) {
         Column(Modifier.clip(RoundedCornerShape(18.dp)).background(c.card).verticalScroll(rememberScrollState())) {
             for ((folder, depth) in flatten(app.store.folders)) {
-                val own = folder.id in prefs.lockedFolders
+                val own = lock.isLocked(folder)
                 val within = !own && folder.id in lock.locked(app.store.folders)
-                PickRow(folderIcon(folder.icon), folder.name, own || within, depth, hint = if (within) stringResource(R.string.locked_with) else null, enabled = !within, role = Role.Checkbox) { lock.lock(folder, !own) }
+                PickRow(folderIcon(folder.icon), folder.name, own || within, depth, hint = if (within) stringResource(R.string.locked_with) else null, enabled = !within, role = Role.Checkbox) { lock.lock(app.store, folder, !own) }
             }
         }
     }

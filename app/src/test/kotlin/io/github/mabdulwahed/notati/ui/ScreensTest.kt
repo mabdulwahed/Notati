@@ -779,9 +779,9 @@ class ScreensTest {
         widget("widget-buttons", buttons(app), 200)
         val list = widget("widget-notes", notes(app), 640).findViewById<android.widget.ListView>(R.id.list)
         assertEquals(5, list.adapter.count)
-        app.prefs.toggleLocked("meet")
+        app.store.lock("meet", true)
         assertEquals("those of a locked folder stay out", listOf(SAMPLE_TITLE), widgetNotes(app).map { it.title })
-        app.prefs.toggleLocked("meet"); app.prefs.chooseLockApp(true)
+        app.store.lock("meet", false); app.prefs.chooseLockApp(true)
         assertTrue(widgetNotes(app).isEmpty())
         app.prefs.chooseLockApp(false)
         // What a press on them opens
@@ -806,7 +806,7 @@ class ScreensTest {
         start()
         row("اجتماعات").performTouchInput { longClick() }; rule.waitForIdle(); shot("folder-menu-lock")
         rule.onNodeWithText("قفل المجلد").performClick(); rule.waitForIdle()
-        assertEquals(1 to setOf("meet"), asked() to app.prefs.lockedFolders)
+        assertEquals(1 to listOf("meet"), asked() to app.store.folders.filter { it.isLocked }.map { it.id })
         shot("home-locked")
         row("كل الملاحظات").performClick(); rule.waitForIdle()
         rule.onNodeWithText("مهام قبل الإطلاق").assertDoesNotExist()
@@ -822,6 +822,14 @@ class ScreensTest {
         ok = false
         rule.runOnUiThread { app.lock.close() }; rule.waitForIdle()
         rule.onNodeWithText("هذا المجلد مقفل").assertExists() // also over an open note
+    }
+
+    @Test fun `locks of before they went along are given to the folders`() {
+        app.getSharedPreferences("app", android.content.Context.MODE_PRIVATE).edit().putStringSet("lockedFolders", setOf("meet", "elsewhere")).commit()
+        start(); rule.waitForIdle(); Thread.sleep(300); rule.waitForIdle()
+        assertTrue(app.store.folders.single { it.id == "meet" }.isLocked)
+        assertEquals("one that is not here yet is waited for", setOf("elsewhere"), app.prefs.lockedFolders)
+        assertTrue("meet" in app.lock.locked(app.store.folders))
     }
 
     @Test fun `the app locks after it was away, and stays where it was`() {
@@ -1439,7 +1447,7 @@ class ScreensTest {
         app.store.save(Note("from", "تقرير", """<p>انظر <a href="${noteHref("ask")}">أسئلة لاجتماع الأحد</a> قبل البدء</p><p><a href="${noteHref("en")}">Design review notes</a></p>""", "انظر أسئلة لاجتماع الأحد قبل البدء\nDesign review notes"))
         app.store.save(app.store.note("ask")!!.copy(body = """<p><a href="${noteHref("from")}">تقرير</a></p>""", text = "تقرير"))
         app.askPhone = { _, _, done -> done(true) }
-        app.prefs.toggleLocked("meet")
+        app.store.lock("meet", true)
         start(); row("كل الملاحظات").performClick(); rule.waitForIdle(); shot("locked-in-list")
         rule.onAllNodes(hasText("أسئلة لاجتماع الأحد", substring = true)).assertCountEquals(0)
         row("تقرير").performClick(); rule.waitForIdle(); Thread.sleep(300); shot("linked-locked")
@@ -1459,7 +1467,7 @@ class ScreensTest {
         fun of(id: String) = app.store.note(id)!!.reminder
         fun shown() = notifications.allNotifications.map { it.extras.getString("android.title") to it.extras.getString("android.text") }
         rule.runOnUiThread {
-            app.prefs.toggleLocked("me")
+            app.store.lock("me", true)
             app.store.save(Note("secret", "كلمة السر", "<p>1234</p>", "1234", "me"))
             app.store.save(app.store.note("ask")!!.remind(Reminder(now.plusHours(2))))
             app.store.save(app.store.note("show")!!.remind(Reminder(now.plusHours(3), Repeat.DAILY)))

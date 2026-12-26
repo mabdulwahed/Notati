@@ -143,7 +143,7 @@
     <string name="no_folders">There are no folders yet.</string>
     <string name="lock_after">Locks after leaving</string>
     <string name="lock_at_once">At once</string>
-    <string name="lock_what">Notes in a locked folder do not show in All notes or in search until you open it. The lock is on this phone only, and does not change your files in OneDrive.</string>
+    <string name="lock_what">Notes in a locked folder do not show in All notes or in search until you open it. The lock of a folder syncs to your other devices, and each opens it in its own way. The lock of the app is on this phone only. Locks do not encrypt your files in OneDrive.</string>
     <string name="app_locked">Notati is locked</string>
     <string name="folder_locked">This folder is locked</string>
     <string name="unlock_folders">Open the locked folders</string>

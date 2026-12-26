@@ -11,17 +11,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mabdulwahed.notati.data.Folder
+import io.github.mabdulwahed.notati.data.Store
+import io.github.mabdulwahed.notati.data.isLocked
+import io.github.mabdulwahed.notati.data.takeLocks
 import io.github.mabdulwahed.notati.data.flatten
 import io.github.mabdulwahed.notati.data.within
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.util.logging.Level
+import java.util.logging.Logger
 
 /**
- * Whether the app and the locked folders are open now. What is locked is chosen on this computer alone, and it keeps eyes out, no more:
- * the notes are stored and synced as all others are.
+ * Whether the app and the locked folders are open now. A folder's lock goes with it to the other devices, that of
+ * the app is of this computer alone. It keeps eyes out, no more: the notes are stored and synced as all others are.
  */
 @Stable
 class Lock(private val prefs: Prefs, private val hello: Hello = if (onWindows) WindowsHello else NoHello, private val clock: () -> Long = System::currentTimeMillis) {
@@ -71,7 +77,19 @@ class Lock(private val prefs: Prefs, private val hello: Hello = if (onWindows) W
     }
     suspend fun isSetUp(io: CoroutineDispatcher) = withContext(io) { hello.isSetUp() }
 
-    fun choose(folder: Folder, on: Boolean) { if ((folder.id in prefs.lockedFolders) != on) prefs.lockedFolders = prefs.lockedFolders.toggled(folder.id); if (on) closeFolders() }
+    /** Whether it has a lock of its own. */
+    fun isLocked(folder: Folder) = folder.isLocked || folder.id in prefs.lockedFolders
+    /** The locked folders and all that is in them, whether they are open now or not. */
+    fun locked(folders: List<Folder>) = within(folders.filter(::isLocked).map { it.id }, folders)
+    fun choose(store: Store, folder: Folder, on: Boolean) {
+        if (isLocked(folder) != on) { store.lock(folder.id, on); if (!on) prefs.lockedFolders -= folder.id }
+        if (on) closeFolders()
+    }
+    /** Gives the folders the locks that this computer kept to itself before. */
+    suspend fun handOver(store: Store) {
+        if (prefs.lockedFolders.isEmpty()) return
+        try { prefs.lockedFolders -= store.takeLocks(prefs.lockedFolders.toSet()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Logger.getLogger("Lock").log(Level.WARNING, "locks wait", e) }
+    }
 
     companion object { val AFTER = listOf(0, 1, 5, 15) }
 }
@@ -89,9 +107,9 @@ fun Desk.guarded(why: String, work: () -> Unit) = work {
 }
 
 fun Desk.lockChoice(folder: Folder): Choice? {
-    val locked = folder.id in prefs.lockedFolders
-    if (!locked && folder.id in within(prefs.lockedFolders, store.folders)) return null // with the one it is in
-    return Choice(if (locked) "lock_open" else "lock", words.say(if (locked) "unlock_folder" else "lock_folder")) { guarded(folder.name) { lock.choose(folder, !locked); say(words.say(if (locked) "folder_unlocked" else "folder_now_locked"), if (locked) "lock_open" else "lock") } }
+    val locked = lock.isLocked(folder)
+    if (!locked && folder.id in lock.locked(store.folders)) return null // with the one it is in
+    return Choice(if (locked) "lock_open" else "lock", words.say(if (locked) "unlock_folder" else "lock_folder")) { guarded(folder.name) { lock.choose(store, folder, !locked); say(words.say(if (locked) "folder_unlocked" else "folder_now_locked"), if (locked) "lock_open" else "lock") } }
 }
 
 /** In the place of what is locked. */
@@ -124,7 +142,7 @@ fun SwitchRow(icon: String, text: String, hint: String?, on: Boolean, onChange: 
 fun LockPart(desk: Desk) {
     val prefs = desk.prefs
     val words = LocalTongue.current
-    val names = desk.store.folders.filter { it.id in prefs.lockedFolders }.joinToString(if (words.english) ", " else "، ") { it.name }
+    val names = desk.store.folders.filter(desk.lock::isLocked).joinToString(if (words.english) ", " else "، ") { it.name }
     Group(t("lock")) {
         SwitchRow("scan_face", t("lock_app"), t("lock_app_what"), prefs.lockApp) { on -> desk.guarded(words.say("lock_app")) { prefs.lockApp = on } }; Between()
         PickRow("lock", t("locked_folders"), false, hint = names.ifEmpty { t("locked_none") }) {
@@ -139,8 +157,8 @@ fun LockPart(desk: Desk) {
 private fun LockedFolders(desk: Desk) = Rows {
     val folders = desk.store.folders
     for ((folder, depth) in flatten(folders)) {
-        val own = folder.id in desk.prefs.lockedFolders
-        val above = !own && folder.id in within(desk.prefs.lockedFolders, folders)
-        PickRow(folderIcon(folder.icon), folder.name, own, depth, hint = if (above) t("locked_with") else null, enabled = !above) { desk.lock.choose(folder, !own) }
+        val own = desk.lock.isLocked(folder)
+        val above = !own && folder.id in desk.lock.locked(folders)
+        PickRow(folderIcon(folder.icon), folder.name, own, depth, hint = if (above) t("locked_with") else null, enabled = !above) { desk.lock.choose(desk.store, folder, !own) }
     }
 }

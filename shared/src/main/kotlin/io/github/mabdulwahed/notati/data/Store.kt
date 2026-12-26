@@ -254,11 +254,19 @@ class Store(private val database: Shelf, val folder: File, private val deviceId:
 
     fun save(folder: Folder) = saveFolders(listOf(folder))
     fun saveFolders(changed: List<Folder>) {
-        val next = changed.map { it.copy(updatedAt = now()) }
+        // A page that was open for long may not have heard of a lock that came meanwhile.
+        val next = changed.map { f -> folders.find { it.id == f.id }.let { if (it == null) f else f.withLockOf(it) }.copy(updatedAt = now()) }
         val ids = next.map { it.id }
         folders = folders.filter { it.id !in ids } + next
         gone = gone - ids.toSet()
         keep { records.putFolders(next); records.dropGone(ids) }
+    }
+
+    /** Locks a folder or takes its lock off, on all devices. The folder is not said to be edited, or its old name would win over a new one from elsewhere. */
+    fun lock(id: String, on: Boolean) {
+        val next = folders.find { it.id == id }?.lock(on) ?: return
+        folders = folders.map { if (it.id == id) next else it }
+        keep { records.putFolders(listOf(next)) }
     }
 
     /** The lists as they are after syncing. */

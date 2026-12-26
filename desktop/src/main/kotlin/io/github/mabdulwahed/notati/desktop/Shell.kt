@@ -94,6 +94,7 @@ fun Shell(desk: Desk, folder: File? = null, onOpenFolder: () -> Unit = {}) = Cho
     LaunchedEffect(store.loaded) { if (store.loaded) { if (desk.sync?.signedIn != true) store.emptyTrash(Instant.now()); desk.start() } }
     LaunchedEffect(desk.sync?.leftBehind) { if ((desk.sync?.leftBehind ?: 0) > 0) desk.section = Part.ACCOUNT }
     LaunchedEffect(store.folders, store.labels) { if (store.loaded) desk.leaveMissing() }
+    LaunchedEffect(store.loaded, store.folders) { if (store.loaded) desk.lock.handOver(store) }
     LaunchedEffect(store.loaded) { if (store.loaded) desk.titles.look() }
     LaunchedEffect(desk.hidden, store.notes) { if (store.loaded) desk.hideLocked() }
     LaunchedEffect(desk.lock.closings) { if (desk.lock.closings > 0) desk.closeOver() }

@@ -30,11 +30,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import io.github.mabdulwahed.notati.R
 import io.github.mabdulwahed.notati.data.Folder
+import io.github.mabdulwahed.notati.data.Store
+import io.github.mabdulwahed.notati.data.isLocked
 import io.github.mabdulwahed.notati.data.within
 
 /**
- * Whether the app and the locked folders are open now. What is locked is chosen on this phone alone, and it keeps eyes out, no more:
- * the notes are stored and synced as all others are.
+ * Whether the app and the locked folders are open now. A folder's lock goes with it to the other devices, that of the
+ * app is of this phone alone. It keeps eyes out, no more: the notes are stored and synced as all others are.
  */
 class Lock(private val prefs: Prefs, private val clock: () -> Long = SystemClock::elapsedRealtime, private val phone: (Activity, String, (Boolean) -> Unit) -> Unit = ::askPhone) {
     var appOpen by mutableStateOf(!prefs.lockApp)
@@ -62,10 +64,14 @@ class Lock(private val prefs: Prefs, private val clock: () -> Long = SystemClock
     fun openFolders(activity: Activity, then: () -> Unit = {}) = ask(activity, activity.getString(R.string.unlock_folders)) { foldersOpen = true; then() }
 
     /** The locked folders and all that is in them, whether they are open now or not. */
-    fun locked(folders: List<Folder>): Set<String> = within(prefs.lockedFolders, folders)
+    fun locked(folders: List<Folder>): Set<String> = within(folders.filter(::isLocked).map { it.id }, folders)
+    /** Whether it has a lock of its own. */
+    fun isLocked(folder: Folder) = folder.isLocked || folder.id in prefs.lockedFolders
 
-    fun lock(folder: Folder, on: Boolean) {
-        if ((folder.id in prefs.lockedFolders) != on) prefs.toggleLocked(folder.id)
+    fun lock(store: Store, folder: Folder, on: Boolean) {
+        if (isLocked(folder) == on) return
+        store.lock(folder.id, on)
+        if (!on) prefs.dropLocked(setOf(folder.id))
     }
 
     companion object { val AFTER = listOf(0, 1, 5, 15) }
